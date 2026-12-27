@@ -71,6 +71,6 @@ move, extrude, line), command line. Not walked by me: sheet panels, file windows
 
 All "exists" notes in this table are my reading of what the program already has; how hard each is, is an estimate.
 
-## For packet 1
+## For steps 1 and 3 of the sequence (1 is the paused packet of window faults)
 
 Take 1 to 11. Then 12 (the select group), 14, 15, 18 if there is room.

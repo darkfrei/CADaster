@@ -1,6 +1,6 @@
 # The plan of CADaster
 
-Everything still to be done, grouped by meaning. Inside a group the items stand in the order to build them.
+Everything still to be done, grouped by meaning. The order of building is in "The sequence" below; the groups describe the items.
 The lead keeps this file up to date; the reasons are in DECISIONS.md. Written 2026-12-27.
 
 **How to read.**
@@ -17,36 +17,405 @@ The lead keeps this file up to date; the reasons are in DECISIONS.md. Written 20
 |---|---|---|
 | **A1. `.cdc` = CADaster Code**: a new file kind in Lua. You write it, comment it, run it, look at the result. `.cdf` stays a list of commands. It can run commands and `.cdf`/`.cdc` files, has parameters, handles and formulas, runs safely (no files, no system), and writes ordinary commands into the log. | O | The command table, handles and parameters are built and tested in the worker's copy; the Lua part and its tests are being written (2026-12-27 evening) |
 | **Fault: two-spiral vases** that fail at heights where whole sections coincide. The plainest one (5 lobes, golden ratio) is a pair in 0.0.99 pre 3, not one body. | O, paused | Cause found; with finer walls 2 of 120 random pairs still refused. Goes on when the Opus place is free |
-| **Packet 1: the window faults the owner hit** (B2, B7, B13, B4, B10, B19, B17, B1, `ribbon list`, wheel and hover on the tabs). No version of its own: it goes out as a packet. | S | PAUSED a few minutes after its start (2026-12-27): the owner wants the plan finished and put into the right order first; the copy and its first build are kept |
-| **This plan**, the quick wins (docs/quick-wins.md) and the checked answers (docs/answers-2026-12-27.md) | S | first version 2026-12-27, being finished and put into ONE order of steps (the owner's word: first the plan, then its order, then along it); the lead checked four of the answers by its own runs (thread in STL and STEP, MCP with no screen, middle click, no command for one sketch line) |
+| **Packet 1: the window faults the owner hit** (B2, B7, B13, B4, B10, B19, B17, B1, `ribbon list`, wheel and hover on the tabs). No version of its own: it goes out as a packet. | S | PAUSED a few minutes after its start (2026-12-27; it is step 1): the owner wants the plan finished and put into the right order first; the copy and its first build are kept |
+| **This plan**, the quick wins (docs/quick-wins.md) and the checked answers (docs/answers-2026-12-27.md) | S | 2026-12-28: finished, with ONE order of steps (see The sequence) |
 
-## Next packets
+## The sequence
 
-One packet is for one worker. Architecture debts (group P) that should be closed first are named for each.
+ONE order in which features are added. The groups below are the reference; the numbers there are items, the numbers
+here are steps. A step is one packet for one worker (S = hours, M = a day, L = several days). Lane S = Sonnet, lane O =
+Opus; two neighbouring steps of different lanes run together and are chosen to touch different parts of the program
+where possible (not checked file by file). The weekly debts day stands between steps (in italics): both lanes stop new
+work and close debts from docs/architecture-debts.md. Its place is an estimate; on a fixed weekday it falls wherever the work is.
+Nothing stands before a step it needs.
 
-### Packet 1: the faults and the quick wins (Sonnet)
-**Debts first:** P2 (one change note per work) and P3 (the note for workers brought up to date): both closed by the lead on 2026-12-27.
-P8 (`ribbon list`) is done inside this packet.
+**The release gate is step 17.** Before it: the faults you hit, the work that everything else stands on, the old list
+promised before the release, and the small wishes. The big new tools come after it: if all of them had to be in 0.0.99,
+the release would move from step 17 to the far end of this list. The old list is kept with three changes: STL to part
+gets only its first slice (cylinders and holes) before the release; the tool assembly is built in a simple form that
+does not wait for E4 (assumed possible, to be checked when its packet is written); the profile editor waits for the panels (B18).
 
-B1 delete a sketch line; B7 arcs in open lines and no closing by itself; B2 the set list opens at its button;
-B4 switch the axes off; B13 the Move tool takes a sketch; B17 the export says what happens to the thread;
-B10 hide the size numbers; B19 "New sketch" in the group New; and the first rows of quick-wins.md.
+Parts of an item built in different steps: B20a the look sheet, B20b the look; C3a check, C3b fill; C4a tangents, C4b skin
+and cap; D4a, D4b; E1r first relations, E1r2 the rest; E3 symmetry and face ties, E3m motion ties; E6a perspective,
+E6b camera with photo; F4a parts, F4b joints; F5a fixed cable, F5b moving cable; H1.2a views, H1.2b frame and sections;
+A3a first tutorials, A3b the rest; B12b see-through per place; P5a measure and test script, P5b split into crates;
+old 18b2 the later slices of old 18b.
 
-### Packet 2: sketching (Sonnet)
-**Debts first:** none needed beyond packet 1.
+**Steps 2 and 4** finish what is already started. **Steps 6 and 21** let nothing else be merged while they run. During step 6 lane S only goes on with the documents of step 5.
 
-B3 two endless lines through the origin; B5 U, V and angles; C8 lines with a direction; C5 project onto the sketch;
-trim, extend, corner round and corner cut in 2D; helper circles and points; the sketch page study B8.
+### Before the release
 
-### Packet 3: the direct modelling tools (Opus, after `.cdc` is merged)
-**Debts first:** P1, P4, P5 as ONE work before this packet (nothing else can be merged while it runs). These tools add
-new panels and keys, which is exactly where the collisions happen.
+**1. [S, L] Window faults you hit (paused packet)**
+- built: B1, B2, B4, B7, B10, B13, B14, B17, B19, P8; needs: -; unlocks: 3, 5, 17, 22, 33
+- done when: delete a sketch line; middle click leaves the line open; `ribbon list`
 
-C2 move by a frame (the main tool); C7 place by faces, points and axes, with E2 the smooth step; C3 check all kinds of
-rounds; change radius, align, copy and paste of faces.
+**2. [O, L] `.cdc` code files (running)**
+- built: A1, old 17; needs: -; unlocks: 4, 6, 11, 16, 17, 31, 32, 84
+- done when: run a `.cdc` file and see the part
 
-**After these:** the look of the window (B20, B18, B9, B14, B16, B11, B12). The lead may swap it with packet 2 if the
-look matters more to the owner.
+**3. [S, L] Quick wins, show switches, "Delete" on a part row, the undo crash; origin lines, U and V, sketch refusals**
+- built: B15, W.c, W.h, KF10, B3, B5, S.d; needs: 1; unlocks: 16, 17
+- done when: "Show all" works; the sketches can be hidden; a new sketch shows the two lines; boxes say U, V
+
+**4. [O, M] Two-spiral vases that fail at whole sections (paused)**
+- built: KF3; needs: 2; unlocks: 6, 17
+- done when: the 5-lobe golden-ratio vase is one body
+
+**5. [S, M] Measure build times, test script, built files; a look sheet and the sketching study (documents only)**
+- built: P5a, B20a, B8; needs: 1; unlocks: 6, 20, 21
+- done when: the measured times in the plan; a page with pictures you approve
+
+*Then debts day 1 (lead, both lanes stop): what the split left over; the note for workers.*
+
+**6. [O, L] Nothing else is merged meanwhile. Each feature declares its own things; the four big files split**
+- built: P1, P4, P9; needs: 2, 4, 5; unlocks: 7, 8, 9, 10, 11, 12, 14, 15, 16, 17, 21, 41, 51, 70
+- done when: program looks the same; a new button touches one folder
+
+**7. [S, M] Set "direct" fits 1200 pixels, Modeling first; the nine commands get buttons; the "not built" buttons are decided**
+- built: W.a, old 12, W.f, W.g; needs: 6; unlocks: 16, 17, 29
+- done when: all of Modeling can be clicked; the list of grey buttons
+
+**8. [O, M] A refusal says what was tried; tests compare what was built**
+- built: P6, P7; needs: 6; unlocks: 13, 15, 17, 30, 34, 71, 73, 82
+- done when: a refused cut names every way tried
+
+**9. [O, L] Thread command with finished ends; second colour of a simplified bolt**
+- built: old 16, K.b; needs: 6; unlocks: 15, 17, 85
+- done when: cut a thread with a relief groove
+
+**10. [S, L] Tool panels with tabs, movable, sizable, remembered; own ribbon tabs**
+- built: B18, W.e, B9; needs: 6; unlocks: 14, 16, 17, 20
+- done when: drag a panel, restart, it is where you left it
+
+**11. [O, L] Places by a law (spirals, rings); remake the two vases**
+- built: old 13; needs: 2, 6; unlocks: 15, 17
+- done when: a phyllotaxis of holes from one command
+
+**12. [S, M] Settings as a tree; table filter**
+- built: B16, N14; needs: 6; unlocks: 16, 17, 37
+- done when: Bolts > ISO 4017 in a tree
+
+**13. [O, L] STL to part, slice 1: cylinders and holes**
+- built: old 18b; needs: 8; unlocks: 15, 17, 83
+- done when: a plate with holes from STL has real holes
+
+**14. [S, L] Editor of the vase profile; tool assembly for live cutting tools (simple form)**
+- built: old 15, old 14; needs: 10, 6; unlocks: 17
+- done when: drag a point of the profile, the vase changes; move the tool, the hole moves
+
+**15. [O, L] Settings and logs not beside the program; tune the default numbers; look over the numbers page**
+- built: old 18c, T.a, I.d; needs: 8, 13, 11, 9, 6; unlocks: 17
+- done when: all examples and vases build; the program folder stays clean
+
+**16. [S, L] Guides and commands up to date, small script and file faults, "Connect to Claude"**
+- built: C.e, I.g, C.c, C.d, KF12, KF15, I.f, A5; needs: 7, 10, 12, 3, 2, 6; unlocks: 17
+- done when: a guide page matches what you see; Claude finds CADaster with no window
+
+*Then debts day 2 (lead, both lanes stop): docs and notes; old words in commands.md.*
+
+**17. [O, M] RELEASE 0.0.99 (the gate): builds, installer, file types, fork name in title and About**
+- built: old 19, G1; needs: 1, 3, 7, 10, 11, 14, 13, 15, 16, 12, 9, 2, 4, 6, 8; unlocks: 18, 19, 20, 21, 22, 25, 26, 31, 34, 37, 38, 68, 70, 71, 73, 80, 82, 83, 85
+- done when: you install it on your Windows and it opens your files
+
+### After the release
+
+**18. [O, L] The frame tool, slice 1: faces follow their neighbours; drag a frame, type a distance**
+- built: K.mf, C2; needs: 17; unlocks: 23, 28, 35
+- done when: frame one end of a plate, pull 10 mm, it grows
+
+**19. [O, M] See-through drawing; green preview; a part can be see-through**
+- built: K.see, B11, B12; needs: 17; unlocks: 31, 41, 42
+- done when: the pull preview is green and you see the edges through it
+
+**20. [S, L] The window looks pressable; tabs light up; darker style**
+- built: B20b; needs: 17, 5, 10; unlocks: -
+- done when: buttons look like buttons
+
+**21. [O, L] Nothing else is merged meanwhile. The app is split into crates**
+- built: P5b; needs: 6, 5, 17; unlocks: 36, 38, 56, 74
+- done when: a small change builds much faster
+
+**22. [S, L] Trim, extend, corners; turn, mirror, copy lines; helper circles and points**
+- built: S.a, S.b, N15; needs: 17, 1; unlocks: 25
+- done when: trim two crossing lines
+
+**23. [O, M] Edges and corners can be picked**
+- built: M.sel; needs: 18; unlocks: 24, 27, 28, 29
+- done when: click a corner, it lights up
+
+**24. [O, L] Selection by type and by rule; selection list**
+- built: C1; needs: 23; unlocks: -
+- done when: pick all holes of 6 mm at once
+
+**25. [S, L] Project onto the sketch, planes by points, picture to draw over; view tools, perspective, redo**
+- built: W.b, W.d, E6a, N1, C5, N6, N11; needs: 17, 22; unlocks: 76
+- done when: Redo works; click an edge, it appears in the sketch
+
+**26. [O, L] Directions of lines and axes; placing by small smooth steps**
+- built: E2, C8; needs: 17; unlocks: 27, 40
+- done when: a part glides into place; a line shows its arrow
+
+**27. [S, L] Place by faces, points, axes, with flip and distance**
+- built: C7; needs: 26, 23; unlocks: 35, 40, 47
+- done when: set one face onto another with two clicks
+
+**28. [O, L] Change radius, turn, replace, align, copy and paste faces**
+- built: M.a; needs: 18, 23; unlocks: 30, 36, 83
+- done when: click a hole, type a new radius
+
+**29. [S, L] Right click by face, edge, corner; light under the pointer; pull menu; selection modes**
+- built: M.b, M.c, old 0c, N10; needs: 7, 23; unlocks: -
+- done when: add or cut from the menu; the menu differs on a face and on an edge
+
+*Then debts day 3 (lead, both lanes stop): what has piled up.*
+
+**30. [O, L] Rounds: check every kind, then changing radius, corners, the refused cases**
+- built: C3b, KF6, C3a; needs: 8, 28; unlocks: -
+- done when: a round with two radii; the list
+
+**31. [S, L] Wall thickness, draft colours, part check; saved sequences of actions**
+- built: C.a, C9, N3, N2; needs: 2, 17, 19; unlocks: 33
+- done when: record, save, run again; thin places are red
+
+**32. [O, M] `ui` commands and a clock in `.cdc`**
+- built: C.b; needs: 2; unlocks: 33
+- done when: a script presses a named button
+
+**33. [S, L] Showing scripts with cursor and text bubbles**
+- built: A2; needs: 32, 31, 1; unlocks: 35
+- done when: press play and watch the window work
+
+**34. [O, L] Mirrored vases still refused; `common` and `cut` as fast as union**
+- built: KF2, KF17, KF16, KF5; needs: 8, 17; unlocks: -
+- done when: the four vases build; the pair cuts in seconds
+
+**35. [S, L] Six tutorials as showing scripts**
+- built: A3a; needs: 33, 27, 18; unlocks: -
+- done when: each plays to the end
+
+**36. [O, L] Stable names of faces**
+- built: K.s; needs: 21, 28; unlocks: 39, 48, 75, 84
+- done when: change an early step, a fillet stays on its face
+
+**37. [S, M] Tables: holes, fits, shafts, chamfers, rounds**
+- built: F7, F9; needs: 12, 17; unlocks: 43, 51, 66
+- done when: H7/g6 gives the numbers
+
+**38. [O, L] What an assembly keeps; protected parts**
+- built: E4; needs: 21, 17; unlocks: 40, 41, 42, 45, 49, 51, 52, 54, 63, 65, 66, 76
+- done when: a protected part refuses a change
+
+**39. [O, M] Groups of faces with main tags; dimensions of a thread as one thing**
+- built: D3; needs: 36; unlocks: 45, 48, 62
+- done when: a thread is picked as one
+
+**40. [O, L] Relations, slice 1: distance, coincident, fixed**
+- built: E1r; needs: 38, 27, 26; unlocks: 44
+- done when: move one part, the tied one follows
+
+**41. [S, L] Numberers; see-through set for one place in an assembly**
+- built: D1, B12b; needs: 6, 38, 19; unlocks: -
+- done when: two assemblies number their own parts; one instance is glass, the other not
+
+**42. [O, L] Overlaps shown; drag stops at contact; meant overlaps marked**
+- built: N7; needs: 38, 19; unlocks: 46, 47
+- done when: overlap is red
+
+**43. [S, L] Tables: keys, pins, circlips, bearings, bushings, seals; tolerances and roughness**
+- built: F8, F10, F15; needs: 37; unlocks: 47, 50, 53, 55, 78
+- done when: pick a key for a shaft
+
+*Then debts day 4 (lead, both lanes stop): what has piled up.*
+
+**44. [O, L] Relations, slice 2: angle, square, parallel, tangent, symmetric, rigid**
+- built: E1r2; needs: 40; unlocks: 46, 62
+- done when: an angle tie holds
+
+**45. [S, L] Tags on faces, parts, assemblies; show only a tag; mass of chosen parts**
+- built: D2, N13; needs: 39, 38; unlocks: -
+- done when: "show only G1" and its centre of gravity
+
+**46. [O, L] Motion: drive one value and watch**
+- built: E.a; needs: 44, 42; unlocks: 49, 52, 64, 67, 69, 81
+- done when: a slider runs and stops at a wall
+
+**47. [S, L] Examples: toys and simple parts, print-in-place hanger, small engine**
+- built: X2, X3, X1; needs: 42, 27, 43; unlocks: 57
+- done when: the hanger prints assembled; the example opens and prints
+
+**48. [O, L] 3D dimensions, slice 1: distance, angle, radius, kept with the model**
+- built: D4a; needs: 39, 36; unlocks: 50, 60
+- done when: a dimension stays after a change
+
+**49. [S, L] Exploded view and stored states**
+- built: E.b; needs: 38, 46; unlocks: 61
+- done when: one button takes the assembly apart
+
+**50. [O, L] 3D dimensions, slice 2: chains, tolerances, datums**
+- built: D4b; needs: 48, 43; unlocks: -
+- done when: a tolerance on a chain
+
+**51. [S, L] Springs, rubber elements and their tables**
+- built: F1, F11; needs: 6, 37, 38; unlocks: 52, 81
+- done when: a spring of a given size
+
+**52. [O, L] The upper assembly changes inner parts; springs squash**
+- built: E5; needs: 38, 51, 46; unlocks: -
+- done when: a cylinder gets longer in one assembly only
+
+**53. [S, L] Robotics, slice 1: motors, servos, mounts as parts; electric and enclosure tables**
+- built: F4a, F16; needs: 43; unlocks: 63, 67
+- done when: place a servo and its mount
+
+**54. [O, M] Drawing opens in the same window or a second one**
+- built: H1.1; needs: 38; unlocks: 58
+- done when: a tab "drawing" beside the model
+
+**55. [S, L] Tables: gear modules, belts, chains, couplings, linear guides**
+- built: F12; needs: 43; unlocks: 57
+- done when: a pulley from a table
+
+**56. [O, L] Outlines and hidden lines**
+- built: K.hl; needs: 21; unlocks: 58
+- done when: a front view with dashed hidden edges
+
+**57. [S, L] Construction set with beams, pins, gears**
+- built: F3; needs: 47, 55; unlocks: -
+- done when: two beams print and fit
+
+**58. [O, L] Drawing sheet with views from the model**
+- built: H1.2a; needs: 54, 56; unlocks: 59, 60
+- done when: front, top, side on a sheet
+
+**59. [S, L] Frame, title block, section and detail views**
+- built: H1.2b; needs: 58; unlocks: -
+- done when: a full sheet
+
+*Then debts day 5 (lead, both lanes stop): what has piled up.*
+
+**60. [O, L] Dimensions on the drawing; pre-drawings carried by a part**
+- built: H1.3, D.b; needs: 48, 58; unlocks: 61, 72
+- done when: dimensions follow a change
+
+**61. [S, L] PDF and DXF; bend table; parts list columns; the last tutorials**
+- built: H1.4, D.a, A3b; needs: 60, 49; unlocks: -
+- done when: a PDF you can print in black and white
+
+**62. [O, L] Ties inside one part: symmetry, faces**
+- built: E3; needs: 44, 39; unlocks: 64
+- done when: two faces stay symmetric
+
+**63. [S, L] Circuit boards**
+- built: F2; needs: 38, 53; unlocks: -
+- done when: read a board file
+
+**64. [O, L] Motion ties: gear, rack, cam, screw**
+- built: E3m; needs: 46, 62; unlocks: 81
+- done when: turn one gear, the other turns
+
+**65. [O, L] Cables, slice 1: path through clips, length, fastening**
+- built: K.path, F5a; needs: 38; unlocks: 69
+- done when: the cable length is shown
+
+**66. [S, L] Bolted joint as one object**
+- built: E.c; needs: 38, 37; unlocks: -
+- done when: one click: bolt, washers, nut, holes
+
+**67. [O, L] Robotics, slice 2: joints with limits, a posed arm**
+- built: F4b; needs: 46, 53; unlocks: -
+- done when: pose an arm
+
+**68. [S, L] Import and export: reports, options, OBJ and others if wanted**
+- built: I.e, N9, N16, N18; needs: 17; unlocks: -
+- done when: a report after STEP import
+
+**69. [O, L] Cables, slice 2: move by stiffness, length, bend**
+- built: F5b; needs: 65, 46; unlocks: -
+- done when: the cable follows the arm
+
+*Then debts day 6 (lead, both lanes stop): what has piled up.*
+
+**70. [S, L] Sheet: how bends end and meet (reliefs)**
+- built: F6; needs: 6, 17; unlocks: 72
+- done when: choose a round relief
+
+**71. [O, L] Kernel faults: slow unions; shell, offset, delete face, draft**
+- built: KF4, KF7, KF8, KF9, KF11; needs: 8, 17; unlocks: -
+- done when: the listed cases build
+
+**72. [S, L] Sheet: hem, offset flange, punch, stamp, bend on a line, more**
+- built: K.g, F13, F14; needs: 70, 60; unlocks: -
+- done when: a hem on a flange
+
+**73. [O, L] Cut by a plane, mirror in any plane; small kernel and app faults**
+- built: K.a, KF1, KF13, KF14; needs: 8, 17; unlocks: -
+- done when: cut a part by a slanted plane
+
+**74. [S, L] Several views, lock a view, 3D mouse; colour chooser**
+- built: N8, N12; needs: 21; unlocks: -
+- done when: two views side by side
+
+**75. [O, L] Surfaces, slice 1: tangents on a loft**
+- built: C4a; needs: 36; unlocks: 77
+- done when: a loft leaves a face smoothly
+
+*Then debts day 7 (lead, both lanes stop): what has piled up.*
+
+**76. [S, L] A camera with a photo in the scene**
+- built: E6b; needs: 25, 38; unlocks: -
+- done when: the photo lies behind the model
+
+**77. [O, L] Surfaces, slice 2: skin over a net of curves, cap**
+- built: C4b, N17; needs: 75; unlocks: 79
+- done when: a skin over four curves
+
+**78. [S, L] Recognise standard parts and joints in a STEP**
+- built: E.d; needs: 43; unlocks: -
+- done when: it proposes "M8 bolt"
+
+**79. [O, L] Surface tool: close holes, then reshape**
+- built: K.c; needs: 77; unlocks: -
+- done when: a broken STL becomes a part
+
+**80. [O, L] Gears, all old items; bevel gears**
+- built: K.e, K.bg; needs: 17; unlocks: 81
+- done when: a bevel pair
+
+**81. [S, L] Examples: door closer; mechanism with bevel gears**
+- built: X5, X4; needs: 80, 64, 46, 51; unlocks: -
+- done when: it turns; the door closer moves
+
+**82. [O, L] Faster booleans; fast previews**
+- built: old 18, K.d; needs: 8, 8, 17; unlocks: -
+- done when: the slow vases take seconds
+
+**83. [O, L] STL to part, slices 2 and 3; rounds of imported parts**
+- built: old 18b2, N5, N4; needs: 13, 28, 17; unlocks: -
+- done when: rounds come back from STL
+
+**84. [O, L] Live sketches; multi-fillet, hatching, named values, parametric mirror**
+- built: S.c, K.f; needs: 36, 2; unlocks: -
+- done when: change a sketch, the sweep follows
+
+**85. [O, L] Real thread in STEP; smaller files, faster reopening**
+- built: I.a, I.b, I.c; needs: 9, 17; unlocks: -
+- done when: a .cdf reopens in seconds
+
+*Then debts day 8 (lead, both lanes stop): the list is read again.*
+
+### Not scheduled
+
+| Item | Why |
+|---|---|
+| B6, G2 | Rules of work, in force always. |
+| E1 | A rule: placing stays free; relations hold only in their mode (built in the relations steps). |
+| G3, C6 | Done: this plan and the sorted reference topics. |
+| H2 | Is the debts days between the steps. |
+| P2, P3 | Closed on 2026-12-27. |
+| A3, A4, E3, E6, C3, C4, D4 as whole rows | Built in slices, see above. |
+| F.a printed housings | Its scope has to be agreed first. |
+| Rebuild a model from a photo (part of E6) | No way known to do it well yet; look again after step 76. |
+| Simulation with forces | The owner asked for motion without physics. |
 
 ## A. Faults first
 
@@ -68,12 +437,12 @@ look matters more to the owner.
 | B5 | Coordinates of a sketch are U and V; angles: 0 right, 90 up, -90 down. | (run, code) fields are called X, Y. Angles already count this way from the X of the sketch (setting `sketch.typed_angle axis`; `last` counts from the line before). Whether commands and messages should say U, V too must be fixed. | S (names in the window), M (everywhere) | - | S |
 | B19 | Group New holds "New sketch": press it, then choose how and where to lay it. | (docs) "New sketch" exists in the set "default" (tabs Sketch, Model) and in a corner of "direct"; not in the group New of "direct". | S; M with the ways "3 points", "parallel at a distance" | - | S |
 | B8 | Study how the reference sketches and take what is better. | The lead keeps a private note that sorts the reference pages (we have / could be built / not ours). | S (study) | - | S |
-| new | 2D change tools: trim, extend, split, make a corner; round or cut a corner; turn, mirror, scale, copy lines. | (docs: ribbons-check) all "not built" in the set "direct". | L | B1 | S |
-| new | Helper circles, helper points, bisector; rectangle by 3 points; circle touching two lines; arc by centre and ends; spline by control points; slot; point. | (docs) "not built". | M | - | S |
+| S.a | 2D change tools: trim, extend, split, make a corner; round or cut a corner; turn, mirror, scale, copy lines. | (docs: ribbons-check) all "not built" in the set "direct". | L | B1 | S |
+| S.b | Helper circles, helper points, bisector; rectangle by 3 points; circle touching two lines; arc by centre and ends; spline by control points; slot; point. | (docs) "not built". | M | - | S |
 | C5 | Projection onto the active sketch: a clicked point, edge or outline of a part or of another sketch falls square onto the plane, as real or as helper lines. | (docs) "Project" is "not built". The section of a mesh into a sketch exists (`mesh.section`). | M for points and straight edges, L with all curves | - | S, curves O |
 | C8 | Sketch lines have a direction (from, to) that is seen and used. Axes of holes, bolts and round things have a direction too. | (assumed) lines keep two end points but no direction is shown or used. Cylinders have an axis in the kernel (code). | M | design: what uses it (E1, C7 flip) | O designs, S builds |
-| old | Draft, loft and sweep follow sketches that changed; offset, text and tangent pieces stay linked ("live sketches"). | (docs) computed once; a sweep does not follow. Owner: later, after the release. | L | - | O |
-| old | Sketch refusals: an open text sketch shows a size on every side; no command draws an open arc; a text pulled as a new body makes one part per piece. | (docs: old plan) | S each | B10 helps the first | S |
+| S.c | Draft, loft and sweep follow sketches that changed; offset, text and tangent pieces stay linked ("live sketches"). | (docs) computed once; a sweep does not follow. Owner: later, after the release. | L | - | O |
+| S.d | Sketch refusals: an open text sketch shows a size on every side; no command draws an open arc; a text pulled as a new body makes one part per piece. | (docs: old plan) | S each | B10 helps the first | S |
 
 ## M. Selection, moving, direct modelling
 
@@ -87,9 +456,9 @@ look matters more to the owner.
 | C7 | Place a part by faces, points, axes (the full list of 26 ways is in answers-2026-12-27.md), with flip and distance. Puts once, keeps no tie (E1). | (docs) Move by arrows, numbers, Fix and Join on marks. "Place by faces" is "not built". | L | E2 | S (window), O (tangent, gears) |
 | E2 | A placing or a relation is done in small steps with a 0.3 s animation, so it never jumps through a wall to the far solution. | none (code: only the sheet unfolding is animated) | M | C7 | O |
 | C3 | All kinds of rounds of the reference page work with us: check each, list what fails. Kinds to check: constant radius, variable radius, a round that stops without running over, end on a tangent face, sharp edge, into an existing round. | (docs) straight and round edges, chains, mitred corners; NOT three rounds meeting in a rounded corner, more than 3 edges, free-form deck edges, changing radius, face-to-face round. | S to check, XL to fill all | kernel | O |
-| new | Change on faces: radius of a cylinder or round, turn a face, replace a face, align, copy, cut and paste of faces or a whole boss/pocket, scale. | (docs) all "not built" in "direct"; move, offset and delete face work. | L to XL | kernel | O |
-| new | Pull: add / cut / new body and chosen regions in the menu of "direct"; Remove "through everything". | (docs) grey there; the Extrude panel has them (run). | S | - | S |
-| old | Selection modes for the left button; a one-way handle (a point with one arrow). | none | M | - | S |
+| M.a | Change on faces: radius of a cylinder or round, turn a face, replace a face, align, copy, cut and paste of faces or a whole boss/pocket, scale. | (docs) all "not built" in "direct"; move, offset and delete face work. | L to XL | kernel | O |
+| M.b | Pull: add / cut / new body and chosen regions in the menu of "direct"; Remove "through everything". | (docs) grey there; the Extrude panel has them (run). | S | - | S |
+| M.c | Selection modes for the left button; a one-way handle (a point with one arrow). | none | M | - | S |
 
 ## W. Window and look
 
@@ -101,20 +470,23 @@ look matters more to the owner.
 | B14 | The mouse wheel over the ribbon tabs switches the tab; one setting turns only THIS direction round. | (code) the wheel only scrolls the strip when tabs do not fit. | S | setting e.g. `mouse.tab_wheel normal|inverted` | S |
 | B11 | Pull preview: the new body GREEN, nearly solid, the edges of the pulled face seen through it. | (run) the body is grey. The hatching marks which regions are taken (code). | M | see-through drawing (same as B12) | S |
 | B12 | A part can be see-through: set in the part, and for one place in an assembly. | (code, assumed complete) no transparency of bodies. | M; L with correct order on both ways of drawing | E4 for the assembly value | O |
-| new | The set "direct" fits a narrow window (groups fold into one button); long tips wrap; grey menu lines say why on hover. | (docs: ribbons-check) 1593 px needed at 1200 width. | M | - | S |
+| W.a | The set "direct" fits a narrow window (groups fold into one button); long tips wrap; grey menu lines say why on hover. | (docs: ribbons-check) 1593 px needed at 1200 width. | M | - | S |
 | old 12 | The set "direct" brought up to date, tab Modeling open first; later it becomes the default. | (docs) seen on the owner's screen: Sheet Metal open first. | S + the grey buttons | - | S |
-| new | View tools: pan, turn, zoom, zoom window buttons; view at a face; view centre; keep and recall named views; second view. | (docs) "not built". | M (second view L) | - | S |
-| new | Show: edges, hidden edges, wire, shaded, sketches, helper lines. | (docs) "not built". | M | - | S |
+| W.b | View tools: pan, turn, zoom, zoom window buttons; view at a face; view centre; keep and recall named views; second view. | (docs) "not built". | M (second view L) | - | S |
+| W.c | Show: edges, hidden edges, wire, shaded, sketches, helper lines. | (docs) "not built". | M | - | S |
 | E6 | A camera with a focal length (perspective), and a "camera + photo" object in the scene to compare a photo with the model and rebuild from it. | (docs) perspective "not built"; pictures under a sketch: "Add image" not built. | M perspective, L photo object, XL rebuild from photo | E4 | O |
-| old | Redo. Recent files list. Picture to the clipboard. | (code) Redo says "not built"; no recent list. | S, S, M | - | S |
-| old | Interface numbers: only 67 shared ones are in the table; panel heights and tints are still written in code; wider panels do not stretch. | (docs: old plan) | M | B18 | S |
+| W.d | Redo. Recent files list. Picture to the clipboard. | (code) Redo says "not built"; no recent list. | S, S, M | - | S |
+| W.e | Interface numbers: only 67 shared ones are in the table; panel heights and tints are still written in code; wider panels do not stretch. | (docs: old plan) | M | B18 | S |
+| W.f | Nine commands have no button although one has a place proposed: rename, move to an assembly, show sketches, what is this face, what is this edge, radius of a vase, version, check a part, all parts as STEP. | (docs: ribbons-check) | S | - | S |
+| W.g | The 79 buttons of the set "direct" that say "not built": for each, keep (with the step that builds it), build now if cheap, or remove. Decided once, in one list, and shown to the owner. | (docs: ribbons-check) 79 of the buttons. | S | - | lead with S |
+| W.h | On a part row the right-click word "Cut" means delete. It gets the word "Delete" there (and "Cut" stays where material is cut away, if the owner wants). | (code) the word is "Cut", its tip says "delete what is selected". | S | - | S |
 
 ## T. Settings
 
 | Item | What it is | Today | Size | Needs | Who |
 |---|---|---|---|---|---|
 | B16 | The Settings window has a TREE of pages: e.g. Materials; Standard parts > Bolts > ISO 4017, ISO 4762; Nuts; ...; Program; Look. | (code) one flat list: Materials, tables of add-ons, Program, STL, Ribbon, Look, Add-ons, Numbers, Interface, add-on settings, then one page per norm. | M | - | S |
-| old | The page with 1273 numbers was never looked over by eye; nobody tried what each does when changed (0 or huge may hang). | (docs: old plan) | M | - | S |
+| T.a | The page with 1273 numbers was never looked over by eye; nobody tried what each does when changed (0 or huge may hang). | (docs: old plan) | M | - | S |
 | old 18c | Tune the default numbers before the release so that all examples and vases build; each change with its reason; a file never needs private numbers. | (docs) partly done in pre 1. | M | - | O |
 
 ## C. Scripts, commands and tutorials
@@ -122,15 +494,15 @@ look matters more to the owner.
 | Item | What it is | Today | Size | Needs | Who |
 |---|---|---|---|---|---|
 | A1 | `.cdc`, see "Running now". Then: a panel "Code" with the error line marked, output, Run again, reload when the file changes; a tool for Claude; five examples; a chapter in the guide. | in work | L | - | O |
-| new | After `.cdc`: saved sequences of actions as named scripts (record what was clicked, save, call from another script with values). | (docs) `macro` files of commands exist (`clear-sketch`); no recording. | M | A1 | S |
-| new | `ui` commands and a clock in `.cdc`, so a script can show the window being used (the first worker only reports on it). | (run) `--run` already has click, drag, key, shot, `ui <id>`. | M | A1 | O |
+| C.a | After `.cdc`: saved sequences of actions as named scripts (record what was clicked, save, call from another script with values). | (docs) `macro` files of commands exist (`clear-sketch`); no recording. | M | A1 | S |
+| C.b | `ui` commands and a clock in `.cdc`, so a script can show the window being used (the first worker only reports on it). | (run) `--run` already has click, drag, key, shot, `ui <id>`. | M | A1 | O |
 | A2 | **Showing scripts** for presentations: the window opens, pressed buttons light up, a drawn cursor moves, tabs open, tools are chosen, values typed, up to the finished model. With a short text bubble, pause, next, stop. | none. The scripted clicks exist but jump, with no cursor and no timing. | L | A1, the `ui` space, `ribbon list` (P8) so a script names a button, not a pixel | S after O's `ui` |
 | A3 | Tutorials like the reference's first projects, each as such a script: a locked block; change it; a tangent model; position parts; reorganise an assembly; reuse a model for a new product; a drawing from a model; a model from an imported drawing; an exploded view. | written lessons with pictures exist in guides/ (nine, docs). | L (six can follow A2; the drawing ones need group R, the exploded view needs E) | A2, C2, C7, R | S |
 | A5 | Claude can use CADaster from its start, silently, no window. Add a button "Connect to Claude" that registers it; try it with a real assistant; later: the open window as a server over a local address. | (run) `cadaster --mcp` works with no window; Claude starts it itself once registered (answers-2026-12-27.md). (docs) "not yet with a real assistant". | S (button, guide), M (server) | - | S |
 | old 17 | Command form `space:verb { name = value }` for every command (stays readable; `.cdf` keeps the old words). | stage 1 built; rest inside the `.cdc` work | M left | - | O |
-| old | A refused line: the script must not go on and save a half part under the full name. | (docs) `--run` now exits 1; `--run-strict` stops. Saving after a refusal is still possible. | S | - | S |
-| old | `--open` alone sets no exit code; a line of 150 kB cannot be given to `--run`; `view fit` fits the active part only; `step file ... row` writes in the sketch frame without saying. | (docs: old plan) | S | - | S |
-| old | Docs: commands.md head says 0.0.35; it still lists the old words `bolt`, `nut`, `stl <file>` that the program refuses now (run 2026-12-27: "it is: fasteners.bolt", "stl file ..."); Russian guide and commands far behind; guides gone through again with new pictures (old 11). | (docs) | M | - | S |
+| C.c | A refused line: the script must not go on and save a half part under the full name. | (docs) `--run` now exits 1; `--run-strict` stops. Saving after a refusal is still possible. | S | - | S |
+| C.d | `--open` alone sets no exit code; a line of 150 kB cannot be given to `--run`; `view fit` fits the active part only; `step file ... row` writes in the sketch frame without saying. | (docs: old plan) | S | - | S |
+| C.e | Docs: commands.md head says 0.0.35; it still lists the old words `bolt`, `nut`, `stl <file>` that the program refuses now (run 2026-12-27: "it is: fasteners.bolt", "stl file ..."); Russian guide and commands far behind; guides gone through again with new pictures (old 11). | (docs) | M | - | S |
 
 ## D. Data on parts: numbers, tags, dimensions
 
@@ -140,8 +512,8 @@ look matters more to the owner.
 | D2 | TAGS, standard and your own, on faces, models, parts, assemblies, assemblies inside assemblies. A tag is carried by the part OR by the assembly that describes it (the same part counts in one assembly and not in another). "Show only tag G1"; centre of gravity of only those. | none. A centre of gravity of chosen parts: (assumed) not there; mass is (`parts`). | L | E4, D3 | O |
 | D3 | Groups of faces as one thing (a thread = the cylinder and its two chamfers) with one or more main tags. | (code) a thread tag sits on one cylinder or hole. No face groups. | M, L to keep them through changes | stable names of faces in the kernel (they can move when an earlier step changes) | O |
 | D4 | Dimensions in 3D on faces and groups: distance, angle (four ways), coordinate and chain from a base, radius, diameter, slots, tolerances, datums, rounding of values, light up what a dimension refers to. They later appear on the drawing. | (docs) measuring only; nothing is kept. Research on drawing rules: docs/research-drawings.md. | XL | D3, stable names | O |
-| old | Parts list: more columns, welded assemblies, library tables. | (docs) `parts` gives the list. | M, L, M | - | S |
-| old | Pre-drawings: a part carries views with dimensions already placed; the flat pattern too. | none | part of R | D4 | O |
+| D.a | Parts list: more columns, welded assemblies, library tables. | (docs) `parts` gives the list. | M, L, M | - | S |
+| D.b | Pre-drawings: a part carries views with dimensions already placed; the flat pattern too. | none | part of R | D4 | O |
 
 ## R. Drawings (H1)
 
@@ -161,11 +533,11 @@ look matters more to the owner.
 | E1r | The relations themselves: distance, angle, coincident, square, parallel, tangent, symmetric, fixed, rigid; exclude/include for clashes. Each solved step by step (E2). | none | XL | E4, C7, E2 | O |
 | E3 | Inside one part: parametric symmetry, and ties between faces (distance, coincident, parallel, angle, tangent, square, radius, diameter, cone angle, chamfer). "Fixed" is a setting of these tools. Motion ties: gear, rack, cam, screw. | (docs) none. Mirror of a part exists. | XL | E1r, D3 | O |
 | E5 | The upper assembly changes some things of inner parts without changing their files: the length of a protected pneumatic cylinder; springs and rubber that stretch or squash. | none | L | E4, F1 | O |
-| new | Motion: drive one value and watch (animation of relations), stop at a collision, show clashes of parts. | (docs) sheet clashes only (`sheet.clashes`). Kernel has a clash spec (docs). | L | E1r | O |
-| new | Exploded view, stored states (configurations). | (docs) "Explode", "Configurations" say "not built". | L | E4 | S |
+| E.a | Motion: drive one value and watch (animation of relations), stop at a collision, show clashes of parts. | (docs) sheet clashes only (`sheet.clashes`). Kernel has a clash spec (docs). | L | E1r | O |
+| E.b | Exploded view, stored states (configurations). | (docs) "Explode", "Configurations" say "not built". | L | E4 | S |
 | old 14 | Live cutting tools of a part stand in a tool assembly of their own (can be used in several assemblies). | none | M | E4 | O |
-| old | Bolted joint as one ghost object (bolt, washers, nut and their holes), bolt length chosen by itself. | none | L | E4 | O |
-| old | Recognise standard parts, joints and their holes when a STEP is read (proposes, never changes by itself). | none | L | - | O |
+| E.c | Bolted joint as one ghost object (bolt, washers, nut and their holes), bolt length chosen by itself. | none | L | E4 | O |
+| E.d | Recognise standard parts, joints and their holes when a STEP is read (proposes, never changes by itself). | none | L | - | O |
 
 ## K. Modelling tools and the kernel
 
@@ -173,42 +545,51 @@ The kernel is the part that computes the shapes.
 
 | Item | What it is | Today | Size | Needs | Who |
 |---|---|---|---|---|---|
-| old | Cut a part by a plane; mirror in any plane. | (docs) only xy, xz, yz; no cut by a plane. | M | - | O |
+| K.a | Cut a part by a plane; mirror in any plane. | (docs) only xy, xz, yz; no cut by a plane. | M | - | O |
 | old 16 | Thread command with finished ends (relief groove, runout, chamfer at an end face); standing rule: a thread never ends in a step. Test: the owner's own threaded parts (not published). | (docs) thread tag, and a real thread only in the STL of standard parts. | L | - | O |
-| old | A simplified bolt marks its threaded length with a second colour in STEP, and this is read back. | none | M | - | O |
+| K.b | A simplified bolt marks its threaded length with a second colour in STEP, and this is read back. | none | M | - | O |
 | old 13 | A layout of many places by a LAW (phyllotaxis, rings and columns, spiral), depth by a law; for arrays and "one tool at many places". Then re-make the amphora and the dimpled vase. | (docs) arrays: line, grid, around, helix, edge; places listed one by one. | L | A1 may give the same by a loop: decide first | O |
 | old 15 | The vase panel gets an editor of the profile curve (points dragged, smooth or corner). | (docs) numbers only. | M | B18 | S |
 | C4 | Surfaces: a skin over a net of curves; a cap over profiles; loft shaped by TANGENTS with a weight or by itself. The page asks for curves that meet, without self-crossing, and offers touching, tangent or curvature joins. | (docs) loft through sketches, smooth or ruled; no tangents, no nets. | XL (tangents alone L) | spline surfaces work in the kernel | O |
-| old | Surface tool: close holes and reshape surfaces and meshes; the way out for a refused STL. | none (`mesh.holes` lists the holes) | XL | C4 | O |
+| K.c | Surface tool: close holes and reshape surfaces and meshes; the way out for a refused STL. | none (`mesh.holes` lists the holes). Scope fixed here: slice 1 closes holes in surfaces and meshes so that a refused STL becomes a part; slice 2 reshapes surfaces (after C4). Not a full surface modeller | XL | C4 | O |
 | C9 | Wall thickness check: flat cuts at equal steps, places too thin or too thick in red, a list (answers-2026-12-27.md). | none; one section view exists. | M | section with several planes | S |
 | old 18 | Faster booleans (a boolean joins, cuts or crosses two bodies): closed formulas for more pairs; what still goes one by one. | (docs: speed-booleans) | L | P6, P7 first | O |
 | old 18b | STL to part, step 2: cylinders and holes, then straight rounds, then tori; chamfers as a label. | (docs) flat faces only. | XL | - | O |
-| old | Fast previews everywhere: where the exact body takes over 0.3 s, show a rough one first. | (docs) two-spiral vases only. | L | - | O |
-| old | Gears: flank as one spline face; coarser default tolerance; print and run a pair; teeth that do not fit; keyway and rounds on slanted teeth. | (docs) spur, helical, herringbone. | M each; spline flank L | release | O |
-| old | Multi-fillet; hatch patterns; named parameters and formulas in the window; parametric mirror. | (docs) `fillet`; parameters come with `.cdc`. | L, M, M, L | A1 | O/S |
+| K.d | Fast previews everywhere: where the exact body takes over 0.3 s, show a rough one first. | (docs) two-spiral vases only. | L | - | O |
+| K.e | Gears: flank as one spline face; coarser default tolerance; print and run a pair; teeth that do not fit; keyway and rounds on slanted teeth. | (docs) spur, helical, herringbone. | M each; spline flank L | release | O |
+| K.f | Multi-fillet; hatch patterns; named parameters and formulas in the window; parametric mirror. | (docs) `fillet`; parameters come with `.cdc`. | L, M, M, L | A1 | O/S |
 | F6 | Sheet metal: how a bend ends and how two bends meet: relief rectangular, round, none; corner relief rectangular, smallest rectangular, smallest round, joined V, joined V by a spline, mitre, mitre spline. | (docs, code) flanges with level and corner gap; no relief kinds. | L | - | O |
-| new | Sheet: hem, offset flange, punch, stamp, bend on a line, level walls, remove flange, several unfolds, cost estimate. | (docs) "not built". | XL all; each M to L | F6 | O/S |
+| K.g | Sheet: hem, offset flange, punch, stamp, bend on a line, level walls, remove flange, several unfolds, cost estimate. | (docs) "not built". | XL all; each M to L | F6 | O/S |
+| K.s | Stable names of faces: a face keeps its name when an earlier step changes. The base of face groups, tags, 3D dimensions, ties and drawings. | (docs) names can move when an earlier step changes. | L | - | O |
+| K.mf | Move a set of faces and let all neighbours follow, for every kind of face. The base of the frame tool (C2). | (docs) `move face` moves faces; not every neighbour kind, no stretching. | L | - | O |
+| K.hl | Exact outlines and hidden lines of a body seen from a direction. The base of drawing views. | none (research-drawings.md lists ways) | L | - | O |
+| K.path | A path in space through points and clips, with length and smallest bend. The base of cables. | (docs) sweep follows a sketch or edges only. | L | - | O |
+| K.bg | Bevel gears, needed by one example mechanism. | (docs) not built. | L | - | O |
+| K.see | See-through drawing of bodies (the base of B11 and B12). | (code, assumed) none. | M | - | O |
+| M.sel | Edges and corners can be picked and moved, not only faces (the base of C1 and of the right-click menu). | (docs) only partly. | M | - | O |
 
 ### Known faults of the kernel and the program (kept from the old plan, all (docs: old plan))
 
 | Fault | Size | Who |
 |---|---|---|
-| Tolerant booleans: corners of leaning pulls off by up to 8e-6 mm; bodies differing by 1e-6 to 1e-5 refuse again. Much is mended by the precision of zero; the two-box case still needs four numbers raised together. | L | O |
-| Mirrored vases still refused: two arcs meeting at the peak of a lobe; arcs centred on the axis; outlines 1.7e-5 mm apart; contact only along a line or at a point; flat overlaps beside round walls. | L | O |
-| Two spirals: a drawn section with arcs on the axis; two sections that nearly coincide under the rim; long times (24 lobes 52 s). Not tried: saved .cdg, later cuts, a slicer. | M | O |
-| Unions of twisted vases take 5 s to 5 min with no progress; a twist of 360 degrees gave no answer in 500 s; a refusal can take 266 s; after it `prove` calls the half body sound. | L | O |
-| `cut` of a plain mirrored pair is refused; a twist of 0.1 degree over 100 mm and a section almost at a flat end are refused; 25 pegs on a twisted ridge refused (mesher). | L | O |
-| A round over a corner beside an arc is refused; fillet between two free-form walls refused (chamfer works); long tangent chains and more than 3 edges at a corner refused. | L | O |
-| `shell` refuses free-form faces and a round between open face and wall; `offset` refuses splines and ellipses; history calls a shell "cut by a shell". | M | O |
-| Delete face: wide ledges of the first boat still refused (needs a new wall or a loft); a ring out of the middle of a dimple refused. | M | O |
-| A draft over splines or ellipses refused; a hole on a slanted face must start a little outside. | M, S | O |
-| Crash: `rect; extrude; select row Part.1; undo; shot`: the command `undo` keeps a selection of a removed row. | S | S |
-| `Skin::locate` misjudges a point beyond the rim of a leaning cylinder. | S | O |
-| `measure distance` says 0.000036 for parts 0.000005 apart; `measure size` of a 8 mm cylinder says 8 x 7.99 x 10; `measure lean` on a united vase tells only the first part; wrong words in Angle; the background proof uses the program's numbers, not the model's. | S each | S |
-| lines and arcs from `mesh.section` are not exactly tangent; `measure compare` aligns nothing; `picture file` draws no meshes and ignores `view top`. | M | S |
-| STL recognition: touching parts from `stlall` refused as one mesh; corners up to 0.00003 mm off; a huge part writes 5.8 MB into one log line. | M | O |
-| Geometry numbers still bare in the app (a 1500 ms budget can change results on a slow machine). | S | S |
-| The four edited-in-place functions of 0.0.90 and those of the sweep work: see P9. | - | - |
+| KF1. Tolerant booleans: corners of leaning pulls off by up to 8e-6 mm; bodies differing by 1e-6 to 1e-5 refuse again. Much is mended by the precision of zero; the two-box case still needs four numbers raised together. | L | O |
+| KF2. Mirrored vases still refused: two arcs meeting at the peak of a lobe; arcs centred on the axis; outlines 1.7e-5 mm apart; contact only along a line or at a point; flat overlaps beside round walls. | L | O |
+| KF3. Two spirals: a drawn section with arcs on the axis; two sections that nearly coincide under the rim; long times (24 lobes 52 s). Not tried: saved .cdg, later cuts, a slicer. | M | O |
+| KF4. Unions of twisted vases take 5 s to 5 min with no progress; a twist of 360 degrees gave no answer in 500 s; a refusal can take 266 s; after it `prove` calls the half body sound. | L | O |
+| KF5. `cut` of a plain mirrored pair is refused; a twist of 0.1 degree over 100 mm and a section almost at a flat end are refused; 25 pegs on a twisted ridge refused (mesher). | L | O |
+| KF6. A round over a corner beside an arc is refused; fillet between two free-form walls refused (chamfer works); long tangent chains and more than 3 edges at a corner refused. | L | O |
+| KF7. `shell` refuses free-form faces and a round between open face and wall; `offset` refuses splines and ellipses; history calls a shell "cut by a shell". | M | O |
+| KF8. Delete face: wide ledges of the first boat still refused (needs a new wall or a loft); a ring out of the middle of a dimple refused. | M | O |
+| KF9. A draft over splines or ellipses refused; a hole on a slanted face must start a little outside. | M, S | O |
+| KF10. Crash: `rect; extrude; select row Part.1; undo; shot`: the command `undo` keeps a selection of a removed row. | S | S |
+| KF11. `Skin::locate` misjudges a point beyond the rim of a leaning cylinder. | S | O |
+| KF12. `measure distance` says 0.000036 for parts 0.000005 apart; `measure size` of a 8 mm cylinder says 8 x 7.99 x 10; `measure lean` on a united vase tells only the first part; wrong words in Angle; the background proof uses the program's numbers, not the model's. | S each | S |
+| KF13. lines and arcs from `mesh.section` are not exactly tangent; `measure compare` aligns nothing; `picture file` draws no meshes and ignores `view top`. | M | S |
+| KF14. STL recognition: touching parts from `stlall` refused as one mesh; corners up to 0.00003 mm off; a huge part writes 5.8 MB into one log line. | M | O |
+| KF15. Geometry numbers still bare in the app (a 1500 ms budget can change results on a slow machine). | S | S |
+| (see P9) The four edited-in-place functions of 0.0.90 and those of the sweep work: see P9. | - | - |
+| KF16. `common` and `cut` on the same two spirals take 32 s where the union takes 4 s (measured by the lead): make them as fast as the union became. | M | O |
+| KF17. Four mirrored vases whose outline has an arc that ends at the peak of a lobe are still refused (the lead's cases). | L | O |
 
 ## F. Add-ons (parts of the program that can be switched off)
 
@@ -219,7 +600,28 @@ The kernel is the part that computes the shapes.
 | F4 | Robotics: motors, servos, their mounts, joints with limits, an arm that can be posed. | bearings, gears, profiles exist | XL | E1r, F5, F1 | O designs |
 | F5 | CABLES: lay a path through points and clips, find the length, fasten it. In animation a cable moves by its stiffness, length and smallest bend (no physics). | (docs) sweep along a path gives the shape of a fixed cable only. | XL | paths in space, E1r; clips as standard parts | O |
 | F2 | Circuit boards: generic parts (cylinder, small outline, block, can, DIP) in a few sizes; read and write board files (IDF). | none | L | E4 | S |
-| old | Add-on for printed housings. | none | XL | scope first | - |
+| F.a | Add-on for printed housings. | none | XL | scope first | - |
+
+### The owner's list of reference tables (his wish list), in the priority order the list itself gives
+
+Today (run 2026-12-27/28): tables for sheet thicknesses with bend radius and K, flange shapes, metric threads, fastener
+sizes M3 to M30 with bolts, screws, nuts, washers and studs, bearings of series 60, 62 and 63, parallel pins, 19 standard
+profile families with tubes and bars; materials (a library file, typed from memory, NOT checked against data sheets).
+Everything else in the list is missing. Every new table needs a named source for its numbers, a place in the settings
+tree (B16), and each add-on declaring its own things (P1).
+
+| Item | Tables | Today | Size | Needs | Who |
+|---|---|---|---|---|---|
+| F7 | Holes, fits, shafts (high; the list calls holes and fits the most important) | clearance holes of fasteners only | M | sources; B16 | S |
+| F8 | Keys, more pins (taper, spring), circlips with their grooves (high) | parallel pins | L | F7 | S |
+| F9 | Standard chamfers and rounds (high) | none | S | - | S |
+| F10 | More bearing kinds, plain bushings, seals and O-rings (high) | deep groove ball bearings | L | F7 | S |
+| F11 | Spring tables: compression, tension, torsion (high) | none; built together with F1 | M | F1 | S |
+| F12 | Gear modules, belts and pulleys, chains and sprockets, couplings, linear guides and ball screws (high) | spur, helical, herringbone gears | L each family | F7 | S |
+| F13 | Sheet profiles, aluminium and other extrusions, bending tools, weld edge preparations (high) | structural profiles and tubes exist | M | F6 for the tools | S |
+| F14 | Welds and their symbols, allowances, adhesives, rivets, press fits (middle) | none | L | F7; symbols need drawings (H1.3) | S |
+| F15 | Tolerances (general, thread, form and position), roughness, coatings, edge states (middle) | thread tolerance not modelled | M | - | S |
+| F16 | Connectors, cables, enclosures and rails, motors, sensors, heat sinks, electronic cases (specialised) | none | L | F2, F4 use them | S |
 
 ## X. Example models (A4, in the program's own words, no reference pictures)
 
@@ -227,24 +629,24 @@ Each one is a test of the tools and later a showing script.
 
 | Example | Needs | Size |
 |---|---|---|
-| Plastic toys and simple parts, moved step by step (quasi-static: every position is solved as if at rest) | M, C7; motion needs E1r | M models, L motion |
-| Print-in-place folding hanger with gears (printed already assembled) | gear add-on, clearances, clash check | L |
-| Small engine with blower on a frame | profiles, loft, C7 | L |
-| Door closer with its arm | E1r, F1 | L |
-| Mechanism with bevel gears, links and screws | bevel gears (not built; docs list spur, helical, herringbone), E3 | L |
+| X1. Plastic toys and simple parts, moved step by step (quasi-static: every position is solved as if at rest) | M, C7; motion needs E1r | M models, L motion |
+| X2. Print-in-place folding hanger with gears (printed already assembled) | gear add-on, clearances, clash check | L |
+| X3. Small engine with blower on a frame | profiles, loft, C7 | L |
+| X4. Door closer with its arm | E1r, F1 | L |
+| X5. Mechanism with bevel gears, links and screws | bevel gears (not built; docs list spur, helical, herringbone), E3 | L |
 
 ## I. Files and exports
 
 | Item | What it is | Today | Size | Who |
 |---|---|---|---|---|
 | B17 | see group A | | S | S |
-| new | Real thread also in STEP (as an option). | smooth only (run) | L | O |
-| old | Reopening a .cdf computes every union again (175 s for one vase): keep the finished body. | (docs) .cdg keeps bodies | M | O |
-| old | A union .cdf is 60 to 80 kB (tool body embedded); a huge log line for recognised meshes. | (docs) | M | O |
-| old | The program writes settings, logs and folders beside its own file (must change for an installed program). | (docs) | M | S |
-| old | OBJ export, with quads only if asked. 3MF, IGES, DXF: only if wanted. | STL and STEP (docs) | M | S |
-| old | `tools/check_step.py` prints volumes off by up to 7 % on some vases; large STL of spline vases. | (docs) | S, M | S |
-| old | Explorer previews were never run on Windows. | (docs) | S (owner tries) | - |
+| I.a | Real thread also in STEP (as an option). | smooth only (run) | L | O |
+| I.b | Reopening a .cdf computes every union again (175 s for one vase): keep the finished body. | (docs) .cdg keeps bodies | M | O |
+| I.c | A union .cdf is 60 to 80 kB (tool body embedded); a huge log line for recognised meshes. | (docs) | M | O |
+| I.d | The program writes settings, logs and folders beside its own file (must change for an installed program). | (docs) | M | S |
+| I.e | OBJ export, with quads only if asked. 3MF, IGES, DXF: only if wanted. | STL and STEP (docs) | M | S |
+| I.f | `tools/check_step.py` prints volumes off by up to 7 % on some vases; large STL of spline vases. | (docs) | S, M | S |
+| I.g | Explorer previews were never run on Windows. | (docs) | S (owner tries) | - |
 
 ## L. Release and licence
 
@@ -263,72 +665,94 @@ The list is docs/architecture-debts.md. Order as proposed there.
 |---|---|---|---|
 | P3 | The note for workers ended at 0.0.90: a section up to 0.0.99 pre 3 is written; from now on at every merge. | S | CLOSED 2026-12-27 (lead) |
 | P2 | One small change note per work (`docs/changes/<work>.md`) instead of three big shared texts. | S | CLOSED 2026-12-27 (lead): in force for every new work |
-| P8 | A command that lists every button with its tool and state (`ribbon list`). | S | inside packet 1 (window work); also needed by A2 |
-| P1 | Central lists every new tool must touch: each feature declares its own things in its own file. | L | after `.cdc`, BEFORE packet 3 and before any add-on or data packet; nothing else merges meanwhile |
-| P4 | Split the four oversized files (app.rs, project.rs, doc.rs, pairs.rs). | M | same work as P1, after it |
+| P8 | A command that lists every button with its tool and state (`ribbon list`). | S | step 1 (window work); also needed by A2 |
+| P1 | Central lists every new tool must touch: each feature declares its own things in its own file. | L | step 6: after `.cdc`, before every new tool, panel or add-on; nothing else merges meanwhile |
+| P4 | Split the four oversized files (app.rs, project.rs, doc.rs, pairs.rs). | M | same step as P1 |
 | P5 | Split the app into several crates; hand over built files with each copy; one-file test script. Measured 2026-12-27: add-ons are 22 500 of 112 000 lines (sheet alone 10 600), the rest names them at 283 places in 76 files, the tests are 22 700 lines in one program. So: the test script and built files first (cheap), then P1, then cut along the seams P1 makes; the first seam is "project without a window" against the window, not the add-ons. Build times alone on the machine are not measured yet. | L | cheap parts now; the split after P1, when the owner has chosen |
 | P6 | A refusal names every way tried and why each gave up. | M | with the next kernel work, before old 18 and the mirrored faults |
 | P7 | Tests compare what was built, not the text of files. | M | with the next kernel work |
 | P9 | "Used function edited in place" in every report: disappears with P1; what remains is refused at merge. | - | after P1 |
 
-Debts before later packets: window look: P1 helps B18 (every panel). Data on parts, assemblies, add-ons, drawings:
-P1, P4, P5. Kernel packets: P6, P7.
+The sequence places them: P5a step 5, P1 and P4 step 6, P6 and P7 step 8, P5b step 21; the rest on the debts days.
 
 ## Ideas from the reference topics (C6), not asked for one by one
 
-The full sorting is a private note of the lead (reference material is not published). These are the ones worth taking. None is promised before the items above.
+Ids N1 and on. The full sorting is a private note of the lead (reference material is not published). These are the ones worth taking. Each has a step in the sequence.
 
 | Idea | Size | Group | Who |
 |---|---|---|---|
-| Redo (today only Undo; the button in the set "direct" says "soon"). | S | A | S |
-| Part check button that shows the bad spots (the command `prove` exists); warn about very short edges, knife edges, closed hollows, three faces on one edge. | S each | K | S |
-| Draft angle colours (moulded parts); `view.lean` already does the printing case. | S | K | S |
-| Recognise rounds and chamfers of imported parts. | M | M | O |
-| Merge faces or edges; offset, taper and radial move of existing faces. | M each | M | O |
-| Planes: between two points, three points, parallel at a distance; a picture on a plane to draw over, scaled by two points. | M | S | S |
-| Drag stops at the first collision; show parts that run into each other; mark overlaps that are meant (press fits). | M each | E | O |
-| Several views side by side; lock a view; 3D mouse (no support found in the code). | S to L | W | S |
-| A written report after STEP import and export; IGES only if the owner needs it. | S, M | I | S |
+| N1. Redo (today only Undo; the button in the set "direct" says "soon"). | S | A | S |
+| N2. Part check button that shows the bad spots (the command `prove` exists); warn about very short edges, knife edges, closed hollows, three faces on one edge. | S each | K | S |
+| N3. Draft angle colours (moulded parts); `view.lean` already does the printing case. | S | K | S |
+| N4. Recognise rounds and chamfers of imported parts. | M | M | O |
+| N5. Merge faces or edges; offset, taper and radial move of existing faces. | M each | M | O |
+| N6. Planes: between two points, three points, parallel at a distance; a picture on a plane to draw over, scaled by two points. | M | S | S |
+| N7. Drag stops at the first collision; show parts that run into each other; mark overlaps that are meant (press fits). | M each | E | O |
+| N8. Several views side by side; lock a view; 3D mouse (no support found in the code). | S to L | W | S |
+| N9. A written report after STEP import and export; IGES only if the owner needs it. | S, M | I | S |
+| N10. Things light up under the pointer before the click; a probe steps through what lies hidden there. | M | M | S |
+| N11. Several tilted or parallel planes at once (for lofts); copy only picked edges of a drawing to a new plane. | S | S | S |
+| N12. A colour chooser and own named colours. | S | T | S |
+| N13. Mass, centre of gravity and main axes measured from a chosen coordinate system. | S | D | S |
+| N14. Filter the rows of a long table by a column. | S | T | S |
+| N15. Choose what the pointer snaps to (corners, edges, centres; this plane or all). | S | S | S |
+| N16. Choose what a STEP import does: accuracy, a check afterwards, a report. | S | I | S |
+| N17. Surface quality shown in colour and stripes, smallest radius for hollowing and offset. | M | K | O |
+| N18. Take a model that was changed elsewhere back into the original and see the differences in colour. | L | I | S |
 
-**Passed on by the owner, not yet confirmed as a request:** a list of reference tables for a full parametric CAD:
-holes and fits, shafts, keys, pins, circlips, chamfers and rounds; bearings, bushings, seals, springs, gears, belts,
-chains, couplings, linear guides; sheet and structural profiles, tubes, bending tools, weld preparations; welds,
-rivets, press fits; tolerances, roughness, coatings; connectors, cables, enclosures, motors, sensors. It would be
-group F, XL, filled table by table. Today there are: fasteners, bearings, profiles, pins, materials (run).
-The owner is asked which tables come first.
+## Every request of 2026-12-27 and its steps
 
-## Every request of 2026-12-27 and where it stands
-
-| Request | Place | Request | Place |
+| Request | Steps | Request | Steps |
 |---|---|---|---|
-| A1 .cdc code | Running now, C | B17 thread at export | A, packet 1 |
-| A2 showing scripts | C | B18 panels | W |
-| A3 tutorials | C | B19 New sketch | S, packet 1 |
-| A4 example models | X | B20 not flat | W |
-| A5 MCP | C; answers-2026-12-27.md | C1 selection | M; private note |
-| B1 delete sketch line | A, packet 1 | C2 move by frame | M, packet 3 |
-| B2 set list place | A, packet 1 | C3 rounds | M, packet 3 |
-| B3 origin lines | S, packet 2 | C4 surfaces | K |
-| B4 axes off | A, packet 1 | C5 projection | S, packet 2 |
-| B5 U, V | S, packet 2 | C6 reference topics | private note; ideas at the end of this file |
-| B6 version rule | L | C7 positioning | M, packet 3; answers-2026-12-27.md |
-| B7 arcs, closing | A, packet 1 | C8 directions | S, packet 2 |
-| B8 sketch pages | S; private note | C9 wall check | K; answers-2026-12-27.md |
-| B9 tabs | W; answers-2026-12-27.md | D1 numberers | D |
-| B10 size numbers | A, packet 1; answers-2026-12-27.md | D2 tags | D |
-| B11 green preview | W | D3 face groups | D |
-| B12 see-through | W | D4 3D dimensions | D |
-| B13 one move tool | A, packet 1 | E1 relations mode | E |
-| B14 wheel on tabs | W | E2 smooth solving | M, E |
-| B15 every menu | quick-wins.md | E3 symmetry, ties, motion | E |
-| B16 settings tree | T | E4 assembly data | E |
-| E5 change inner parts | E | F4 robotics | F |
-| E6 camera, photo | W | F5 cables | F |
-| F1 springs, rubber | F | F6 sheet reliefs | K |
-| F2 circuit boards | F | G1 licence | L |
-| F3 construction set | F | G2 one Sonnet, one Opus | L |
-| G3 this plan | this file | H1 drawings | R |
-| H2 debts weekly | P | | |
+| A1 | 2 | C4 | 75, 77 |
+| A2 | 33 | C5 | 25 |
+| A3 | 35, 61 | C6 | done; ideas table |
+| A4 | 47, 81 | C7 | 27 |
+| A5 | 16 | C8 | 26 |
+| B1 | 1 | C9 | 31 |
+| B2 | 1 | D1 | 41 |
+| B3 | 3 | D2 | 45 |
+| B4 | 1 | D3 | 39 |
+| B5 | 3 | D4 | 48, 50 |
+| B6 | rule, always | E1 | 40, 44 |
+| B7 | 1 | E2 | 26 |
+| B8 | 5 | E3 | 62, 64 |
+| B9 | 10 | E4 | 38 |
+| B10 | 1 | E5 | 52 |
+| B11 | 19 | E6 | 25, 76 |
+| B12 | 19, 41 | F1 | 51 |
+| B13 | 1 | F2 | 63 |
+| B14 | 1 | F3 | 57 |
+| B15 | 3 | F4 | 53, 67 |
+| B16 | 12 | F5 | 65, 69 |
+| B17 | 1 | F6 | 70 |
+| B18 | 10 | G1 | 17 |
+| B19 | 1 | G2 | rule, always |
+| B20 | 5, 20 | G3 | done: this file |
+| C1 | 24 | H1 | 54, 58, 59, 60, 61 |
+| C2 | 18 | H2 | debts days |
+| C3 | 30 |  |  |
+
+## Where the order is a choice
+
+| # | Choice | Proposal | If you choose otherwise |
+|---|---|---|---|
+| 1 | Where the release stands: now-planned place, or after the frame tool and the new sketch tools. | Step 17: a release you can use soon. | Steps 18 to 25 move before it: the frame tool, see-through, the look, trim and selection; the release comes much later. |
+| 2 | Must the whole old list stand before the release (thread, places by a law, STL holes, vase editor, tool assembly)? | Yes, as promised. | Without it, steps 11, 13, 14 and maybe 9 move after the release, which comes that much sooner. |
+| 3 | The big clean-up (P1, P4, step 6) now or after the release. | Now: every later step gets cheaper and two workers collide less. | Steps before the release start earlier, but 6 must then stand right after the gate, and panels and thread are written twice over in places. |
+| 4 | After the release: direct modelling first, or the look of the window first. | Both lanes at once: the frame tool (O) and the look (S). | If the look matters more, step 20 can even move before the release; it touches every panel, so only after 10. |
+| 5 | Split into crates (step 21) right after the release, later, or never. | Right after, but only if the measured build times (step 5) are bad. | Later: nothing else moves; only the later steps build slower. |
+| 6 | Relations and motion before drawings, or drawings first. | Relations first (they also serve robotics, cables, examples). | Drawings first: steps 36, 39, 48, then 54 to 61 move forward; relations, motion, cables, arm move back by as much. |
+| 7 | Reference tables and add-ons: spread through the later S lane, or before the release. | Spread; they need the clean-up and the settings tree. | Before the release: steps 37, 43 come forward and the release waits for them. |
+| 8 | Robotics and cables late (after relations), or motors and fixed cables early. | Late, as one working whole. | Motors and servos as plain parts (step 53) and fixed cables (step 65) can come right after the release; moving arms and cables still wait. |
+
+Found by the lead when the new order was laid beside the old one (rows the old plan had BEFORE the release and this order has after it):
+
+| # | Choice | Proposal | If you choose otherwise |
+|---|---|---|---|
+| 9 | Old row 0c, the right click by face, edge and corner, stood before the release. Here it is step 29, because edges and corners must be pickable first (step 23), and that stands on the frame tool. | Leave it at 29; the menu of a face gets its "select" group already in step 3. | Steps 23 and 29 move before the gate; the release waits for them. |
+| 10 | Old row 18, booleans by closed formulas for more pairs (speed), stood before the release. Here it is step 82. | After the release, but much earlier than 82: right behind step 34 (same part of the kernel, same worker). | Before the release: one more L step of the Opus lane before the gate. |
+| 11 | Old row 18c wanted the six mirrored vase pairs to build with the default numbers before the release. The faults behind them are step 34; step 15 can only tune numbers. | Release them as pairs (one model, two bodies, as decided) if tuning does not unite them; mend in step 34. | Step 34 moves before the gate. |
 
 ## Done lately (kept from the old plan)
 
@@ -336,10 +760,10 @@ The owner is asked which tables come first.
 |---|---|
 | 0.0.99 pre 3 | THE VASE MODE 'TWO SPIRALS': `vase.make ... twist 60 counter 37 \| counter ratio golden \| 3/2 \| counter_at ..`, one row, one command, `vase.change`; hollow all through with `wall`; a refused union becomes a PAIR and says NOT UNITED; the panel shows both spirals as coarse nets at once (35 to 40 ms) and makes the exact union in a thread; `measure lean` answers for the union. The crossing union is asked first: 3 lobes 2 to 3 s, 5 lobes 3 to 5 s, 8 lobes 5 to 10 s. Stars twisted against each other unite now (a curve whose starting corner was skipped is followed back) |
 | 0.0.99 pre 2 | THE CHECK OF BOTH RIBBONS, button by button (docs/ribbons-check.md): 98 / 295 buttons and 66 / 303 arrow lines (default / direct); none dead and none grey without a reason after the mends. Mended: Text opened 'Part from a mesh' and 'Part from a mesh > Of a file' opened 'Point to point' (shared keys); 20 buttons of `direct` that were grey although their tool is built |
-| 0.0.99 pre 1 | TEXT in the program's own stroke font (Latin, Cyrillic, umlauts, digits, signs; `text ".." height ..`; pulls straight and with a draft, raised and cut: 2790 bodies valid in OpenCascade); `sketch at P direction\|towards Q`, `cylinder from P to Q`, a hole at a point along a direction; every script line answers, `--run` exits 1 after a refusal; PRECISION OF ZERO of a model (`precision`, default 0.00001 mm, written in the file with the numbers that differed from the defaults; no refused band between 'the same' and 'apart'; tuned defaults: boolean_snap, boolean_band, boolean_touch_same 1e-5, boolean_cell 2e-5; a refused step on opening says WHAT IS SHOWN IS UNFINISHED); A PART FROM A CLOSED STL (`mesh.recognise`, flat faces with N sides, the body kept in the log line; `mesh.holes` lists the faults as data) |
-| vases | Twelve OVER-DETAILED vases (201 to 212: ragged, curtain, saw, Koch, coral, comb, fern, torn, pleats, bark, flame, lace), made by the lead on 0.0.98 from sketched outlines of 170 to 400 points (straight sides or one closed spline), atlas 6 x 2 on a sheet of 2 to 1; all 12 STEP valid in OpenCascade, lean 9 to 35 degrees |
+| 0.0.99 pre 1 | TEXT in the program's own stroke font (Latin, Cyrillic, umlauts, digits, signs; `text ".." height ..`; pulls straight and with a draft, raised and cut: 2790 bodies valid in an outside STEP checker); `sketch at P direction\|towards Q`, `cylinder from P to Q`, a hole at a point along a direction; every script line answers, `--run` exits 1 after a refusal; PRECISION OF ZERO of a model (`precision`, default 0.00001 mm, written in the file with the numbers that differed from the defaults; no refused band between 'the same' and 'apart'; tuned defaults: boolean_snap, boolean_band, boolean_touch_same 1e-5, boolean_cell 2e-5; a refused step on opening says WHAT IS SHOWN IS UNFINISHED); A PART FROM A CLOSED STL (`mesh.recognise`, flat faces with N sides, the body kept in the log line; `mesh.holes` lists the faults as data) |
+| vases | Twelve OVER-DETAILED vases (201 to 212: ragged, curtain, saw, Koch, coral, comb, fern, torn, pleats, bark, flame, lace), made by the lead on 0.0.98 from sketched outlines of 170 to 400 points (straight sides or one closed spline), atlas 6 x 2 on a sheet of 2 to 1; all 12 STEP valid in an outside STEP checker, lean 9 to 35 degrees |
 | vases | The six refused mirrored vases (72, 77, 78, 80, 81, 82): the owner's way 1 (cut off half by a symmetry plane, boolean, mirror) was refused on all six (2 planes x 2 sides each; the union of the two cut halves is refused by the same texts), so all six are delivered by way 2 as a PAIR: one .cdf, one STEP and one STL with two bodies (`stepall`, `stlall`), each body valid, mirror test passed |
-| vases | The two-component vases 61 to 88 again with EQUAL halves on 0.0.98: 22 of 28 made (20 true mirror pairs), all valid in OpenCascade, union + common = 2 x one half within 2e-7; six refused and left out (72, 77, 78, 80, 81, 82), their build files kept by the lead as cases for the precision of zero |
+| vases | The two-component vases 61 to 88 again with EQUAL halves on 0.0.98: 22 of 28 made (20 true mirror pairs), all valid in an outside STEP checker, union + common = 2 x one half within 2e-7; six refused and left out (72, 77, 78, 80, 81, 82), their build files kept by the lead as cases for the precision of zero |
 | 0.0.98 | MIRRORED BODIES unite (`combine_crossing`: walls tangent at single points; the left and the right vase of the same size, examples/mirrored-vase.cdf); `shell` (hollow, planes, cylinders, cones, balls, tori), `offset` of an outline or stroke; rounds and chamfers over corners, short edges and near-tangent chains; `mesh.path`; the table of INTERFACE numbers (67 shared numbers, `settings-numbers-gui.lua`) |
 | 0.0.97 | Mesh for reference: `stl.open` (an STL as a row that is no part, only its path kept), `mesh.section` (the cut of the mesh into the open sketch as lines, arcs, circles); `measure distance`, `measure box`, `measure compare` (part against part or mesh); examples/underlay.cdf; magic numbers steps 2 and 3: all 1273 thresholds and counts of the geometry are entries, a test fails on a new bare literal |
 | 0.0.96 | SWEEP (a profile along a sketch, edges or round a face; examples/sweep.cdf); vase sections with splines, ellipses, parabolas, conics; the picture renderer, `picture file`, `picture atlas`, previews in the Open window, the Explorer thumbnail module (never run on Windows by us: docs/thumbnails-test.md); magic numbers step 1 (265 entries, `set numbers.geometry...`, Settings page Numbers) |

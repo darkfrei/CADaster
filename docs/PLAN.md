@@ -17,8 +17,8 @@ The lead keeps this file up to date; the reasons are in DECISIONS.md. Written 20
 |---|---|---|
 | **A1. `.cdc` = CADaster Code**: a new file kind in Lua. You write it, comment it, run it, look at the result. `.cdf` stays a list of commands. It can run commands and `.cdf`/`.cdc` files, has parameters, handles and formulas, runs safely (no files, no system), and writes ordinary commands into the log. | O | The command table, handles and parameters are built and tested in the worker's copy; the Lua part and its tests are being written (2026-12-27 evening) |
 | **Fault: two-spiral vases** that fail at heights where whole sections coincide. The plainest one (5 lobes, golden ratio) is a pair in 0.0.99 pre 3, not one body. | O, paused | Cause found; with finer walls 2 of 120 random pairs still refused. Goes on when the Opus place is free |
-| **Packet 1: the window faults the owner hit** (B2, B7, B13, B4, B10, B19, B17, B1, `ribbon list`, wheel and hover on the tabs). No version of its own: it goes out as a packet. | S | started 2026-12-27 late evening |
-| **This plan**, the quick wins (docs/quick-wins.md) and the checked answers (docs/answers-2026-12-27.md) | S | done 2026-12-27; the lead checked four of the answers by its own runs (thread in STL and STEP, MCP with no screen, middle click, no command for one sketch line) |
+| **Packet 1: the window faults the owner hit** (B2, B7, B13, B4, B10, B19, B17, B1, `ribbon list`, wheel and hover on the tabs). No version of its own: it goes out as a packet. | S | PAUSED a few minutes after its start (2026-12-27): the owner wants the plan finished and put into the right order first; the copy and its first build are kept |
+| **This plan**, the quick wins (docs/quick-wins.md) and the checked answers (docs/answers-2026-12-27.md) | S | first version 2026-12-27, being finished and put into ONE order of steps (the owner's word: first the plan, then its order, then along it); the lead checked four of the answers by its own runs (thread in STL and STEP, MCP with no screen, middle click, no command for one sketch line) |
 
 ## Next packets
 

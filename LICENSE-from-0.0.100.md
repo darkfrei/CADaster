@@ -22,7 +22,9 @@ text applies.
    (fork), under these conditions:
    a) the source code of your version is published under this same licence;
    b) this text and the notice of the author stay unchanged;
-   c) your version carries another name.
+   c) your version is called "CADaster: <own name>": the word CADaster, a colon, and an
+      addition of your own (a firm, a team or any other name), for example
+      "CADaster: Spanline". The bare name "CADaster" stays with the author's version.
 
 5. Commercial use of any fork still needs the commercial licence of the author
    (point 2), unchanged. The author of a fork may ask a fee of their own for their

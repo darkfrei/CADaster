@@ -1,4 +1,4 @@
-CADaster 0.0.102   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.103   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
@@ -39,13 +39,33 @@ I WANT TO ...                          -> READ
   write a project as code, parameters  -> New in 0.0.99 (CADaster Code)
   pictures of parts, an atlas          -> guides\pictures.md ; New in 0.0.96 (pictures)
 
+New in 0.0.103: the fields beside the mouse, X and Y, no typed length for a drawn line
+  Fields     While a line or an arc is drawn the box beside the mouse has a row on top with the PLACE of the point in
+             the sketch, X and Y, counted from the origin of the sketch. Below it Length and Angle (Radius and Turn for
+             an arc), then the WAY from the point before: its part in X and its part in Y (the two fields with the
+             small triangle). Every field can be typed; Tab goes on: Length, Angle, way in X, way in Y, X, Y, and
+             round. X goes together with the way in Y (and Y with the way in X): each direction takes what was typed
+             for it, the rest follows the mouse. A typed length or angle takes the four others away, and the other
+             way round. The first point of a chain has the row X Y alone.
+  X and Y    The two directions of a sketch are written X and Y in fields, hints and at the arrows of Move (they were
+             U and V in 0.0.102). In a sketch that does not lie on XY these are the directions of the sketch, not
+             those of the space.
+  Quieter    The words "helper line", "level" and "upright" no longer stand beside the mouse: the point is caught
+             as before, the way in X or in Y shows 0, and the helper line is seen.
+  No length  A line that is drawn has no length to type: this program keeps no sizes, it shifts. With a line picked
+             a typed number changes nothing and the line at the bottom says so. To change it: drag it (it is shifted
+             as it is, the lines on it change their size), or Move with a typed way. A new piece still takes its
+             length and angle while it is drawn. The command len stays for old projects only. A circle still takes
+             a typed diameter.
+  Pictures   Set direct: Line/Arc, Rectangle and Circle have the pictures of the set default.
+
 New in 0.0.102: sketches (lines and arcs, picking, moving, deleting, what a pull takes)
   Drawing    Line: click the first point, then the next ones. The length and the angle of the piece on the mouse stand
              beside it: type a number at any moment, Tab goes to the next field (angle 0 is to the right, 90 up).
              SPACE changes to an arc, which goes on from the piece before it without a corner; Space again draws lines,
              and the first line behind an arc keeps to the tangent while the mouse is within 20 degrees of it.
              "Arc 3 points" takes the end of the arc first, then a point it goes through. The word beside the mouse
-             says what the point catches (end, middle, on line, centre, tangent, level, upright, helper line, close);
+             says what the point catches (end, middle, on line, centre, tangent, close);
              hold Ctrl to catch nothing.
   Ending     NOTHING CLOSES BY ITSELF. Enter, a middle click or Esc end the chain where it is and leave it open; the
              tool stays on, a second Esc takes Select. To close the outline click its first point (it has a ring) or
@@ -53,13 +73,13 @@ New in 0.0.102: sketches (lines and arcs, picking, moving, deleting, what a pull
   Changing   With Select click a line, an arc, a circle or a corner. Ctrl + click adds one, a frame picks several (from
              left to right what lies wholly inside, from right to left also what it touches), a double click picks the
              whole outline, a right click shows the menu of the piece. Then drag it, press Delete, or press Move and
-             type how far it goes along U and V. Lines that hang on what moves stretch, the rest stays. A deleted
+             type how far it goes along X and Y. Lines that hang on what moves stretch, the rest stays. A deleted
              line leaves the others their numbers. A click on the number of a set size picks the size alone.
   Pulling    With nothing picked a pull takes every outline (an outline inside another one is a hole). Click a region
              to take it alone, Ctrl + click adds another or drops it; or click the region first and Extrude then.
              Taken regions have a plain fill. The arrow has ONE head and points along the normal of the sketch (on a
              face: out of the body). Plus is along the arrow, minus against it: a cut into a face is typed as -5.
-  U and V    A new sketch has two endless helper lines through its own origin, along U and V, to measure from; an
+  Axes       A new sketch has two endless helper lines through its own origin, along its X and its Y, to measure from; an
              empty project shows them on XY before anything is drawn. They are ordinary helper lines
              (aux helper 0 off takes one away). Not wanted: set sketch.origin_lines off. By command they come only
              when asked for: sketch xy origin_lines on.
@@ -2184,8 +2204,8 @@ Angle (I, beside Measure): three ways to click.
 
 Sketch: Rectangle (R) two clicks; Circle (C) center, then rim; Polygon (Y)
 center, then a corner (type the size across flats, Enter); Line (L) click
-points, Space changes line and arc, close on the first point or with F5 (Enter ends it open). Select (V): click a line or a
-circle, type its size, Enter.
+points, Space changes line and arc, close on the first point or with F5 (Enter ends it open). Select (V): click a line, a
+circle or a corner and drag it, or press Delete (a circle also takes a typed diameter).
 Helper lines: Parallel (K), Square (J), At angle (U): click a line, then the
 point the helper line goes through. Grid (G), Snap (B), Ctrl holds snap off.
 Auxiliary (X): a drawn line or circle can be auxiliary: short dashes (tell-apart on a black

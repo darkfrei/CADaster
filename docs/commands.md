@@ -198,7 +198,7 @@ Example (run) of the base sketches and a plane of its own: `sketch xz name Front
 | `aux line <n> [off]`, `aux lines <n>,<n>-<n> [off]` | makes drawn lines AUXILIARY (`off`: real again); see "Auxiliary things" |
 | `aux circle <n> [off\|centre]`, `aux circles <n>,<n> [off\|centre]` | the same for circles; `aux line <n> centre` makes a centre line |
 | `aux mode on\|off` | the DRAWING MODE: what the next drawn things are. A switch of the program like `select`: not logged, not undone. In the mode `rect`, `line`, `poly`, `ngon`, `circle`, `chain`, `spline`, `ellipse`, `parabola`, `conic` get the flag `aux` (the log keeps it) |
-| `len line <n> length <mm>` | sets the length of a line (lines count from 0 in drawing order) |
+| `len line <n> length <mm>` | OLD PROJECTS ONLY (since 0.0.103 nothing in the window leads to it: a drawn line is changed by shifts, `movepiece`). Sets the length of a line (lines count from 0 in drawing order) |
 | `dia circle <n> diameter <mm>` | sets the diameter of a circle (circles count from 0) |
 | `moveline line <n> by <dx> <dy>` | moves a line with its whole outline |
 | `moveline line <n> [dx <mm>] [dy <mm>]` | the same by the two shifts (0 for the one left out) |
@@ -1193,3 +1193,7 @@ New names for `set`: `view.show_axes`, `view.show_sizes`, `view.show_sketches`, 
 New names for `set`: `sketch.origin_lines on|off`, `sketch.tangent_hold_degrees` (20), `keys.line_arc` (Space), `keys.close_chain` (F5), `keys.take_back_piece` (Backspace), `colors.helper_axis`, `colors.region`, `colors.region_over`, `numbers.gui.display.region_lift`.
 
 Changed: Enter, a middle click and Esc end a chain OPEN (the outline closes by a click on its first point or by the key of `keys.close_chain`). The sign of a typed height is its way: minus is against the normal of the sketch, so a cut into a face is `-5`. In scripts the names of keys are lower case: `key enter`, `key esc`, `key tab`, `key back`.
+
+## Changed in 0.0.103
+
+No new command. In the window: the fields beside the mouse while a line or an arc is drawn are, from the top, the place of the point (X and Y in one row), Length and Angle (Radius and Turn), and the way from the point before in X and in Y. A number typed while a drawn line is picked no longer runs `len`. The words of the commands are unchanged (`chain points <x> <y> ...` always meant the place in the sketch).

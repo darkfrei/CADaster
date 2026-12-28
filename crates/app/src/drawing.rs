@@ -26,9 +26,13 @@ pub(crate) enum Value {
     Sides,
     /// an arc that goes on: how many degrees it turns
     Turn,
-    /// the point itself (U and V of the sketch): the next one of a line, the first one of the other shapes
+    /// the point itself (its place in the sketch, from the origin of the sketch): the next one of a line, the first one of
+    /// the other shapes. Shown as ONE row on top of the fields
     X,
     Y,
+    /// how far the point lies from the START of the piece that is drawn (the point before it in a chain)
+    Dx,
+    Dy,
 }
 
 impl Value {
@@ -43,8 +47,10 @@ impl Value {
             Value::Across => "Across",
             Value::Sides => "Sides",
             Value::Turn => "Turn",
-            Value::X => "U",
-            Value::Y => "V",
+            Value::X => "X",
+            Value::Y => "Y",
+            Value::Dx => "\u{394}X",
+            Value::Dy => "\u{394}Y",
         }
     }
 }
@@ -127,7 +133,7 @@ impl App {
     pub(crate) fn draw_value(&self, v: Value) -> Option<f64> {
         // (the number that is being typed counts already: the shape shows it)
         if !self.typed.is_empty() && self.draw_fields().get(self.draw_field_now()) == Some(&v) {
-            return self.typed.parse().ok().filter(|x: &f64| x.is_finite() && *x != 0.0 || matches!(v, Value::X | Value::Y | Value::Angle));
+            return self.typed.parse().ok().filter(|x: &f64| x.is_finite() && *x != 0.0 || matches!(v, Value::X | Value::Y | Value::Dx | Value::Dy | Value::Angle));
         }
         self.draw_now()?.typed.iter().find(|t| t.0 == v).map(|t| t.1)
     }
@@ -244,10 +250,18 @@ impl App {
         if self.draw_now().is_none() {
             self.draw = Drawing { stage: self.draw_stage(), typed: vec![], now };
         }
-        // a point and a way to it exclude each other: what was typed last counts
-        let point = matches!(field, Value::X | Value::Y);
+        // what was typed last counts. A place (X, Y) or a difference (dX, dY) says one direction each, so X goes with dY, but X
+        // takes dX away; a length, an angle, a radius or a turn say the whole point and take all four away, and the other way round
         if self.tool == Tool::Line && !self.pending.is_empty() {
-            self.draw.typed.retain(|t| matches!(t.0, Value::X | Value::Y) == point);
+            let gone: &[Value] = match field {
+                Value::X => &[Value::Dx],
+                Value::Dx => &[Value::X],
+                Value::Y => &[Value::Dy],
+                Value::Dy => &[Value::Y],
+                _ => &[Value::X, Value::Y, Value::Dx, Value::Dy],
+            };
+            let along = matches!(field, Value::X | Value::Y | Value::Dx | Value::Dy);
+            self.draw.typed.retain(|t| !gone.contains(&t.0) && (!along || matches!(t.0, Value::X | Value::Y | Value::Dx | Value::Dy)));
         }
         self.draw.typed.retain(|t| t.0 != field);
         self.draw.typed.push((field, v));
@@ -406,14 +420,21 @@ impl App {
         let first = self.draw_first().unwrap_or(m);
         let from = if self.tool == Tool::Line { self.pending.last().copied().unwrap_or(m) } else { first };
         let two = |v: f64| short((v * 100.0).round() / 100.0);
-        let tall = fields.len() as f64 * gn!(panel.drawing_field_row) + 6.0;
+        // X and Y stand in ONE row on top (the place in the sketch), the other fields below, one row each
+        let pair = fields.contains(&Value::X) && fields.contains(&Value::Y);
+        let rows = fields.iter().filter(|f| !pair || !matches!(f, Value::X | Value::Y)).count() + pair as usize;
+        let tall = rows as f64 * gn!(panel.drawing_field_row) + 6.0;
         // beside the mouse, inside of the window
         let x = if at[0] + 20.0 + gn!(panel.drawing_field_width) < self.size.0 as f64 - if panels::shown(self) { gn!(panel.width) + 18.0 } else { 4.0 } { at[0] + 16.0 } else { at[0] - gn!(panel.drawing_field_width) - 16.0 };
         let y = (at[1] + 30.0).min(self.size.1 as f64 - tall - 46.0);
         self.window_box(c, (x, y, gn!(panel.drawing_field_width), tall), 0.0);
         let now = self.draw_field_now();
+        let (wide, mut row) = (gn!(panel.drawing_field_width), pair as usize);
         for (k, f) in fields.iter().enumerate() {
-            let fy = y + 3.0 + k as f64 * gn!(panel.drawing_field_row);
+            // (the row of the place: two short fields side by side; every other field: a row of its own under it)
+            let top = pair && matches!(f, Value::X | Value::Y);
+            let fy = y + 3.0 + if top { 0.0 } else { row as f64 * gn!(panel.drawing_field_row) };
+            row += !top as usize;
             let seen = match f {
                 Value::Radius | Value::Turn if self.tool == Tool::Line => match (self.line_arc_now(m), f) {
                     (Some((r, _)), Value::Radius) => r,
@@ -431,14 +452,23 @@ impl App {
                 Value::Sides => self.draw_sides(),
                 Value::X => if self.tool == Tool::Line || self.pending.is_empty() { m[0] } else { first[0] },
                 Value::Y => if self.tool == Tool::Line || self.pending.is_empty() { m[1] } else { first[1] },
+                Value::Dx => m[0] - from[0],
+                Value::Dy => m[1] - from[1],
             };
-            c.letters(x as isize + 6, fy as isize, f.label(), self.col("text_dim"));
             let (text, color) = match self.draw_value(*f) {
                 _ if k == now && !self.typed.is_empty() => (self.typed.clone(), "text"),
                 Some(v) => (format!("{} =", short(v)), "text"),
                 None => (two(seen), "text_dim"),
             };
-            self.field(c, (x + 76.0, fy, gn!(panel.drawing_field_width) - 80.0, gn!(panel.drawing_field_row) - 1.0), &text, k == now, self.col(color));
+            // (label and field: a half of the box each for X and Y, else the label left and the field right)
+            let half = ((wide - 8.0) / 2.0).floor();
+            let (lx, bx, bw) = match (top, f) {
+                (true, Value::X) => (x + 6.0, x + gn!(panel.drawing_pair_label), half - gn!(panel.drawing_pair_label) + 2.0),
+                (true, _) => (x + 6.0 + half, x + half + gn!(panel.drawing_pair_label), half - gn!(panel.drawing_pair_label) + 4.0),
+                _ => (x + 6.0, x + 76.0, wide - 80.0),
+            };
+            c.letters(lx as isize, fy as isize, f.label(), self.col("text_dim"));
+            self.field(c, (bx, fy, bw, gn!(panel.drawing_field_row) - 1.0), &text, k == now, self.col(color));
         }
     }
 

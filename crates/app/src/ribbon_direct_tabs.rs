@@ -55,7 +55,8 @@ pub(crate) fn modeling(o: &mut Vec<Entry>) {
     run(o, t, g, "Assembly", ic("new.assembly", "tree.assembly"), ASSEMBLY, "macro new-assembly", Row);
     // Draw: draws on the active sketch
     let g = "Draw";
-    ui_icon(o, t, g, "sketch.line", "Line/Arc", ic("draw.line_arc", "sketch.line"), Large);
+    // (the owner, 2026-12-28: the pictures of the set default are the good ones; the same tool has the same picture in every set)
+    ui_as(o, t, g, "sketch.line", "Line/Arc", Large);
     with_menu(
         o,
         vec![
@@ -65,9 +66,9 @@ pub(crate) fn modeling(o: &mut Vec<Entry>) {
             line("Line at an angle", ic("draw.line_arc", "helper.angle"), "the line tool: type the length and the angle", "ui sketch.line"),
         ],
     );
-    ui_icon(o, t, g, "sketch.rect", "Rectangle", ic("draw.rect", "sketch.rect"), Large);
+    ui_as(o, t, g, "sketch.rect", "Rectangle", Large);
     with_menu(o, vec![ui_line("Two corners", "sketch.rect"), ui_line("Centre and corner", "sketch.rect"), soon_line("Turned (3 points)", ic("draw.rect", "sketch.rect"), "a rectangle at an angle, by three points")]);
-    ui_icon(o, t, g, "sketch.circle", "Circle", ic("draw.circle", "sketch.circle"), Large);
+    ui_as(o, t, g, "sketch.circle", "Circle", Large);
     with_menu(
         o,
         vec![

@@ -2,6 +2,7 @@
 // same thing made by typed commands: the gaps of the report of 0.0.74 closed in 0.0.77. The buttons are found by their label in
 // the ribbon as it is drawn, points by where the view shows them. CADASTER_SHOTS=<folder> writes the pictures of the panels.
 use crate::app::{App, Mode, Tool};
+use crate::drawing::Value;
 use crate::panels;
 use crate::project::Kind;
 use crate::settings::Settings;
@@ -243,15 +244,26 @@ fn a_line_with_typed_lengths_angles_and_points() {
     enter(&mut a, "90");
     shot(&mut a, "01-line-typed");
     assert_eq!(a.pending, [[5.0, 2.5], [35.0, 2.5], [35.0, 22.5]]);
-    // Tab past length and angle: the point itself
+    // the fields of a line: length, angle, the way from the start in X and in Y, the place in the sketch (X, Y: one row on top)
+    assert_eq!(a.draw_fields(), [Value::Length, Value::Angle, Value::Dx, Value::Dy, Value::X, Value::Y]);
+    // Tab past length and angle: the way from the point before (35 22.5), so -30 and -10 lead to 5 12.5
     go(&mut a, "key tab; key tab");
-    number(&mut a, "5");
-    enter(&mut a, "12.5");
+    number(&mut a, "-30");
+    enter(&mut a, "-10");
     assert_eq!(a.pending.last(), Some(&[5.0, 12.5]));
-    // Backspace takes a point back, the key Close closes the outline
-    go(&mut a, "key tab; key tab");
+    // a place in X with a way in Y: each direction comes from what was typed for it (X 20; 7.5 up from 12.5)
+    go(&mut a, "key tab; key tab; key tab; key tab");
+    number(&mut a, "20");
+    go(&mut a, "key tab; key tab; key tab; key tab");
+    enter(&mut a, "7.5");
+    assert_eq!(a.pending.last(), Some(&[20.0, 20.0]));
+    go(&mut a, "key back");
+    assert_eq!(a.pending.len(), 4);
+    // four Tabs: the place itself. Backspace takes a point back, the key Close closes the outline
+    go(&mut a, "key tab; key tab; key tab; key tab");
     number(&mut a, "1");
     enter(&mut a, "1");
+    assert_eq!(a.pending.last(), Some(&[1.0, 1.0]));
     go(&mut a, "key back");
     assert_eq!(a.pending.len(), 4);
     go(&mut a, "key u+e0d9");
@@ -1043,7 +1055,8 @@ fn model_2_a_turned_shaft() {
     // D30 x 20, D20 x 25, D16 x 15 with a chamfer of 1 at the end: the half of it to the right of the axis
     at(&mut a, 0.0, 0.0);
     for (x, y) in [("15", "0"), ("15", "20"), ("10", "20"), ("10", "45"), ("8", "45"), ("8", "59"), ("7", "60"), ("0", "60")] {
-        go(&mut a, "key tab; key tab");
+        // (four Tabs: past length, angle and the two ways, to the place X Y)
+        go(&mut a, "key tab; key tab; key tab; key tab");
         number(&mut a, x);
         enter(&mut a, y);
     }

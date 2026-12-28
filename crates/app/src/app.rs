@@ -2291,7 +2291,7 @@ impl App {
         if self.run(&format!("activate row {}", self.project.name_of(node))) {
             let said = std::mem::take(&mut self.note);
             self.sketch_begun(Tool::Select);
-            self.note = format!("{said}: click a line or circle and type its size, or draw; Extrude makes a part of it");
+            self.note = format!("{said}: draw, or click a line or circle to drag it; Extrude makes a part of it");
         }
     }
 
@@ -3183,9 +3183,13 @@ impl App {
             return;
         }
         match self.sel {
-            Sel::Line(i) | Sel::Size(i) => self.run(&format!("len line {i} length {v}")),
+            // (a line that exists has no length to type: this program knows no sizes that hold, only shifts)
+            Sel::Line(_) | Sel::Size(_) => {
+                self.note = String::from("! a drawn line takes no typed length: drag it, or Move with a typed way; what hangs on it changes its size");
+                false
+            }
             Sel::End(..) => {
-                self.note = String::from("! a corner is picked, and it has no size: click a line for its length, or drag the corner");
+                self.note = String::from("! a corner is picked, and it has no size: drag the corner, or Move with a typed way");
                 false
             }
             Sel::Circle(i) | Sel::Dia(i) => self.run(&format!("dia circle {i} diameter {v}")),

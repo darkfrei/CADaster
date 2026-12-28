@@ -403,7 +403,7 @@ impl App {
         self.mv.raw += arrow.along(&self.view, self.size, self.mouse.0 - from.0, self.mouse.1 - from.1);
         let step = self.move_step(k);
         self.mv.done = if step > 0.0 { crate::move_tool::snap(self.mv.raw, step) } else { self.mv.raw };
-        self.note = format!("along {}: {} mm; release to drop", ["U", "V"][k], short(self.mv.done));
+        self.note = format!("along {}: {} mm; release to drop", ["X", "Y"][k], short(self.mv.done));
     }
 
     /// what moves, drawn at the place it goes to: while it is dragged, or a way is typed in the panel of Move
@@ -427,7 +427,7 @@ impl App {
             h.paint(c, &self.view);
             let b = h.ends(&self.view, self.size).1;
             let way = if self.mv.axis == Some(k) && self.piece_way()[k] != 0.0 { format!(" {} mm", short(self.piece_way()[k])) } else { String::new() };
-            c.text(b[0] as isize + 12, b[1] as isize - 8, &format!("{}{way}", ["U", "V"][k]), h.color);
+            c.text(b[0] as isize + 12, b[1] as isize - 8, &format!("{}{way}", ["X", "Y"][k]), h.color);
         }
     }
 

@@ -48,7 +48,7 @@ const DEFAULTS: &[(&str, &str, &str)] = &[
     ("view.active_opacity", "0.05", "how much of the color colors.active lies over the faces of the active part: 0 = none, 1 = nothing else is seen"),
     ("view.active_and_selected", "both", "a part that is active and selected: both = the outline of the selection with a rim in the color of the active part; selected = only the look of the selection; active = only the look of the active part"),
     ("sketch.snap_pixels", "9", "how near the mouse must be to a point or to level/plumb to snap"),
-    ("sketch.origin_lines", "on", "on: a sketch made in the window gets two helper lines at once, along its U and its V through its origin (the window writes sketch ... origin_lines on). They are ordinary helper lines and can be taken away. A typed command without the pair makes none (set sketch.origin_lines on|off)"),
+    ("sketch.origin_lines", "on", "on: a sketch made in the window gets two helper lines at once, along its X and its Y through its origin (the window writes sketch ... origin_lines on). They are ordinary helper lines and can be taken away. A typed command without the pair makes none (set sketch.origin_lines on|off)"),
     ("sketch.tangent_hold_degrees", "20", "a line drawn behind an arc is held on the tangent while the mouse is within this angle of it (0: never)"),
     ("sketch.pick_pixels", "6", "how near a click must be to a line to select it"),
     ("sketch.show_grid", "1", "1: the grid of the sketch plane is shown at the start (the key keys.toggle_grid switches it)"),

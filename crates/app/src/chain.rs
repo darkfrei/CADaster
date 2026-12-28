@@ -14,7 +14,7 @@ use crate::catching::Caught;
 use crate::drawing::{centre, clean, Drawing, Value};
 use crate::panels;
 use crate::view::Canvas;
-use Value::{Angle, Length, Radius, Turn, X, Y};
+use Value::{Angle, Dx, Dy, Length, Radius, Turn, X, Y};
 
 type P = [f64; 2];
 
@@ -63,14 +63,14 @@ pub(crate) struct LineWay {
 pub(crate) static LINE_WAYS: &[LineWay] = &[
     LineWay {
         name: "Line",
-        steps: &[WayStep { hint: "click the next point, or type its length (Tab: angle, U, V) and press Enter", fields: &[Length, Angle, X, Y] }],
+        steps: &[WayStep { hint: "click the next point, or type its length (Tab: angle, the way in X and in Y, its place X, Y) and press Enter", fields: &[Length, Angle, Dx, Dy, X, Y] }],
         closed_off: |_| None,
         place: App::place_line,
         piece: |_, p| Go::Line(p),
     },
     LineWay {
         name: "Arc",
-        steps: &[WayStep { hint: "click where the arc ends, or type its radius (Tab: how many degrees it turns, U, V) and press Enter", fields: &[Radius, Turn, X, Y] }],
+        steps: &[WayStep { hint: "click where the arc ends, or type its radius (Tab: how many degrees it turns, the way in X and in Y, its place X, Y) and press Enter", fields: &[Radius, Turn, Dx, Dy, X, Y] }],
         closed_off: |a| a.line_heading().is_none().then_some("an Arc goes on from a piece without a corner, and there is none yet: draw a line first, begin at the end of a drawn line, or take Arc 3 points"),
         place: App::place_arc,
         piece: |a, p| a.arc_on(p).map_or(Go::Line(p), |(c, left)| Go::Arc(p, c, left)),
@@ -78,7 +78,7 @@ pub(crate) static LINE_WAYS: &[LineWay] = &[
     LineWay {
         name: "Arc 3 points",
         steps: &[
-            WayStep { hint: "arc 3 points: click where the arc ENDS (or type its distance, Tab: angle, U, V)", fields: &[Length, Angle, X, Y] },
+            WayStep { hint: "arc 3 points: click where the arc ENDS (or type its distance, Tab: angle, the way in X and in Y, its place X, Y)", fields: &[Length, Angle, Dx, Dy, X, Y] },
             WayStep { hint: "arc 3 points: now click a point it goes through, or type its radius", fields: &[Radius] },
         ],
         closed_off: |_| None,
@@ -158,11 +158,20 @@ impl App {
 
     // ---- where the point goes
 
+    // the point by its typed place (X, Y: from the origin of the sketch) or by its typed way from the start of the piece (dX, dY);
+    // each of the two directions comes from what was typed for it, else from the mouse. None: nothing of the four is typed
+    fn place_typed(&self, from: P, m: P) -> Option<P> {
+        let value = |v| self.draw_value(v);
+        let x = value(X).or(value(Dx).map(|d| clean(from[0] + d)));
+        let y = value(Y).or(value(Dy).map(|d| clean(from[1] + d)));
+        (x.is_some() || y.is_some()).then(|| [x.unwrap_or(m[0]), y.unwrap_or(m[1])])
+    }
+
     // a line: a length, an angle, a point; what is not typed comes from the mouse
     fn place_line(&self, m: P) -> P {
         let (value, from) = (|v| self.draw_value(v), self.pending.last().copied().unwrap_or(m));
-        if value(X).is_some() || value(Y).is_some() {
-            return [value(X).unwrap_or(m[0]), value(Y).unwrap_or(m[1])];
+        if let Some(p) = self.place_typed(from, m) {
+            return p;
         }
         self.polar(from, m, value(Length), value(Angle))
     }
@@ -170,8 +179,8 @@ impl App {
     // an arc that goes on: its radius, how far it turns. The side is that of the mouse; a number below 0 is the other side
     fn place_arc(&self, m: P) -> P {
         let value = |v| self.draw_value(v);
-        if value(X).is_some() || value(Y).is_some() {
-            return [value(X).unwrap_or(m[0]), value(Y).unwrap_or(m[1])];
+        if let Some(p) = self.place_typed(self.pending.last().copied().unwrap_or(m), m) {
+            return p;
         }
         let (Some(&from), Some(t)) = (self.pending.last(), self.line_heading()) else { return m };
         let (radius, turn) = (value(Radius), value(Turn));

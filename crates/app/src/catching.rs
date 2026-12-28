@@ -51,6 +51,15 @@ impl Caught {
             Caught::Grid | Caught::Free => "",
         }
     }
+
+    /// the word that is written beside the mouse while something is drawn. A helper line, level and upright are caught as
+    /// before but say nothing: the fields beside the mouse show it (the way in X or in Y is 0), and the line is seen
+    pub(crate) fn shown(self) -> &'static str {
+        match self {
+            Caught::Helper | Caught::Level | Caught::Upright => "",
+            other => other.word(),
+        }
+    }
 }
 
 type P = [f64; 2];

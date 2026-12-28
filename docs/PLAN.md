@@ -524,6 +524,8 @@ old 18b2 the later slices of old 18b.
 | W.s | **What lights up shows what it is** (owner, 2026-12-28: "the highlight of real lines and of helper lines is the same; that must not be; I want to see what is lit"): a helper line keeps its dashes and takes its own colour when lit, a real line lights up solid; points, sizes and regions are told apart too. | (owner, 0.0.101) both light up alike. | S | - | same packet |
 | W.t | **Tabs that do not fit stand in several rows** (owner, 2026-12-28, with a picture of what he means): every row filled to the full width, the row with the open tab is the lowest and touches the ribbon, a click on a tab above brings its row down; one setting with three values (owner: "all three into the settings"): the row of the open tab comes down (default), the rows stay in place, or one row that scrolls by arrows as in 0.0.101. | (run 0.0.101 at 520 and 760 pixels, both sets) one row that scrolls by two small arrows; the last tab is cut. | S | - | in the packet of comments on 0.0.101 |
 | W.u | **The editor of the ribbon in four levels** (owner, 2026-12-28): sets, deeper tabs, deeper groups, deeper buttons; on every level switch, drag, hide, delete, add (a button from the list of all tools, or an own command, macro or `.cdc`), rename; the sub-tools of a button too. Everything it does is a `ribbon` command. Brief written. | (code) the page Ribbon of Settings has tabs and rows, ticks, move by buttons, an own button, an own tab, reset; no dragging, no level of sets or groups. | L | - | S, after the show part 1 |
+| W.v | **The pictures of the buttons** (owner, 2026-12-28, with pictures of both sets: "such good pictures in default and such bad ones in direct"; of the list under Rectangle: "the first two are the same, the third is not there at all; and the pictures are wrong, they do not describe the tool"). The same tool has the same picture in every set, the one of the set default; every line of a corner list has a picture of ITS way (rectangle by two corners; by centre and corner; turned, by three points); a line that is not built goes or gets built (the turned rectangle). | (0.0.103) Line/Arc, Rectangle and Circle of the set direct took the pictures of default; 36 more buttons of direct carry a picture of their own; the lines of a corner list repeat the picture of their button. | M | - | with the ribbon work (part B) |
+| W.w | **The wheel zooms in 0.2 seconds** (owner, 2026-12-28: "make the zoom not instant but an animation of 0.2 seconds"), eased, towards the place under the mouse as today; several notches add up; `--run` and tests do not wait. Belongs with W.r (the view glides). | (run) one notch is one jump. | S | - | S, next |
 | C.h | **The handle in 3D, one for all tools** (owner, 2026-12-28): an arrow to drag along, rings to turn about an axis, a ball in the middle; which of them appear depends on the tool. A small window shows the value while dragging, with its sign. The handle can be put elsewhere and turned without drawing a helper (pick its origin, a larger handle appears, drag, accept). The way can be given RELATIVE to another element ("as far as that plate is wide") instead of as a number. | (code) Move has arrows, a pull has its arrow, placing has arrows; each tool draws its own; no rings on a pull, no moving of the handle, no relative measure. | L | the frame tool (C3) uses it; B11n (one arrow) is its first piece | O |
 | C.r | **The symbol of a turned pull** (owner, 2026-12-28): turning an outline of a sketch about an axis shows a ring with an arrow about that axis and the mark of its origin. "The angular pull out of a given FACE is another tool": two tools, not one. | (docs) `revolve` turns a sketch; an angular pull of a face does not exist. | S (symbol), M (the face tool) | C.h | O |
 | E.q | **Quasi-static animation of a linkage driven by an air cylinder** (owner, 2026-12-28, with a picture of a flap moved by a cylinder and levers; "take real ones": cylinders of the standard sizes as library parts; "we do this later"). | none. | L | relations and motion (E1 to E3), the library of standard parts | O, later |
@@ -827,3 +829,27 @@ Found by the lead when the new order was laid beside the old one (rows the old p
 | 0.0.88 | faces and parts selected together and dragged; move faces; the handle as a model; one pull that adds or takes away |
 | 0.0.87 | a project opens fast |
 | guides | nine lessons with pictures in guides/ |
+
+## Faults found by modelling one small part by hand against a reference (a Sonnet as the user, 0.0.102, 2026-12-28)
+
+The part was built twice from an empty project (19 steps, 154 single actions the second time) and lies within 0.002 mm of
+its reference; the record stays with the owner. What the program made hard, each with the item that takes it away:
+
+| # | Fault | Where it goes |
+|---|---|---|
+| 1 | In Extrude a click on "New part" after typing the height sets the height back to 0 | quick win |
+| 2 | "Save STEP" of the window asks no name and no place, writes beside the program, and takes the SELECTED row, not the active part | quick win; ACTIVE is not SELECTED |
+| 3 | No pull to both sides: every sketch of a part that is the same on both sides must be laid on a plane at one end by numbers | B11 |
+| 4 | A sketch cannot be mirrored; the second half of an outline is typed again with the signs turned | S (mirror in a sketch) |
+| 5 | Compare shows one number in the window; where the model lies off and by how much is only in the answer of the command | E |
+| 6 | "Free plane" needs all three numbers of its origin and fails with a line at the bottom only; drawing on lands on XY and builds another part | B19w |
+| 7 | "Through" cuts one way only and does not say which part stays | B11 |
+| 8 | The first digit typed in a drawing tool is labelled "height of the body" until Tab | quick win |
+| 9 | Circle asks for a diameter, fillet and arc for a radius; the hint says "the size" | quick win |
+| 10 | "New sketch" offers three planes; "on a plane by numbers" hides behind the small arrow | B19w |
+| 11 | The tick "New part" starts on or off for the same sketch, depending on what was done before | quick win |
+| 12 | The log writes other words than were done (`make height` for the first pull; a cut typed as -14 is written `height 14 cut`) | A |
+| 13 | The panel Place stays open after Enter; the typed move of a row is on another tab than Move | C (one move tool) |
+| 14 | Points of an outline cannot be given by rule: the point where a line touches a circle, the end of a slope were worked out outside the program, to six decimals | S.e (the ways of Line), S2 (the guide while drawing) |
+| 15 | The program writes its log and settings beside itself, not where it was started; `key` with the code of Space did not arrive | quick win |
+| 16 | docs/commands.md still says "Version 0.0.35" on top; `measure face 1 Ref` without quotes is refused without a word about quotes; the card shows `sketch =` for `body:extrude` and the typed command refuses it | docs, with debt 14 |

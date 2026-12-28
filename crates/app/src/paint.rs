@@ -374,12 +374,12 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
         // what the point caught (catching.rs), beside the mouse; before the first click also where it lies. What hangs on the mouse has
         // its numbers in the fields
         let fields = !self.draw_fields().is_empty();
-        let mut at = if fields { String::new() } else { format!("U {}  V {}", short(m[0]), short(m[1])) };
+        let mut at = if fields { String::new() } else { format!("X {}  Y {}", short(m[0]), short(m[1])) };
         if let (false, Tool::Spline, Some(last)) = (fields, self.tool, self.pending.last()) {
             at += &format!("   {} mm", short(dist(*last, m)));
         }
         // (typed numbers may have led the point away from what the mouse caught)
-        let word = if dist(seen, m) < num!(length.same_point.model) { caught.word() } else { "" };
+        let word = if dist(seen, m) < num!(length.same_point.model) { caught.shown() } else { "" };
         if !word.is_empty() {
             at += if at.is_empty() { "" } else { "   " };
             at += word;
@@ -891,11 +891,11 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
         let line_hint = format!("{}; Enter: end it open, first point: close", self.line_step().hint);
         let hint = match (sketch, self.tool, self.sel) {
             (true, Tool::Line, _) if !self.pending.is_empty() => &line_hint,
-            (true, Tool::Line | Tool::Rect | Tool::Circle, _) if self.pending.is_empty() => "click the first point, or type its U, Tab, its V and Enter",
+            (true, Tool::Line | Tool::Rect | Tool::Circle, _) if self.pending.is_empty() => "click the first point, or type its X, Tab, its Y and Enter",
             (true, Tool::Spline, _) if self.pending.is_empty() => "click the first point of the curve; Shift + click on the end of a line: the curve goes on from it without a corner",
             (true, Tool::Spline, _) => "next points; the first point: close, Enter: end it open, Backspace: one back; Shift + click on the end of a line: end smoothly in it",
-            (true, Tool::Rect, _) => "click the opposite corner, or type the width, Tab, the height (Tab: U and V of the first corner) and press Enter",
-            (true, Tool::Circle, _) => "click a point of the rim, or type the size (Tab: U and V of the centre) and press Enter",
+            (true, Tool::Rect, _) => "click the opposite corner, or type the width, Tab, the height (Tab: X and Y of the first corner) and press Enter",
+            (true, Tool::Circle, _) => "click a point of the rim, or type the size (Tab: X and Y of the centre) and press Enter",
             (true, Tool::Mark, _) => "click where the named point goes; bolts and parts are tied to it (right click a part: Fix, Join)",
             (true, Tool::Line, _) => "click the first point of the chain",
             (true, Tool::Parallel | Tool::Square | Tool::Angle, _) if self.base.is_none() => "click the line the helper line refers to",
@@ -908,7 +908,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
             (true, Tool::Select, Sel::None) if !self.project.sketch_open() => "choose a drawing tool (Sketch tab; R rectangle, C circle, L line), or click a body",
             (true, Tool::Select, Sel::None) => "click a line or a circle: size, drag, Delete   Ctrl + click or a frame: several   click in a region, then Extrude",
             (true, Tool::Select, _) if !self.sel_more.is_empty() => "drag one of them: all go   Move: by numbers   Delete: all go away   Ctrl + click: one more, or one less",
-            (true, Tool::Select, Sel::Line(_)) => "type the length in mm and press Enter   drag: what hangs on it stretches   double click: the whole outline   Delete",
+            (true, Tool::Select, Sel::Line(_)) => "drag: it is shifted as it is, what hangs on it changes its size   Move: a typed way   double click: the whole outline   Delete",
             (true, Tool::Select, Sel::Circle(_)) => "type the diameter in mm and press Enter   drag: move it   Delete",
             (true, Tool::Select, Sel::End(..)) => "drag the corner: the lines on it stretch   Move: by numbers",
             (true, Tool::Select, Sel::Size(_) | Sel::Dia(_)) => "type another size and press Enter   Delete: the size goes, the piece stays",

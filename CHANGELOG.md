@@ -2,6 +2,16 @@
 
 All notable changes to CADaster, newest version first. Russian version: [CHANGELOG.ru.md](CHANGELOG.ru.md).
 
+## 0.0.103
+
+Small things the owner asked for while trying 0.0.102.
+
+- The fields beside the mouse while a line or an arc is drawn: a row on top with the place of the point in the sketch (X and Y), then Length and Angle (Radius and Turn), then the way from the point before in X and in Y. All can be typed; Tab walks through them.
+- The two directions of a sketch are written X and Y in fields, hints and at the arrows of Move (U and V in 0.0.102).
+- The words "helper line", "level" and "upright" no longer stand beside the mouse while drawing. The point is caught as before.
+- A drawn line takes no typed length any more: with a line picked a typed number changes nothing and the bottom line says how to change it (drag, or Move with a typed way). The command `len` stays for old projects. A circle still takes a typed diameter.
+- Set direct: Line/Arc, Rectangle and Circle show the pictures of the set default.
+
 ## 0.0.102
 
 Sketches made right: drawing lines and arcs, picking, moving and deleting pieces, what a pull takes.

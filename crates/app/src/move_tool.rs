@@ -252,7 +252,7 @@ impl App {
     pub(crate) fn move_grab(&mut self, k: usize) {
         if self.move_pieces().is_some() {
             (self.mv.axis, self.mv.drag, self.mv.done, self.mv.raw) = (Some(k), true, 0.0, 0.0);
-            (self.mv.grab, self.note) = (vec![], format!("moving along {}: drag, or type the way in mm and press Enter", ["U", "V"][k.min(1)]));
+            (self.mv.grab, self.note) = (vec![], format!("moving along {}: drag, or type the way in mm and press Enter", ["X", "Y"][k.min(1)]));
             return self.typed.clear();
         }
         let Some((mid, _)) = self.mover() else { return };
@@ -549,7 +549,7 @@ impl App {
         let now = self.mv.axis.unwrap_or(0);
         for (bx, by, bw, bh, what) in self.move_boxes() {
             let Some(k) = FIELDS.iter().position(|f| *f == what) else { continue };
-            let label = if pieces.is_some() { format!("Along {} mm", ["U", "V"][k.min(1)]) } else if k < 3 { format!("Along {} mm", AXES[k]) } else { format!("Around {} deg", AXES[k - 3]) };
+            let label = if pieces.is_some() { format!("Along {} mm", ["X", "Y"][k.min(1)]) } else if k < 3 { format!("Along {} mm", AXES[k]) } else { format!("Around {} deg", AXES[k - 3]) };
             c.letters(x as isize + 10, by as isize + 3, &label, dim);
             let value = if k == now && !self.typed.is_empty() { self.typed.clone() } else { short(self.move_total(k)) };
             self.field(c, (bx, by, bw, bh), &value, k == now, if some { words } else { gone });

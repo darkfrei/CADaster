@@ -48,7 +48,7 @@ pub(crate) fn register(r: &mut Registry) {
     r.add(Action::new("plane.xz", "To XZ", "plane.xz", '\u{e003}',
         "lay the open sketch (or the active part) flat onto the plane XZ, the floor when Y points up"));
     r.add(Action::new("sketch.select", "Select", "sketch.select", 'v',
-        "click a line or a circle, type its size, press Enter")
+        "click a line, an arc, a circle or a corner: drag it, Delete it, or Move it by a typed way")
         .lit(|a: &App| a.tool == Tool::Select));
     r.add(Action::new("sketch.line", "Line", "sketch.line", 'l',
         "click points or type lengths and angles; arcs: Space, or the tabs at the right; a click on the first point closes the outline, Enter ends the chain as it is, open")

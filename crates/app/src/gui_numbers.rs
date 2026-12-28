@@ -112,6 +112,7 @@ table! {
         vase_rows = 10, "count", 2 .. 60, "the most rows the vase panel lists at once";
         drawing_field_width = 158.0, "px", 140 .. 400, "the width of the boxes of length and angle beside the mouse";
         drawing_field_row = 18.0, "px", 16 .. 60, "the height of a line in them";
+        drawing_pair_label = 18.0, "px", 12 .. 40, "the room of the letters X and Y in their row on top of these boxes";
     }
     menu "menus, help and tables" {
         right_width = 220.0, "px", 160 .. 600, "the width of the menu of the right click";

@@ -36,10 +36,10 @@ for d, _, fs in os.walk(root):
         if f.endswith(".rs"): allf.append(os.path.join(d, f))
 allf.sort()
 t0 = time.time()
-tokens_of = {}
+tokens_of = {}; lines_of = {}
 for path in allf:
     toks, lines, kinds = scan(path)
-    tokens_of[path] = (toks, kinds)
+    tokens_of[path] = (toks, kinds); lines_of[path] = lines
     n = len(toks)
     # ranges of #[cfg(test)] mod x { ... }
     tr = []

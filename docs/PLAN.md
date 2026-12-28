@@ -858,3 +858,21 @@ its reference; the record stays with the owner. What the program made hard, each
 | 14 | Points of an outline cannot be given by rule: the point where a line touches a circle, the end of a slope were worked out outside the program, to six decimals | S.e (the ways of Line), S2 (the guide while drawing) |
 | 15 | The program writes its log and settings beside itself, not where it was started; `key` with the code of Space did not arrive | quick win |
 | 16 | docs/commands.md still says "Version 0.0.35" on top; `measure face 1 Ref` without quotes is refused without a word about quotes; the card shows `sketch =` for `body:extrude` and the typed command refuses it | docs, with debt 14 |
+
+### The same part a third time, by construction only (0.0.104; no point worked out outside the program)
+
+It can be done: every point of every outline came from helper lines, helper circles and catches, and the part again
+lies within 0.002 mm of its reference. It cost 35 steps and 260 single actions against 19 and 154 with typed points.
+What stops a person who draws this way:
+
+| # | Fault | Where it goes |
+|---|---|---|
+| 17 | The helper Parallel takes a point, no typed distance; a number typed there falls through to the pull ("height of the body") | S.d4, in the running work |
+| 18 | The angle box of the helper At angle takes no minus sign | S.d4, in the running work |
+| 19 | A line that is held level with the point before does not catch a crossing under the mouse: the whole-millimetre step wins | S2 (the guide while drawing): one order of catches, the crossing before the step |
+| 20 | The first line behind an arc is held on the tangent and does not catch a crossing on it | S2 |
+| 21 | With the part shown, an edge of the body wins over a crossing of helper lines | S2 |
+| 22 | A corner of the body that does not lie in the plane of the sketch is not caught | B (things of the body seen from the sketch) |
+| 23 | Two crossings 0.01 mm apart are not told apart and no word says which was taken | S2 |
+| 24 | Open chains that share their ends make no outline, so an outline cannot be drawn in pieces | S5 (the outline check) |
+| 25 | Parallel must be chosen again for every line; no offset of a circle or a line | S.e |

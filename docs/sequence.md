@@ -7,7 +7,7 @@ S = Sonnet, O = Opus. Size: S hours, M a day, L several days. "after" = steps ne
 4. [O M] Two-spiral vases that fail at whole sections (paused) {KF3} (after 2)  
 5. [S M] Measure build times, test script, built files; a look sheet and the sketching study (documents only) {P5a, B20a, B8} (after 1) -- then DEBTS DAY 1  
 6. [O L] Nothing else is merged meanwhile. Each feature declares its own things; the four big files split {P1, P4, P9} (after 2, 4, 5)  
-7. [S M] Set "direct" fits 1200 pixels, Modeling first; the nine commands get buttons; the "not built" buttons are decided {W.a, old 12, W.f, W.g} (after 6)  
+7. [S L] Set "direct" fits 1200 pixels, Modeling first; a button shows its sub-tool chosen last (three sizes: full, a third with name, a third without); the nine commands get buttons; the "not built" buttons are decided {W.a, old 12, W.f, W.g, W.i} (after 6)  
 8. [O M] A refusal says what was tried; tests compare what was built {P6, P7} (after 6)  
 9. [O L] Thread command with finished ends; second colour of a simplified bolt {old 16, K.b} (after 6)  
 10. [S L] Tool panels with tabs, movable, sizable, remembered; own ribbon tabs {B18, W.e, B9} (after 6)  

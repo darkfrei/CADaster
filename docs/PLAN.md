@@ -71,9 +71,9 @@ old 18b2 the later slices of old 18b.
 - built: P1, P4, P9; needs: 2, 4, 5; unlocks: 7, 8, 9, 10, 11, 12, 14, 15, 16, 17, 21, 41, 51, 70
 - done when: program looks the same; a new button touches one folder
 
-**7. [S, M] Set "direct" fits 1200 pixels, Modeling first; the nine commands get buttons; the "not built" buttons are decided**
-- built: W.a, old 12, W.f, W.g; needs: 6; unlocks: 16, 17, 29
-- done when: all of Modeling can be clicked; the list of grey buttons
+**7. [S, L] Set "direct" fits 1200 pixels, Modeling first; a button shows its sub-tool chosen last; the nine commands get buttons; the "not built" buttons are decided**
+- built: W.a, old 12, W.f, W.g, W.i; needs: 6; unlocks: 16, 17, 29
+- done when: at 1200 pixels every tab of "direct" shows all its groups; you pick "by centre" in the corner of Rectangle and the button on the ribbon is "by centre" from then on, also after a new start; all of Modeling can be clicked; the list of grey buttons
 
 **8. [O, M] A refusal says what was tried; tests compare what was built**
 - built: P6, P7; needs: 6; unlocks: 13, 15, 17, 30, 34, 71, 73, 82
@@ -480,6 +480,7 @@ old 18b2 the later slices of old 18b.
 | W.f | Nine commands have no button although one has a place proposed: rename, move to an assembly, show sketches, what is this face, what is this edge, radius of a vase, version, check a part, all parts as STEP. | (docs: ribbons-check) | S | - | S |
 | W.g | The 79 buttons of the set "direct" that say "not built": for each, keep (with the step that builds it), build now if cheap, or remove. Decided once, in one list, and shown to the owner. | (docs: ribbons-check) 79 of the buttons. | S | - | lead with S |
 | W.h | On a part row the right-click word "Cut" means delete. It gets the word "Delete" there (and "Cut" stays where material is cut away, if the owner wants). | (code) the word is "Cut", its tip says "delete what is selected". | S | - | S |
+| W.i | **A button with sub-tools shows the one chosen last** (owner, 2026-12-28): tool A has the sub-tools A1, A2, ...; the ribbon shows one of them. A click on the button starts the shown one; the corner opens the list; a sub-tool picked from the list starts AND takes the place on the ribbon. Kept per ribbon set, also between starts. Only real kinds of one tool rise (rectangle by corners / by centre, circle by radius / 2 points / 3 points, add / cut, ...); a line of a corner menu that is another tool or a plain command stays a line. One place for a family instead of several buttons is the main way the set "direct" gets into 1200 pixels. With it the three sizes the owner names are used on purpose: full height with its name, a third of the height with its name, a third without (three in a column). | (code, 2026-12-28) The sizes exist: `Size::{Large, Tall, Row, Icon}`, in a set file `height = "third"` and `show_label = false`. Corner menus exist, but a picked line only RUNS (`popup_do` -> `run_line`): the button on the ribbon never changes. | M | - | S |
 
 ## T. Settings
 

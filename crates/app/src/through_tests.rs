@@ -255,7 +255,7 @@ fn the_three_rows_by_clicks() {
         a.script("key e").unwrap();
         assert!(a.pull().is_some(), "{}", a.note);
         // the outline is there before a height is typed, at both places for every step
-        assert_eq!(a.project.outlines_through(&a.pull_places()).len(), 48 * 2 * rows.len().max(1));
+        assert_eq!(a.project.outlines_through(&a.pull_places(), 0.0).len(), 48 * 2 * rows.len().max(1));
         typed(&mut a, "-10");
         let log = a.project.recipe().len();
         // (Tab takes the number: it is shown, nothing is written yet)

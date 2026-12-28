@@ -509,9 +509,9 @@ fn a_sketch_on_a_face_and_the_switches() {
     a.release("left");
     // the switch Through and back
     button(&mut a, "through");
-    assert_eq!((a.pull().unwrap().h, a.pui.proposal.through), (-10.0, Some(-6.0)), "{}", a.note);
+    assert_eq!((a.pull().unwrap().h, a.pui.proposal.through.map(|t| t.0)), (-10.0, Some(-6.0)), "{}", a.note);
     button(&mut a, "through");
-    assert_eq!((a.pull().unwrap().h, a.pui.proposal.through), (-6.0, None));
+    assert_eq!((a.pull().unwrap().h, a.pui.proposal.through.map(|t| t.0)), (-6.0, None));
     // Add on that side would do nothing: it goes to the other one
     button(&mut a, "add");
     assert_eq!((a.pull().unwrap().op, a.pull().unwrap().h), (Op::Add, 6.0), "{}", a.note);

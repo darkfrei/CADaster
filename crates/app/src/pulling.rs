@@ -9,9 +9,7 @@
 //                  the normal of the sketch (minus: against it), whatever is there.
 use crate::app::{App, Pull};
 use crate::doc::Op;
-use crate::handle::{Handle, State};
 use crate::model::{How, Outline, Part};
-use crate::moving::Over;
 use crate::project::Project;
 
 type V3 = [f64; 3];
@@ -23,8 +21,8 @@ pub(crate) struct Proposal {
     pub held: Option<(String, Op)>,
     /// the switch New part: a free sketch that adds makes a part of its own (off: it adds to the rows)
     pub join: bool,
-    /// the switch Through, and the height before it
-    pub through: Option<f64>,
+    /// the switch Through, and what stood there before it
+    pub through: Option<(f64, crate::doc::Stand)>,
     /// the line needs the word `anywhere`
     pub anywhere: bool,
     /// the rows a cut reaches, when that is not all of them
@@ -95,8 +93,14 @@ impl Room {
     }
 
     /// has this body material in the way of a pull from the plane to height h
+    #[cfg(test)]
     fn meets(&self, body: &[[V3; 3]], h: f64) -> bool {
-        let (lo, hi) = (h.min(0.0) + num!(march.step.model_hair), h.max(0.0) - num!(march.step.model_hair));
+        self.meets_in(body, (h.min(0.0), h.max(0.0)))
+    }
+
+    /// the same between two heights over the plane
+    fn meets_in(&self, body: &[[V3; 3]], (lo, hi): (f64, f64)) -> bool {
+        let (lo, hi) = (lo + num!(march.step.model_hair), hi - num!(march.step.model_hair));
         if hi <= lo {
             return false;
         }
@@ -251,13 +255,13 @@ impl App {
         self.pui.proposal.room.get_or_insert_with(|| Room { key: String::new(), outline: vec![], inside: vec![], bodies: vec![] })
     }
 
-    /// the rows that have material in the way of a pull to this height
-    pub(crate) fn pull_reaches(&mut self, h: f64) -> Vec<usize> {
-        if h == 0.0 || !self.project.sketch_open() {
+    /// the rows that have material in the way of a pull between these heights
+    pub(crate) fn pull_reaches(&mut self, ends: (f64, f64)) -> Vec<usize> {
+        if ends.0 == ends.1 || !self.project.sketch_open() {
             return vec![];
         }
         let room = self.pull_room();
-        room.bodies.iter().filter(|b| room.meets(&b.1, h)).map(|b| b.0).collect()
+        room.bodies.iter().filter(|b| room.meets_in(&b.1, ends)).map(|b| b.0).collect()
     }
 
     /// add or take away at this height, and which rows: what was clicked, else what the material says. `none`: the cut that was proposed would
@@ -268,14 +272,14 @@ impl App {
         let rows = self.project.pull_wants();
         let alone = !self.pull_rows.is_empty() || (free && rows.is_empty()) || want.screw[0] != 0.0;
         let held = self.pui.proposal.held.as_ref().map(|h| h.1);
-        let reached = if alone { vec![] } else { self.pull_reaches(want.h) };
+        let reached = if alone { vec![] } else { self.pull_reaches(want.ends()) };
         self.pui.proposal.proposed = held.is_none();
         let adds = if free && !self.pui.proposal.join { Op::New } else { Op::Add };
         let op = match held {
             _ if alone => Op::New,
             Some(Op::Cut) => Op::Cut,
             Some(_) => adds,
-            None if want.h == 0.0 => if want.op == Op::Cut { Op::Cut } else { adds },
+            None if want.span() == 0.0 => if want.op == Op::Cut { Op::Cut } else { adds },
             None if !reached.is_empty() && !none => Op::Cut,
             None => adds,
         };
@@ -293,14 +297,16 @@ impl App {
 
     /// does the old form of the line say it: added out of the face the sketch lies on, cut into it
     pub(crate) fn pull_plainly(p: Pull) -> bool {
-        (p.h > 0.0) == (p.op != Op::Cut)
+        p.stand.plain() && (p.h > 0.0) == (p.op != Op::Cut)
     }
 
     /// a click on Add or Take away. The side is changed only when it cannot be meant on this one
     pub(crate) fn pull_acts(&mut self, p: Pull, op: Op) -> bool {
         let tied = self.project.tied(self.project.open).is_some();
-        let (here, there) = (!self.pull_reaches(p.h).is_empty(), !self.pull_reaches(-p.h).is_empty());
+        let (here, there) = (!self.pull_reaches(p.ends()).is_empty(), !self.pull_reaches(Pull { h: -p.h, ..p }.ends()).is_empty());
         let h = match op {
+            // (to both sides there is no other side)
+            _ if p.way() >= 2 => p.h,
             Op::Cut if !here && (there || (tied && p.h > 0.0)) => -p.h,
             Op::Cut => p.h,
             _ if tied && here && !there => -p.h,
@@ -344,25 +350,40 @@ impl App {
         false
     }
 
-    /// the switch Through: as deep as the last material on this side of the sketch, or on the other one when there is none here
+    /// the switch Through: as deep as the last material on this side of the place it begins, or on the other one when there is none here;
+    /// with two heights and with both sides: through to both
     pub(crate) fn pull_all_through(&mut self, p: Pull) -> bool {
-        if let Some(h) = self.pui.proposal.through.take() {
-            return self.pull_try(Pull { h, ..p });
+        if let Some((h, stand)) = self.pui.proposal.through.take() {
+            return self.pull_try(Pull { h, stand, ..p });
         }
         let room = self.pull_room();
-        let far = |side: f64| room.bodies.iter().filter(|b| room.meets(&b.1, side * num!(limit.largest_size.model_pull_all_through))).flat_map(|b| b.1.iter().flatten()).map(|q| q[2] * side).fold(0.0, f64::max);
-        let (back, front) = (far(-1.0), far(1.0));
-        let h = if (p.h > 0.0 && front > num!(march.step.model_hair)) || back <= num!(march.step.model_hair) { front } else { -back };
-        if h.abs() <= num!(march.step.model_hair) {
+        let (hair, from) = (num!(march.step.model_hair), p.stand.shift);
+        let far = |side: f64| {
+            let end = from + side * num!(limit.largest_size.model_pull_all_through);
+            room.bodies.iter().filter(|b| room.meets_in(&b.1, (from.min(end), from.max(end)))).flat_map(|b| b.1.iter().flatten()).map(|q| (q[2] - from) * side).fold(0.0, f64::max)
+        };
+        // (the points of a mesh are the true ones but for the last digits)
+        let tidy = |v: f64| (v * num!(output.rounding.model_closed_words)).round() / num!(output.rounding.model_closed_words);
+        let (back, front) = (tidy(far(-1.0)), tidy(far(1.0)));
+        let mut stand = p.stand;
+        let h = match p.way() {
+            3 => 2.0 * back.max(front),
+            4 => back.max(front),
+            2 => {
+                stand.back = back;
+                front
+            }
+            _ if (p.h > 0.0 && front > hair) || back <= hair => front,
+            _ => -back,
+        };
+        if stand.span(h).abs() <= hair {
             self.note = String::from("! there is no material behind this sketch");
             return false;
         }
-        // (the points of a mesh are the true ones but for the last digits)
-        let h = (h * num!(output.rounding.model_closed_words)).round() / num!(output.rounding.model_closed_words);
         let was = self.pui.proposal.held.take();
         self.pull_holds(Op::Cut);
-        self.pui.proposal.through = Some(p.h);
-        if self.pull_try(Pull { h, op: Op::Cut, ..p }) {
+        self.pui.proposal.through = Some((p.h, p.stand));
+        if self.pull_try(Pull { h, stand, op: Op::Cut, ..p }) {
             return true;
         }
         let said = std::mem::take(&mut self.note);
@@ -397,34 +418,6 @@ impl App {
             (Op::New, _) | (_, true) => String::from("makes a part of its own"),
             (Op::Cut, _) => format!("out of {}", names(&rows)),
             _ => format!("onto {}", names(&rows)),
-        }
-    }
-
-    /// the arrow of the open pull. It has ONE head and always points along the positive normal of the sketch (on a face: out of the body),
-    /// from whichever side it is seen and whatever the height is. It stands on what is pulled; for a height below 0 it stays on the sketch
-    pub(crate) fn pull_handle(&self) -> Option<Handle> {
-        let (p, (base, dir)) = (self.pull()?, self.pull_arrow()?);
-        let color = self.col(if p.op == Op::Cut { "handle_cut" } else { "handle_add" });
-        let state = if p.drag { State::Held } else if self.hand.over == Some(Over::Pull) { State::Hover } else { State::Plain };
-        // (the length of a sheet goes one way only)
-        let ways = [p.how == How::Pull, true];
-        Some(Handle { state, ways, ..Handle::new([0, 1, 2].map(|i| base[i] + dir[i] * p.h.max(0.0)), dir, color) })
-    }
-
-    /// where the pull has reached on the screen
-    pub(crate) fn pull_reached(&self) -> Option<V3> {
-        let (p, (base, dir)) = (self.pull()?, self.pull_arrow()?);
-        Some(self.view.at(&[0, 1, 2].map(|i| base[i] + dir[i] * p.h), self.size.0, self.size.1))
-    }
-
-    /// the way of the height in words
-    pub(crate) fn pull_way_words(&self, h: f64) -> String {
-        let body = self.project.sketch_open() && self.project.tied(self.project.open).is_some();
-        match (h < 0.0, body) {
-            (true, true) => String::from("minus: against normal, into the body"),
-            (true, false) => String::from("minus: against the normal"),
-            (false, true) => String::from("plus: along the normal, out of the body"),
-            (false, false) => String::from("plus: along the normal (the arrow)"),
         }
     }
 }

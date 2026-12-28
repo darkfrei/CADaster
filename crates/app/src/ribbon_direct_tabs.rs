@@ -11,15 +11,12 @@ use crate::ribbon_direct::{ic, line, list_row, main, more, run, soon, soon_line,
 fn base_sketches(o: &mut Vec<Entry>, t: &str, g: &str, others: bool) {
     ui(o, t, g, "sketch.xy", Size::Row);
     main(o);
-    let p = "new.plane";
     let lines = vec![
         ui_line("XY at the origin", "sketch.xy"),
         ui_line("XZ at the origin", "sketch.xz"),
         ui_line("YZ at the origin", "sketch.yz"),
-        ui_line("On a face, through an axis", "sketch.new"),
+        ui_line("On a face, offset, 3 points", "sketch.new"),
         ui_line("By numbers, a direction", "tool.plane"),
-        soon_line("Parallel at a distance", p, "a sketch parallel to another at a distance"),
-        soon_line("Through 3 points", p, "a sketch through three points"),
     ];
     if others {
         with_menu(o, lines);

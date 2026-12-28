@@ -471,7 +471,7 @@ impl App {
 
     // the rows that are shown: the first one, how many, and where the first one stands
     fn take_place(&self, n: usize) -> (usize, usize, f64) {
-        let y = self.bar_h() + 10.0 + Self::PULL_PANEL.1 + self.lean_tall() + 38.0;
+        let y = self.bar_h() + 10.0 + self.pull_tall() + self.lean_tall() + 38.0;
         let fit = (((self.size.1 as f64 - y - 40.0) / gn!(panel.pull_row)).floor().max(1.0) as usize).min(n);
         (self.pui.take_top.min(n - fit), fit, y)
     }
@@ -640,7 +640,7 @@ impl App {
         let hover = d.region_hover().filter(|_| tool || self.tool == Tool::Select);
         let (fill, over) = (self.col("region"), self.col("region_over"));
         // (where the body of the pull is shown, it shows what is taken: a fill would hide the pocket of a cut)
-        let made = tool && self.pull().is_some_and(|p| p.h != 0.0) && self.project.preview_doc().part.is_some();
+        let made = tool && self.pull().is_some_and(|p| p.span() != 0.0) && self.project.preview_doc().part.is_some();
         for id in d.region_ids() {
             let lit = hover.as_deref() == Some(id.as_str());
             if !lit && (made || !taken.contains(&id)) {
@@ -664,7 +664,7 @@ impl App {
         }
         self.run_paint(c);
         self.lean_paint(c);
-        let Some(p) = self.pull().filter(|p| p.how == How::Pull && p.h != 0.0 && self.project.preview_doc().part.is_none()) else { return };
+        let Some(p) = self.pull().filter(|p| p.how == How::Pull && p.span() != 0.0 && self.project.preview_doc().part.is_none()) else { return };
         let (f, d) = (self.sketch_frame(), self.doc());
         let put = |q: [f64; 2], h: f64| self.view.at(&f.at(q[0], q[1], h), self.size.0, self.size.1);
         let color = self.col(if p.op == Op::Cut { "handle_cut" } else { "handle_add" });
@@ -672,8 +672,8 @@ impl App {
         for w in d.taken_region_ids().iter().flat_map(|id| d.region_walks(id)) {
             for piece in &w {
                 let pts = piece.points(num!(mesh.chord.drawing_line_under));
-                pts.windows(2).for_each(|s| c.line(put(s[0], p.h), put(s[1], p.h), color, Some(0.0), true));
-                c.line(put(pts[0], 0.0), put(pts[0], p.h), color, Some(0.0), false);
+                pts.windows(2).for_each(|s| c.line(put(s[0], p.ends().1), put(s[1], p.ends().1), color, Some(0.0), true));
+                c.line(put(pts[0], p.ends().0), put(pts[0], p.ends().1), color, Some(0.0), false);
             }
         }
         c.on = plane;

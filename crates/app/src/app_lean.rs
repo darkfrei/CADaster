@@ -60,7 +60,7 @@ impl App {
 
     /// the two numbers of the chosen side: degrees, mm at the full height
     fn lean_numbers(&self, side: (bool, usize)) -> (f64, f64) {
-        let (h, all) = self.pull().map_or((0.0, 0.0), |p| (p.h.abs(), p.angle));
+        let (h, all) = self.pull().map_or((0.0, 0.0), |p| (p.span().abs(), p.angle));
         let l = self.lean_of(side).unwrap_or(SideLean { circle: side.0, n: side.1, value: all, reach: false });
         let deg = if l.reach && h == 0.0 { 0.0 } else { l.degrees(h) };
         (deg, if l.reach { l.value } else { h * deg.to_radians().tan() })
@@ -76,7 +76,7 @@ impl App {
         l.extend(to.map(|(value, reach)| SideLean { circle: side.0, n: side.1, value, reach }));
         l.sort_by_key(|l| (l.circle, l.n));
         let good = self.pull_try(p) && !self.note.starts_with('!');
-        if !good && self.pull().is_some_and(|p| p.h != 0.0) {
+        if !good && self.pull().is_some_and(|p| p.span() != 0.0) {
             let said = std::mem::take(&mut self.note);
             self.pui.lean.leans = was;
             self.pull_try(p);
@@ -118,7 +118,7 @@ impl App {
 
     // the side of the open sketch whose wall in the preview is under the mouse
     fn lean_wall(&self, sx: f64, sy: f64) -> Option<(bool, usize)> {
-        self.pull().filter(|p| p.h != 0.0)?;
+        self.pull().filter(|p| p.span() != 0.0)?;
         let (_, node, tri) = self.pick_front(sx, sy)?;
         let d = self.project.preview_doc();
         if !matches!(&self.project.nodes[node].kind, Kind::Part(n) if std::ptr::eq(&**n, d)) {
@@ -130,7 +130,7 @@ impl App {
     // ---- the block in the panel
 
     fn lean_top(&self) -> f64 {
-        self.bar_h() + 10.0 + Self::PULL_PANEL.1
+        self.bar_h() + 10.0 + self.pull_tall()
     }
 
     /// how much the block makes the panel taller
@@ -147,7 +147,7 @@ impl App {
     pub(crate) fn pull_fields_all(&self) -> Vec<(&'static str, f64)> {
         let mut v = self.pull_fields();
         if self.lean_tool() && self.pui.lean.side.is_some() {
-            v.extend([("lean", Self::PULL_PANEL.1 + 50.0), ("reach", Self::PULL_PANEL.1 + 78.0)]);
+            v.extend([("lean", self.pull_tall() + 50.0), ("reach", self.pull_tall() + 78.0)]);
         }
         v
     }

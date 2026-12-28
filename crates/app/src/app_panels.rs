@@ -44,7 +44,7 @@ pub(crate) static PANEL: Panel = Panel {
             How::Sheet => (String::from("Sheet"), "sheet.plate"),
         })
     },
-    tall: |app| Some(App::PULL_PANEL.1 + app.lean_tall() + app.take_tall()),
+    tall: |app| Some(app.pull_tall() + app.lean_tall() + app.take_tall()),
     // a run that is still open is closed first (Enter, OK, the middle click)
     accept: |app| {
         if app.pui.run.is_some() {
@@ -61,7 +61,7 @@ pub(crate) static PANEL: Panel = Panel {
         // (while a run of lines is picked the lines come before the arrow that lies over them)
         let run = app.pui.run.is_some() && !panels::over(app, sx, sy);
         app.typed_before_action(sx, sy);
-        let used = app.lean_block_press(sx, sy) || app.take_press(sx, sy) || run && app.region_press(sx, sy) || app.pull_press(sx, sy);
+        let used = app.lean_block_press(sx, sy) || app.take_press(sx, sy) || app.pull_shift_press(sx, sy) || run && app.region_press(sx, sy) || app.pull_field_press(sx, sy) || app.pull_press(sx, sy);
         if used {
             app.pull_raw = None;
         }
@@ -98,7 +98,7 @@ impl App {
         self.panel.get().copied()
     }
 
-    pub(super) fn pull_mut(&mut self) -> Option<&mut Pull> {
+    pub(crate) fn pull_mut(&mut self) -> Option<&mut Pull> {
         self.panel.get_mut()
     }
 
@@ -138,10 +138,10 @@ impl App {
     }
 
     // Esc and Cancel: the preview goes, and a number that was typed with it
-    /// a number that was typed and not yet entered goes into its field before a click on Add, Take away, New part or
-    /// Through: the click would forget it
+    /// a number that was typed and not yet entered goes into its field before a click on Add, Take away, New part,
+    /// Through or another way: the click would forget it
     fn typed_before_action(&mut self, sx: f64, sy: f64) {
-        let action = self.pull_boxes().into_iter().any(|b| matches!(b.4, "add" | "cut" | "new" | "through") && sx >= b.0 && sx < b.0 + b.2 && sy >= b.1 && sy < b.1 + b.3);
+        let action = self.pull_boxes().into_iter().any(|b| matches!(b.4, "add" | "cut" | "new" | "through" | "along" | "against" | "two" | "whole" | "each") && sx >= b.0 && sx < b.0 + b.2 && sy >= b.1 && sy < b.1 + b.3);
         if !action || self.typed.is_empty() || self.pull().is_none_or(|p| p.how != How::Pull) {
             return;
         }
@@ -193,13 +193,13 @@ impl App {
         let first = self.pull_first();
         match p.how {
             How::Pull => {
-                let mut v = vec![("height", 30.0)];
-                if crate::model::CONES {
-                    v.push(("angle", 58.0));
-                }
-                if first {
-                    v.push(("twist", 30.0 + 28.0 * v.len() as f64));
-                }
+                // (the shift stands on top, with the ways under it: pull_ways.rs. Tab comes to it last)
+                let mut names = vec!["height"];
+                names.extend((p.way() == 2).then_some("back"));
+                names.extend(crate::model::CONES.then_some("angle"));
+                names.extend(first.then_some("twist"));
+                let mut v: Vec<(&'static str, f64)> = names.into_iter().enumerate().map(|(k, n)| (n, 84.0 + 28.0 * k as f64)).collect();
+                v.push(("shift", 30.0));
                 v
             }
             How::Chamfer => vec![("angle", 30.0)],
@@ -218,15 +218,16 @@ impl App {
     }
 
     // the typed number goes into a field; false: the body cannot be built so
-    fn pull_put(&mut self, field: &str, v: f64) -> bool {
+    pub(crate) fn pull_put(&mut self, field: &str, v: f64) -> bool {
         let Some(p) = self.pull() else { return false };
         match field {
             "height" => {
-                // the sign is the way, whatever was dragged before: plus along the normal, minus against it
-                self.pull_set(v, p.op)
+                // the sign is the way, whatever was dragged before: plus along the normal, minus against it. (The button Against is the sign itself)
+                self.pull_set(if p.pick == 1 { 0.0 - v.abs() } else { v }, p.op)
             }
             "angle" if p.how == How::Pull => self.pull_try(Pull { angle: v, screw: [0.0; 2], ..p }),
             "angle" => self.pull_try(Pull { angle: v, ..p }),
+            "shift" | "back" => self.pull_stand_put(field, v),
             // (app_lean.rs: the chosen side)
             "lean" => self.lean_put(Some((v, false))),
             "reach" => self.lean_put(Some((v, true))),
@@ -298,13 +299,17 @@ impl App {
                 for (name, top) in &fields {
                     let (less, more) = match *name {
                         "height" => ("minus", "plus"),
+                        "shift" => ("sminus", "splus"),
+                        "back" => ("bminus", "bplus"),
                         "angle" => ("aminus", "aplus"),
                         _ => ("wminus", "wplus"),
                     };
                     v.extend(row(*top, less, more));
                 }
+                v.extend(crate::pull_ways::way_boxes(x + 10.0, y + 58.0, 230.0));
+                v.extend(fields.iter().filter_map(|(name, top)| crate::pull_ways::LAST.iter().find(|l| l.0 == *name).map(|l| (x + 81.0, y + top, 20.0, 22.0, l.1))));
                 // the two actions, under them the two switches
-                let ops = 30.0 + 28.0 * fields.len() as f64;
+                let ops = 56.0 + 28.0 * fields.len() as f64;
                 v.extend([(x + 10.0, y + ops, 112.0, 24.0, "add"), (x + 128.0, y + ops, 112.0, 24.0, "cut"), (x + 10.0, y + ops + 28.0, 112.0, 20.0, "new"), (x + 128.0, y + ops + 28.0, 112.0, 20.0, "through")]);
             }
         }
@@ -318,7 +323,7 @@ impl App {
         let (x, y) = (self.size.0 as f64 - (gn!(panel.width) + 10.0), self.bar_h() + 10.0);
         let pw = gn!(panel.width);
         // (the blocks under it, app_lean.rs and app_regions.rs, stand on the same ground)
-        self.panel_box(c, x, y, (PANEL.tall)(self).unwrap_or(Self::PULL_PANEL.1));
+        self.panel_box(c, x, y, (PANEL.tall)(self).unwrap_or(self.pull_tall()));
         let fields = self.pull_fields();
         let now = self.pull_fields_all().get(self.pull_field_now()).map(|f| f.0);
         // the value of a field: what is typed into it, else its number
@@ -347,16 +352,18 @@ impl App {
             How::Pull => {
                 for (name, top) in &fields {
                     match *name {
-                        "height" => field(c, "height", "Height mm", *top, p.h),
+                        "height" => field(c, "height", match p.way() { 3 => "Whole mm", 4 => "Each mm", _ => "Height mm" }, *top, p.h),
+                        "shift" => field(c, "shift", "Shift mm", *top, p.stand.shift),
+                        "back" => field(c, "back", "Back mm", *top, p.stand.back),
                         "angle" => field(c, "angle", "Angle deg", *top, p.angle),
                         _ => field(c, "twist", "Twist deg", *top, p.screw[0]),
                     }
                 }
                 // what is changed
-                let ops = 30.0 + 28.0 * fields.len() as f64;
+                let ops = 56.0 + 28.0 * fields.len() as f64;
                 c.letters(x as isize + 10, (y + ops + 52.0) as isize, &crate::letters::fit_dots(&self.pull_target_words(p), 232.0), dim);
-                let typed = self.typed.parse::<f64>().ok().filter(|_| now == Some("height")).unwrap_or(p.h);
-                c.letters(x as isize + 10, (y + ops + 69.0) as isize, &crate::letters::fit_dots(&self.pull_way_words(if self.typed == "-" { -1.0 } else { typed }), 232.0), dim);
+                let typed = self.typed.parse::<f64>().ok().filter(|_| now == Some("height")).map_or(p.h, |v| if p.pick == 1 { 0.0 - v.abs() } else { v });
+                c.letters(x as isize + 10, (y + ops + 69.0) as isize, &crate::letters::fit_dots(&self.pull_way_words(p, if self.typed == "-" { -1.0 } else { typed }), 232.0), dim);
             }
             How::Chamfer => {
                 field(c, "angle", "Angle deg", 30.0, p.angle);
@@ -384,13 +391,21 @@ impl App {
         let can = !self.project.pull_wants().is_empty() && open;
         for (bx, by, bw, bh, what) in self.pull_boxes_now() {
             let (label, on, off) = match what {
-                "minus" | "aminus" | "wminus" | "pminus" | "nminus" => {
+                "minus" | "sminus" | "bminus" | "aminus" | "wminus" | "pminus" | "nminus" => {
                     self.stepper(c, (bx, by, bw, bh), false);
                     continue;
                 }
-                "plus" | "aplus" | "wplus" | "pplus" | "nplus" => {
+                "plus" | "splus" | "bplus" | "aplus" | "wplus" | "pplus" | "nplus" => {
                     self.stepper(c, (bx, by, bw, bh), true);
                     continue;
+                }
+                "hlast" | "blast" | "slast" => {
+                    self.recall(c, (bx, by, bw, bh), self.pull_last(what));
+                    continue;
+                }
+                "along" | "against" | "two" | "whole" | "each" => {
+                    let k = crate::pull_ways::WAYS.iter().position(|w| w.1 == what).unwrap_or(0);
+                    (crate::pull_ways::WAYS[k].0, p.way() == k, false)
                 }
                 "new" if p.how == How::Turn => ("New", p.op == Op::New, !first),
                 "add" | "cut" if p.how == How::Turn => (if what == "add" { "Add" } else { "Cut" }, p.op.word() == what, self.pull_onto().is_none() || p.screw[1] != 0.0),
@@ -507,7 +522,7 @@ mod tests {
         let mut a = app();
         a.script("rect from 0 0 to 40 20; key e").unwrap();
         let names: Vec<&str> = a.pull_fields().iter().map(|f| f.0).collect();
-        assert_eq!(names.last(), Some(&"twist"));
+        assert_eq!(names, ["height", "angle", "twist", "shift"]);
         a.script("key 3; key 0; key tab").unwrap();
         assert_eq!(a.pull().unwrap().h, 30.0, "Tab takes the typed height");
         while a.pull_fields()[a.pull_field_now()].0 != "twist" {

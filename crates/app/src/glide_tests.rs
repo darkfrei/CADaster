@@ -204,7 +204,7 @@ fn glide_is_dropped_when_something_else_changes_the_view() {
     assert!(!finish(&mut a));
 }
 
-// ---------------------------------------------------------------- what the program itself changes (not handed over yet: App::later)
+// ---------------------------------------------------------------- what the program itself changes (view.glide_seconds)
 
 fn same(a: &View, b: &View) -> bool {
     super::same(a, b)
@@ -217,7 +217,6 @@ fn is_turn(t: &[[f64; 3]; 3]) -> bool {
 
 fn block() -> App {
     let mut a = app();
-    a.later = true;
     run(&mut a, "rect from 0 0 to 50 40; extrude height 20");
     a.view.drag(0.3, 0.2);
     a.view.pan(40.0, 10.0, 1000, 700);
@@ -282,15 +281,16 @@ fn glide_half_a_turn_and_a_mirror_image() {
 }
 
 #[test]
-fn glide_of_the_program_is_not_handed_over_yet() {
+fn glide_seconds_0_jumps_and_the_number_is_the_time() {
     let mut a = block();
-    a.later = false;
-    run(&mut a, "anim window on; view top");
-    let was = a.view.clone();
-    run(&mut a, "tick 1");
-    assert!(same(&a.view, &was) && a.glide.run.is_none());
-    let was = a.glide_ends();
-    a.corner();
-    a.glide_from(was, true);
-    assert!(a.glide.run.is_none());
+    run(&mut a, "view top");
+    let goal = a.view.clone();
+    let mut a = block();
+    run(&mut a, "anim window on; set view.glide_seconds 0; view top");
+    assert!(same(&a.view, &goal) && a.glide.run.is_none());
+    let mut a = block();
+    run(&mut a, "anim window on; set view.glide_seconds 1; view top; tick 0.9");
+    assert!(!same(&a.view, &goal));
+    run(&mut a, "tick 0.1");
+    assert!(same(&a.view, &goal));
 }

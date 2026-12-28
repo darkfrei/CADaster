@@ -79,7 +79,7 @@ pub(crate) struct Hand {
 pub(crate) enum Over {
     Selection(usize),
     Move(usize),
-    Pull,
+    Pull(crate::pull_ways::Grab),
 }
 
 fn dot(a: V3, b: V3) -> f64 {
@@ -239,8 +239,8 @@ impl App {
         let free = !self.in_panel(m.0, m.1) && self.menu.is_none() && self.tools_menu.is_none() && !self.swin.open;
         let over = if !free {
             None
-        } else if let Some(h) = self.pull_handle() {
-            h.hit(&self.view, self.size, m).map(|_| Over::Pull)
+        } else if self.pull_handle().is_some() {
+            self.pull_grab_at(m.0, m.1).map(Over::Pull)
         } else if self.tool == Tool::Move {
             self.move_handle_at(m.0, m.1).map(Over::Move)
         } else {

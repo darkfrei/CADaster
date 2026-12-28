@@ -10,38 +10,18 @@
 //
 // No geometry of its own: all of it ends in the commands `sketch xy`, `sketch add on 1 face top`, `sketch at ... direction|towards ...`,
 // `sketch origin ... normal ...`. While a way waits for a plane, the planes that can be picked are drawn.
-use crate::app::{App, Mode, Tool};
-use crate::forms::Kind::{Num, Pick, Plane, Spot, Toward};
-use crate::forms::{FormMode, FormTool, PLAIN};
-use crate::forms_core::f;
+use crate::app::{App, Tool};
 use crate::model::Frame;
 use crate::project;
-use crate::project::pointing::{cross, dot, text, unit};
+use crate::project::pointing::{text, unit};
 use crate::view::Canvas;
+use cadaster_kernel::{cross3, dot3, sub3};
 
 type V3 = [f64; 3];
 
 pub(crate) const TOOL: &str = "tool.new_sketch";
 /// the ways, as the tabs are called
 pub(crate) const WAYS: [&str; 6] = ["On a plane", "At a distance", "Point, direction", "Three points", "By numbers", "Round face"];
-
-/// the panel. It joins forms_core::TOOLS when `App::later` goes
-static FORM: FormTool = FormTool {
-    id: TOOL, title: "New sketch", icon: "sketch.new", key: '\u{e0db}', help: "sketch", addon: "", stays: false,
-    tip: "a new sketch: on a plane or a flat face, at a distance from one, by a point and a direction, through three points, by numbers",
-    modes: &[
-        FormMode { name: WAYS[0], about: "click a plane of the origin, a sketch or a flat face: the sketch is made there", fields: &[f("", "Plane", Plane), f("", "On a face it", Pick(&[("adds to the part", "add"), ("cuts the part", "cut"), ("makes own parts", "own")]))], go: Some(make), ..PLAIN },
-        FormMode { name: WAYS[1], about: "click a plane, a sketch or a flat face, type how far off along its normal (below 0: the other side), Enter", fields: &[f("", "From", Plane), f("", "Distance", Num(""))], go: Some(make), ..PLAIN },
-        FormMode { name: WAYS[2], about: "click the point, then where the sketch looks to: a second point, a straight edge or a flat face", fields: &[f("at", "Point X", Spot), f("at", "Point Y", Spot), f("at", "Point Z", Spot), f("", "Looks to", Toward)], go: Some(make), ..PLAIN },
-        FormMode { name: WAYS[3], about: "click the zero point, a point on X, a point on the side of Y", fields: &[f("point", "Zero X", Spot), f("point", "Zero Y", Spot), f("point", "Zero Z", Spot), f("point ", "On X, X", Spot), f("point ", "On X, Y", Spot), f("point ", "On X, Z", Spot), f("point  ", "Third X", Spot), f("point  ", "Third Y", Spot), f("point  ", "Third Z", Spot)], go: Some(make), ..PLAIN },
-        FormMode { name: WAYS[4], at_once: true, about: "a point and directions by numbers, a face of a step", go: Some(numbers), ..PLAIN },
-        FormMode { name: WAYS[5], at_once: true, about: "a plane through the axis of the cylinder or hole that was picked before; the body is shown cut open there", go: Some(round_face), ..PLAIN },
-    ],
-};
-
-fn less(a: V3, b: V3) -> V3 {
-    [0, 1, 2].map(|k| a[k] - b[k])
-}
 
 /// no dust of a sum in a command
 fn tidy(v: V3) -> V3 {
@@ -54,9 +34,9 @@ fn frame_words(f: &Frame) -> String {
 
 /// the plane through three points: zero, on X, on the side of Y
 fn through(p: V3, q: V3, r: V3) -> Result<Frame, String> {
-    let u = unit(less(q, p)).ok_or("the second point lies on the first one")?;
-    let n = unit(cross(u, less(r, p))).ok_or("the three points lie in one line: they give no plane")?;
-    Ok(Frame { o: p, u, v: cross(n, u), n })
+    let u = unit(sub3(q, p)).ok_or("the second point lies on the first one")?;
+    let n = unit(cross3(u, sub3(r, p))).ok_or("the three points lie in one line: they give no plane")?;
+    Ok(Frame { o: p, u, v: cross3(n, u), n })
 }
 
 /// a plane that can be picked: how its field calls it, its frame in space, the piece of it that is shown
@@ -69,34 +49,11 @@ struct Shown {
 impl App {
     /// the button New
     pub(crate) fn new_sketch_open(&mut self) {
-        if !self.later {
-            return self.new_sketch_list();
-        }
-        self.form_open(&FORM, 0);
-        if let Some(p) = self.plane_named() {
-            self.note = format!("the new sketch lies on {p}: Enter makes it. Click another plane, or choose another way");
-        }
-    }
-
-    // the list of the ways of up to 0.0.104, as long as the panel is out of reach
-    fn new_sketch_list(&mut self) {
-        let mut items = vec![String::from("On plane XY (origin)"), String::from("On plane XZ (origin)"), String::from("On plane YZ (origin)")];
-        if self.face.is_some_and(|f| self.face_frame(f.0, f.1).is_some()) {
-            items.extend([String::from("Add to this part: sketch on the selected face"), String::from("Cut into this part: sketch on the selected face"), String::from("On the selected face (parts of their own)")]);
-        }
-        if self.face.is_some_and(|f| self.thread_at(f.0, f.1).is_some()) {
-            items.push(String::from("Through the axis of the selected cylinder (with section)"));
-        }
-        self.popup_open("sketch", items);
-    }
-
-    /// what was chosen in it, behind the three planes of the origin
-    pub(crate) fn new_sketch_listed(&mut self, what: &str) {
-        match what {
-            w if w.starts_with("On the selected face") => self.sketch_on_face(),
-            w if w.starts_with("Add to") => self.step_on_face(crate::doc::Op::Add),
-            w if w.starts_with("Cut into") => self.step_on_face(crate::doc::Op::Cut),
-            _ => self.section_on_axis(),
+        if let Some(t) = crate::forms_core::TOOLS.iter().find(|t| t.id == TOOL) {
+            self.form_open(t, 0);
+            if let Some(p) = self.plane_named() {
+                self.note = format!("the new sketch lies on {p}: Enter makes it. Click another plane, or choose another way");
+            }
         }
     }
 
@@ -155,7 +112,7 @@ impl App {
                 out.push(Shown { name, frame, piece: d.plane_box(below, above, margin, part) });
             }
         }
-        let bodies = (0..self.project.nodes.len()).filter(|&i| self.project.visible(i)).filter_map(|i| self.part_of(i)).map(|p| dot(p.middle, p.middle).sqrt() + p.reach);
+        let bodies = (0..self.project.nodes.len()).filter(|&i| self.project.visible(i)).filter_map(|i| self.part_of(i)).map(|p| dot3(p.middle, p.middle).sqrt() + p.reach);
         let h = bodies.fold(above, f64::max) + margin;
         for name in ["XY", "XZ", "YZ"] {
             if let Some((frame, _)) = self.plane_of(name) {
@@ -217,9 +174,9 @@ impl App {
         }
         if let Some((node, e)) = self.hover_edge {
             let line = self.part_of(node).map(|p| p.edges[e].iter().map(|k| p.points[*k as usize]).collect::<Vec<V3>>()).unwrap_or_default();
-            let way = line.first().zip(line.last()).and_then(|(a, b)| unit(less(*b, *a))).ok_or("this edge closes in itself: click a straight one, a point or a flat face")?;
+            let way = line.first().zip(line.last()).and_then(|(a, b)| unit(sub3(*b, *a))).ok_or("this edge closes in itself: click a straight one, a point or a flat face")?;
             // (a round edge has no one direction)
-            if line.iter().any(|q| { let d = cross(way, less(*q, line[0])); dot(d, d).sqrt() > num!(length.same_point.model) }) {
+            if line.iter().any(|q| { let d = cross3(way, sub3(*q, line[0])); dot3(d, d).sqrt() > num!(length.same_point.model) }) {
                 return Err("this edge is round: click a straight one, a point or a flat face");
             }
             return Ok(format!("direction {}", text(tidy(way))));
@@ -258,7 +215,7 @@ impl App {
                 let words = Some(self.new_value(3)).filter(|v| !v.is_empty()).ok_or(missing("the direction"))?;
                 let v: Vec<f64> = words.split(' ').skip(1).filter_map(|v| v.parse().ok()).collect();
                 let to: V3 = v.try_into().map_err(|_| missing("the direction"))?;
-                let n = unit(if words.starts_with("towards") { less(to, p) } else { to }).ok_or("the second point lies on the first one: it gives no direction")?;
+                let n = unit(if words.starts_with("towards") { sub3(to, p) } else { to }).ok_or("the second point lies on the first one: it gives no direction")?;
                 let up = match self.project.up { 'x' => 0, 'y' => 1, _ => 2 };
                 let [u, v] = crate::project::pointing::axes(n, up, self.set.s("sketch.direction_axes") == "horizontal");
                 Ok((Frame { o: p, u, v, n }, format!("sketch at {} {words}", text(p)), None))
@@ -309,10 +266,8 @@ impl App {
         if !self.run(&self.sketch_line(cmd)) {
             return false;
         }
-        if self.later {
-            self.sketch_begun(Tool::Rect);
-            self.sketch_faced(&self.sketch_frame(), empty);
-        }
+        self.sketch_begun(Tool::Rect);
+        self.sketch_faced(&self.sketch_frame(), empty);
         true
     }
 

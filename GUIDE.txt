@@ -1,4 +1,4 @@
-CADaster 0.0.106   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.107   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
@@ -39,6 +39,23 @@ I WANT TO ...                          -> READ
   write a project as code, parameters  -> New in 0.0.99 (CADaster Code)
   watch a lesson, record a video      -> New in 0.0.105 (a show)
   pictures of parts, an atlas          -> guides\pictures.md ; New in 0.0.96 (pictures)
+
+New in 0.0.107: a pull off its sketch and to both sides, the way remembered, ways of a new sketch, the view glides
+  Shift      Extrude has a field Shift on top: how far off its sketch the pull begins (above 0 along the normal, below
+             0 against it). Type it, or click the field and then a flat face parallel to the sketch: its distance is
+             taken; or drag the small arrow at the outline. The outline is shown there. The sketch itself never
+             moves: after Enter pull its next region at another shift. So one sketch makes a whole part.
+  Five ways  A row of buttons: Along, Against, Two (a second height, Back, against the normal), Whole (both sides,
+             the number is the whole thickness), Each (both sides, the number is the height of each side).
+  Remembered The panel opens on the way used last, also after the program was closed, and every way keeps its own
+             numbers. The small round arrow beside Height, Back and Shift puts in the number used there last time.
+  New sketch New in the group Sketch asks how: On a plane (click a plane, a sketch or a flat face), At a distance,
+             Point and direction, Three points, By numbers, Round face (through the axis of a cylinder). XY, XZ and
+             YZ still make one with a single click.
+  Glide      The view glides to where the program puts it (a sketch that is opened, a side view, the corner, Fit) in
+             0.3 s; setting view.glide_seconds, 0: it jumps.
+  Commands   extrude shift 11.8 height 2.2 ; extrude height 5 back 3 ; extrude height 14 symmetric ;
+             extrude height 7 each_side (the last two make the same body). The same words in make.
 
 New in 0.0.106: sketch tools (move by two points, mirror, a parallel at a distance), catching, a number pulls only in a pull
   Two points Pick pieces of a sketch, press Move, then "2 points: from, to": click the point to start from, click the point

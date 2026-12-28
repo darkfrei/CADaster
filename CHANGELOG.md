@@ -2,6 +2,33 @@
 
 All notable changes to CADaster, newest version first. Russian version: [CHANGELOG.ru.md](CHANGELOG.ru.md).
 
+## 0.0.107
+
+The sketch side of the owner's comments, second part.
+
+### Added
+- Extrude: the sketch can be shifted for one pull. The field Shift, a small handle on the outline, or, with that field marked, a click on a
+  flat face parallel to the sketch: the pull begins at that distance, the outline is shown there as a ghost. The sketch itself never moves.
+  So one sketch makes a whole part, each region at its own height. By command: `extrude shift 11.8 height 2.2`.
+- Extrude goes five ways, by a row of buttons: Along, Against, Two (a second height, Back), Whole (both sides, the number is the whole
+  thickness), Each (both sides, the number is the height of each side). By command: `extrude height 5 back 3`,
+  `extrude height 14 symmetric`, `extrude height 7 each_side`; the last two make the same body.
+- The panel Extrude opens on the way that was used last, also after the program was closed, and every way keeps its own last numbers.
+- A small button beside Height, Back and Shift puts the number used last time into the field; the tip says which one.
+- A click on a number field of the panel Extrude (Revolve, Cone cut, Sheet) marks it, as Tab does.
+- The view glides to where the program puts it (a sketch that is looked at, a side view, the corner, Fit) in 0.3 seconds. Setting
+  `view.glide_seconds`, 0: it jumps. A show glides on its own clock.
+- The button New (sketch) asks how and where: on a plane of the origin, a sketch or a flat face; at a typed distance from one; by a point
+  and a direction; through three points; by numbers; through the axis of a cylinder.
+
+### Changed
+- Mirror: an open chain that begins and ends on the mirror line is one closed outline with its image, so a plain Extrude takes it. The
+  lines of such an image are numbered in the opposite order than in 0.0.106.
+- A sketch without a closed outline whose lines enclose something: the refusal of a plain pull names the regions.
+
+### Fixed
+- "Sketch on ..." with the numbers left out made a sketch on XY without a word. Now it names the number that is missing and makes nothing.
+
 ## 0.0.106
 
 The sketch side of the owner's comments, first part.

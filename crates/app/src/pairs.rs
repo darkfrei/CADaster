@@ -641,7 +641,7 @@ fn sketch(args: &[String]) -> Result<Norm, String> {
 
 // ---------------------------------------------------------------- bodies
 
-const EXTRUDE: Form = Form { cmd: "extrude", example: "extrude height 250 angle 5   or   extrude height 4 cut   or, a lean for single lines: extrude height 12 lean_line 0 45 3 -18   (pairs of a line and its degrees; the default height of the settings when left out)", names: &[("height", 1), ("angle", 1), ("twist", 1), ("add", 0), ("cut", 0), ("new", 0), ("anywhere", 0), ("lean_line", REST), ("reach_line", REST), ("lean_circle", REST), ("reach_circle", REST), ("regions", REST), ("region", REST), ("outline", REST), ("hole", REST), ("run", REST), ("inner", 1)], repeat: TAKEN_OFTEN, text: TAKEN };
+const EXTRUDE: Form = Form { cmd: "extrude", example: "extrude height 250 angle 5   or   extrude height 4 cut   or, a lean for single lines: extrude height 12 lean_line 0 45 3 -18   or, off the sketch and to both sides: extrude shift 11.8 height 2.2   extrude height 5 back 3   extrude height 14 symmetric (the whole thickness)   extrude height 7 each_side   (pairs of a line and its degrees; the default height of the settings when left out)", names: &[("height", 1), ("angle", 1), ("twist", 1), ("add", 0), ("cut", 0), ("new", 0), ("anywhere", 0), ("shift", 1), ("back", 1), ("symmetric", 0), ("each_side", 0), ("lean_line", REST), ("reach_line", REST), ("lean_circle", REST), ("reach_circle", REST), ("regions", REST), ("region", REST), ("outline", REST), ("hole", REST), ("run", REST), ("inner", 1)], repeat: TAKEN_OFTEN, text: TAKEN };
 
 /// `regions 1,3` or `region 2`: the regions of the sketch a tool takes (doc_regions.rs);
 /// written as `regions <ids>` in the log and in the positional text
@@ -702,7 +702,7 @@ fn extrude(args: &[String], c: &Ctx) -> Result<Norm, String> {
     }
     let mut o = Out::new();
     let h = given_or(&p, &mut o, "height", &num_text(c.height));
-    let mut pos = format!("extrude {h}");
+    let mut pos = format!("extrude {h}{}", pairs_pieces::stand_words(f, &p, &mut o)?);
     for op in ops {
         o.put(op, vec![]);
         pos += &format!(" {op}");
@@ -921,14 +921,14 @@ fn edges(args: &[String]) -> Result<Norm, String> {
     Ok(Norm { canon: line.clone(), pos: line, defaults: vec![] })
 }
 
-const MAKE: Form = Form { cmd: "make", example: "make height 12 angle 5 sketches \"S1\" \"S2\"   (the default height of the settings and the active sketch when left out)", names: &[("height", 1), ("angle", 1), ("regions", REST), ("region", REST), ("outline", REST), ("hole", REST), ("run", REST), ("inner", 1), ("sketches", REST)], repeat: TAKEN_OFTEN, text: &["sketches", "regions", "region", "outline", "hole", "run", "inner"] };
+const MAKE: Form = Form { cmd: "make", example: "make height 12 angle 5 sketches \"S1\" \"S2\"   (the default height of the settings and the active sketch when left out)", names: &[("height", 1), ("shift", 1), ("back", 1), ("symmetric", 0), ("each_side", 0), ("angle", 1), ("regions", REST), ("region", REST), ("outline", REST), ("hole", REST), ("run", REST), ("inner", 1), ("sketches", REST)], repeat: TAKEN_OFTEN, text: &["sketches", "regions", "region", "outline", "hole", "run", "inner"] };
 
 fn make(args: &[String], c: &Ctx) -> Result<Norm, String> {
     let f = &MAKE;
     let p = parse(f, args)?;
     let mut o = Out::new();
     let h = given_or(&p, &mut o, "height", &num_text(c.height));
-    let mut pos = format!("make {h}");
+    let mut pos = format!("make {h}{}", pairs_pieces::stand_words(f, &p, &mut o)?);
     if let Some(a) = p.one("angle") {
         o.put("angle", vec![a.to_string()]);
         pos += &format!(" angle {a}");

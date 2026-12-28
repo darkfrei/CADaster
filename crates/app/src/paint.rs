@@ -1092,23 +1092,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
     // the extrude panel and its arrow
     pub(crate) fn pulling(&self, c: &mut Canvas) {
         let Some(p) = self.pull() else { return };
-        let (w, h) = self.size;
-        if let Some((base, _)) = self.pull_arrow() {
-            let foot = self.view.at(&base, w, h);
-            let Some(arrow) = self.pull_handle() else { return };
-            let color = arrow.color;
-            // from the sketch to the place the pull has reached. Against the normal the arrow stays on the sketch and a ball goes
-            let reached = self.pull_reached().unwrap_or(foot);
-            crate::handle::rod(c, foot, reached, 1.6, color);
-            arrow.paint(c, &self.view);
-            let mut b = arrow.ends(&self.view, self.size).1;
-            if p.h < 0.0 {
-                b = reached;
-                crate::handle::ball(c, b, if arrow.state == crate::handle::State::Plain { 7.0 } else { 9.0 }, color);
-            }
-            // the sign is the way: plus along the arrow, minus against it
-            c.text(b[0] as isize + 12, b[1] as isize - 8, &format!("{} mm", short(p.h)), color);
-        }
+        self.pull_ways_paint(c);
         // the outline at every place that will change (through_panel.rs)
         self.through_paint(c);
         // the panel (app_panels.rs)
@@ -1314,6 +1298,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
         self.mirror_paint(&mut c);
         self.cline_paint(&mut c);
         self.tip(&mut c);
+        self.pull_tip(&mut c);
         self.menu(&mut c);
         self.tools_paint(&mut c);
         self.code_paint(&mut c);

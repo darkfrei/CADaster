@@ -109,7 +109,7 @@ fn mends_the_set_direct_has_new_sketch_in_group_new() {
     go(&mut a, "ribbon set direct");
     assert!(a.ribbon.entries.iter().any(|e| e.group == "New" && e.label == "Sketch" && e.run == "ui sketch.new"));
     go(&mut a, "ui sketch.new");
-    assert!(a.popup.is_some(), "the list of ways: {}", a.note);
+    assert_eq!(a.new_sketch_way(), Some(0), "the panel of the ways: {}", a.note);
 }
 
 #[test]

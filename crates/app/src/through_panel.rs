@@ -15,17 +15,18 @@ pub(crate) const OWN: &str = "Make a part of its own";
 impl App {
     /// the command of the open pull with these numbers. `rg`: the regions, `lean`: the sides with a lean of their own
     pub(crate) fn pull_line(&self, p: Pull, rg: &str, lean: &str) -> String {
+        let st = p.stand.words();
         let angle = if p.angle == 0.0 { String::new() } else { format!(" angle {}", p.angle) };
         match p.how {
             // the first body keeps the side in its height; on a face the word says it
-            How::Pull if self.pull_first() && p.screw[0] != 0.0 => format!("extrude height {} twist {}{rg}", p.h, p.screw[0]),
-            How::Pull if self.pull_free && !lean.is_empty() => format!("extrude height {}{angle}{lean}{rg}", p.h),
+            How::Pull if self.pull_first() && p.screw[0] != 0.0 => format!("extrude height {}{st} twist {}{rg}", p.h, p.screw[0]),
+            How::Pull if self.pull_free && !lean.is_empty() => format!("extrude height {}{st}{angle}{lean}{rg}", p.h),
             // direct modeling: a sketch on its own gives new parts and stays
-            How::Pull if self.pull_free => format!("make height {}{angle}{rg}{}", p.h, if self.pull_rows.is_empty() { String::new() } else { format!(" sketches{}", self.pull_rows.iter().map(|n| format!(" {n}")).collect::<String>()) }),
-            How::Pull if self.pull_first() => format!("extrude height {}{angle}{lean}{rg}", p.h),
+            How::Pull if self.pull_free => format!("make height {}{st}{angle}{rg}{}", p.h, if self.pull_rows.is_empty() { String::new() } else { format!(" sketches{}", self.pull_rows.iter().map(|n| format!(" {n}")).collect::<String>()) }),
+            How::Pull if self.pull_first() => format!("extrude height {}{st}{angle}{lean}{rg}", p.h),
             How::Turn if p.screw[1] != 0.0 => format!("helix pitch {} turns {}", p.screw[0], p.screw[1]),
             How::Turn if p.op != Op::New => format!("revolve {}{rg}", p.op.word()),
-            How::Pull if self.pui.proposal.anywhere => format!("extrude height {} {} {}{angle}{lean}{rg}", p.h, p.op.word(), crate::doc::ANYWHERE),
+            How::Pull if self.pui.proposal.anywhere => format!("extrude height {}{st} {} {}{angle}{lean}{rg}", p.h, p.op.word(), crate::doc::ANYWHERE),
             How::Pull => format!("extrude height {} {}{angle}{lean}{rg}", p.h.abs(), p.op.word()),
             How::Turn => format!("revolve{rg}"),
             How::Chamfer => format!("conecut angle {}", p.angle),
@@ -63,7 +64,7 @@ impl App {
             tried = self.preview_line(&self.pull_line(want, &rg, &lean), only.clone());
             if matches!(tried, Ok(false)) && straight {
                 // (the part the sketch lies on: Project::preview shows it)
-                let m = crate::doc::Make { h: want.h.abs(), op: want.op, how: want.how, angle: want.angle, screw: want.screw, sheet: want.sheet, anywhere: false };
+                let m = crate::doc::Make { h: want.h.abs(), op: want.op, how: want.how, angle: want.angle, screw: want.screw, sheet: want.sheet, anywhere: false, stand: want.stand };
                 tried = self.project.preview(m).map(|_| true);
             }
         }
@@ -85,7 +86,7 @@ impl App {
                 // the last numbers that worked are shown on
                 self.project.cancel_preview();
                 self.pui.proposal.anywhere = false;
-                if let Some(p) = self.pull().filter(|p| self.pull_changes(*p) && (p.h != 0.0 || p.how != How::Pull)) {
+                if let Some(p) = self.pull().filter(|p| self.pull_changes(*p) && (p.span() != 0.0 || p.how != How::Pull)) {
                     self.pui.proposal.anywhere = straight && !Self::pull_plainly(p);
                     let line = self.pull_line(p, &rg, &lean);
                     let rows = only.or_else(|| Some(self.project.pull_wants()).filter(|_| self.pui.proposal.anywhere));
@@ -134,7 +135,8 @@ impl App {
     /// the outline of what an open pull cuts or adds, at every place that will show it
     pub(crate) fn through_paint(&self, c: &mut Canvas) {
         let color = self.col("measure");
-        for (a, b) in self.project.outlines_through(&self.pull_places()) {
+        let shift = self.pull().map_or(0.0, |p| p.stand.shift);
+        for (a, b) in self.project.outlines_through(&self.pull_places(), shift) {
             let (a, b) = (self.view.at(&a, self.size.0, self.size.1), self.view.at(&b, self.size.0, self.size.1));
             c.line(a, b, color, None, true);
         }

@@ -363,6 +363,10 @@ impl Show {
         // (what takes no time is done at once; the step ends where the window is to paint)
         for _ in 0..1000 {
             if self.acts.is_empty() {
+                // (the next call finds its places in a view that has landed)
+                if crate::glide::runs(app) {
+                    return None;
+                }
                 if std::mem::take(&mut self.calling) {
                     self.script.answer_call(Ok(()));
                 }
@@ -372,7 +376,10 @@ impl Show {
                 if std::mem::replace(&mut asked, true) {
                     return None;
                 }
-                match self.script.next(app) {
+                let was = app.view.clone();
+                let wants = self.script.next(app);
+                app.glide_from(was, false);
+                match wants {
                     Wants::Command { line } => {
                         self.scene.line = line;
                         self.acts.push_back(Act::Wait(gn!(show.after_command)));
@@ -406,7 +413,13 @@ impl Show {
                 let mut c = held(&app.code);
                 (c.ui.playing, c.ui.top) = (self.scene.line, self.scene.line.saturating_sub(4));
             }
-            match calls::step(self, app, passed) {
+            // what a press or a key does to the view glides on the clock of the show (the wheel and the arrow keys go their own way)
+            let was = self.acts.front().is_some_and(Act::presses).then(|| app.glide_ends());
+            let done = calls::step(self, app, passed);
+            if let Some(was) = was {
+                app.glide_from(was, false);
+            }
+            match done {
                 Ok(true) => continue,
                 Ok(false) => return None,
                 Err(e) => {

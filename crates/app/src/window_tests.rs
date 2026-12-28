@@ -704,7 +704,7 @@ fn revolve_of_a_chosen_outline() {
     // by the list of the panel: the second outline
     let rows = a.take_rows().len();
     assert_eq!(rows, 4);
-    let y = a.bar_h() + 10.0 + App::PULL_PANEL.1 + a.lean_tall() + 38.0 + 30.0;
+    let y = a.bar_h() + 10.0 + a.pull_tall() + a.lean_tall() + 38.0 + 30.0;
     let x = a.size.0 as f64 - 262.0 + 16.0;
     go(&mut a, &format!("click {x} {y}"));
     good(&a);
@@ -1391,7 +1391,7 @@ fn an_outline_is_a_hole_by_a_second_click_in_the_list() {
     let mut a = app();
     go(&mut a, "rect from 0 0 to 40 30; rect from 20 10 to 70 50");
     button(&mut a, "Model", "Extrude");
-    let (x, y) = (a.size.0 as f64 - 262.0 + 16.0, a.bar_h() + 10.0 + App::PULL_PANEL.1 + a.lean_tall() + 38.0);
+    let (x, y) = (a.size.0 as f64 - 262.0 + 16.0, a.bar_h() + 10.0 + a.pull_tall() + a.lean_tall() + 38.0);
     // outline 1 taken, outline 2 taken, then a hole
     for k in [0.5, 1.5, 1.5] {
         go(&mut a, &format!("click {x} {}", y + k * 20.0));

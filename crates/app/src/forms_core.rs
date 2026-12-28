@@ -4,9 +4,10 @@
 use crate::app::{App, Tool};
 use crate::forms::{Field, FormMode, FormTool, Kind, PLAIN};
 
-pub(crate) const fn f(word: &'static str, label: &'static str, kind: Kind) -> Field {
+const fn f(word: &'static str, label: &'static str, kind: Kind) -> Field {
     Field { word, label, kind }
 }
+use crate::new_sketch::WAYS;
 use Kind::*;
 
 const ROW: Field = f("row", "Row", Row(false));
@@ -42,7 +43,19 @@ const OFFSET_CORNERS: &[(&str, &str)] = &[("as set", ""), ("round", "corners rou
 const BETWEEN: &[(&str, &str)] = &[("as set", ""), ("smooth", "smooth"), ("ruled", "ruled")];
 const MATCH: &[(&str, &str)] = &[("as set", ""), ("corners", "match corners"), ("length", "match length")];
 
-pub(crate) static TOOLS: [FormTool; 28] = [
+pub(crate) static TOOLS: [FormTool; 29] = [
+    FormTool {
+        id: crate::new_sketch::TOOL, title: "New sketch", icon: "sketch.new", key: '\u{e0db}', help: "sketch", addon: "", stays: false,
+        tip: "a new sketch: on a plane or a flat face, at a distance from one, by a point and a direction, through three points, by numbers",
+        modes: &[
+            FormMode { name: WAYS[0], about: "click a plane of the origin, a sketch or a flat face: the sketch is made there", fields: &[f("", "Plane", Plane), f("", "On a face it", Pick(&[("adds to the part", "add"), ("cuts the part", "cut"), ("makes own parts", "own")]))], go: Some(crate::new_sketch::make), ..PLAIN },
+            FormMode { name: WAYS[1], about: "click a plane, a sketch or a flat face, type how far off along its normal (below 0: the other side), Enter", fields: &[f("", "From", Plane), f("", "Distance", Num(""))], go: Some(crate::new_sketch::make), ..PLAIN },
+            FormMode { name: WAYS[2], about: "click the point, then where the sketch looks to: a second point, a straight edge or a flat face", fields: &[f("at", "Point X", Spot), f("at", "Point Y", Spot), f("at", "Point Z", Spot), f("", "Looks to", Toward)], go: Some(crate::new_sketch::make), ..PLAIN },
+            FormMode { name: WAYS[3], about: "click the zero point, a point on X, a point on the side of Y", fields: &[f("point", "Zero X", Spot), f("point", "Zero Y", Spot), f("point", "Zero Z", Spot), f("point ", "On X, X", Spot), f("point ", "On X, Y", Spot), f("point ", "On X, Z", Spot), f("point  ", "Third X", Spot), f("point  ", "Third Y", Spot), f("point  ", "Third Z", Spot)], go: Some(crate::new_sketch::make), ..PLAIN },
+            FormMode { name: WAYS[4], at_once: true, about: "a point and directions by numbers, a face of a step", go: Some(crate::new_sketch::numbers), ..PLAIN },
+            FormMode { name: WAYS[5], at_once: true, about: "a plane through the axis of the cylinder or hole that was picked before; the body is shown cut open there", go: Some(crate::new_sketch::round_face), ..PLAIN },
+        ],
+    },
     FormTool {
         id: crate::params_panel::TOOL, title: "Parameters", icon: "tool.properties", key: '\u{e0d1}', help: "param", addon: "", stays: true,
         tip: "the parameters of the project: numbers that commands name; another value makes the project again with it",

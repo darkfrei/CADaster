@@ -136,3 +136,27 @@ fn the_wheel_of_a_show_glides_in_the_time_of_the_show() {
     stop(&mut a, "");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+// what a key or a command of a show does to the view goes on its clock too, and the next call waits until the view has landed
+#[test]
+fn a_view_that_a_show_changes_glides_in_the_time_of_the_show() {
+    for (n, line) in ["ui:key(\"F\")", "view:from { side = \"top\" }"].iter().enumerate() {
+        let dir = folder(&format!("glide-{n}"));
+        let path = write_script(&dir, &format!("sketch:rect {{ from = {{0, 0}}, to = {{50, 40}} }}\nbody:extrude {{ height = 20 }}\nui:pace(0.25)\n{line}\nui:wait(3)\n"));
+        let mut a = person();
+        start(&mut a, &path).unwrap();
+        let mut seen: Vec<crate::view::View> = vec![];
+        for _ in 0..900 {
+            if advance(&mut a, STEP).is_some() {
+                break;
+            }
+            // (what the extrude before does to the view is at the whole pace)
+            if crate::glide::runs(&a) && a.show.as_ref().is_some_and(|s| s.pace < 1.0) {
+                seen.push(a.view.clone());
+            }
+        }
+        // (0.3 seconds at a quarter of the pace)
+        assert!(seen.len() as f64 * STEP > 0.8 && seen.len() as f64 * STEP < 1.7, "{line}: {} pictures on the way, {}", seen.len(), a.note);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

@@ -90,8 +90,12 @@ pub(crate) struct Pull {
     pub screw: [f64; 2],
     /// the sheet that is being tried (the sheet panel)
     pub sheet: Option<Sheet>,
-    /// the arrow is being dragged
+    /// the arrow is being dragged, and which one (pull_ways.rs)
     pub drag: bool,
+    pub grab: crate::pull_ways::Grab,
+    /// where it stands, and the button of a way that was pressed (pull_ways.rs: WAYS)
+    pub stand: crate::doc::Stand,
+    pub pick: usize,
 }
 
 /// what a menu belongs to
@@ -138,9 +142,6 @@ pub struct App {
     pub(crate) turning: usize,
     /// the tool Mirror: the next click is the mirror line (else a piece)
     pub(crate) mirror_line: bool,
-    /// what is built and not handed over yet is on: the panel New sketch (new_sketch.rs) and the gliding of the view that the program
-    /// changes itself (glide.rs). Only their tests set it
-    pub(crate) later: bool,
     /// the line a helper line refers to: a point of it and its direction
     pub(crate) base: Option<crate::doc::HelperLine>,
     /// is the grid shown, does the mouse snap
@@ -190,7 +191,7 @@ pub struct App {
     /// the open tool panel (panels.rs): at most one
     pub(crate) panel: crate::panels::Slot,
     /// the exact height while the arrow is dragged
-    pull_raw: Option<f64>,
+    pub(crate) pull_raw: Option<f64>,
     /// the open tab of the ribbon
     pub(crate) tab: usize,
     /// a row of the tree under the pressed mouse: the node, where it was pressed, is it dragged
@@ -331,7 +332,6 @@ impl App {
             aux_mode: false,
             turning: 0,
             mirror_line: false,
-            later: false,
             base: None,
             grid: set.n("sketch.show_grid") != 0.0,
             snapping: set.n("sketch.snap") != 0.0,
@@ -524,7 +524,6 @@ impl App {
             "stl_open" => self.mesh_chosen(item),
             "stl_part" => self.mesh_part_chosen(item),
             "open_into" => self.open_answer(item),
-            "sketch" => self.new_sketch(item),
             "material" => {
                 if self.pull().is_some_and(|p| p.how == How::Sheet) {
                     // the sheet panel: the material and its first thickness that fits
@@ -638,9 +637,7 @@ impl App {
                 // the plane that was made is seen whole, also beside bodies
                 self.sketch_faced(&self.sketch_frame(), true);
             }
-            return;
         }
-        self.new_sketch_listed(where_);
     }
 
     // a sketch was made: it is the selected row, and the tool draws in it
@@ -2516,7 +2513,9 @@ impl App {
             _ => 1.0,
         };
         let screw = if same && matches!(how, How::Pull | How::Turn) { d.screw() } else { [0.0; 2] };
-        let want = Pull { h, op: d.op(), how, angle, screw, sheet, drag: false };
+        let stood = (same && how == How::Pull).then(|| d.stand());
+        let want = Pull { h, op: d.op(), how, angle, screw, sheet, drag: false, grab: Default::default(), stand: stood.unwrap_or_default(), pick: 0 };
+        let want = if how == How::Pull { self.pull_way_first(want, stood) } else { want };
         // what was picked before the tool (regions, lines that close an outline) is what it takes
         let picked = self.region_picks();
         crate::panels::open(self, &app_panels::PANEL, want);
@@ -2535,7 +2534,7 @@ impl App {
         self.mode = Mode::Model;
         self.tool(Tool::Select);
         self.region_begin(picked);
-        if how == How::Pull && h == 0.0 {
+        if how == How::Pull && want.span() == 0.0 {
             return;
         }
         self.note = String::from(match how {
@@ -2596,8 +2595,17 @@ impl App {
             How::Turn => {}
             How::Sheet => (want.h, want.op) = (want.h.max(num!(length.smallest_size.boolean)), Op::New),
         }
+        // (Against holds until the pull is taken over to the other side)
+        want.pick = if want.pick == 1 && want.h > 0.0 { 0 } else { want.pick };
         let drag = self.pull().is_some_and(|p| p.drag);
-        if want.how == How::Pull && want.h == 0.0 {
+        if let Err(e) = want.stand.check(want.h).or_else(|e| if want.span() == 0.0 { Ok(()) } else { Err(e) }) {
+            self.note = format!("! {e}");
+            return false;
+        }
+        if want.how == How::Pull && !want.stand.plain() && !first {
+            self.pui.proposal.anywhere = true;
+        }
+        if want.how == How::Pull && want.span() == 0.0 {
             // nothing is pulled yet: the sketch alone is shown
             self.project.cancel_preview();
             self.project.settle();
@@ -2616,8 +2624,8 @@ impl App {
             let n = self.doc().choice_count().unwrap_or_else(|| self.doc().islands().len());
             self.project.cancel_preview();
             let mut tried = Ok(());
-            if want.h != 0.0 {
-                tried = self.project.preview(Make { h: want.h, op: want.op, how: want.how, angle: want.angle, screw: want.screw, sheet: want.sheet, anywhere: self.pui.proposal.anywhere });
+            if want.span() != 0.0 {
+                tried = self.project.preview(Make { h: want.h, op: want.op, how: want.how, angle: want.angle, screw: want.screw, sheet: want.sheet, anywhere: self.pui.proposal.anywhere, stand: want.stand });
             }
             self.project.settle();
             // sides with a lean of their own make one part of one outline: what the preview refuses the command would refuse too
@@ -2628,7 +2636,7 @@ impl App {
             self.pull_new(Pull { drag, ..want });
             self.note = match n {
                 0 => String::from("! the sketch has no closed outline to pull"),
-                _ => format!("{} mm: Enter makes {n} new part{} of the outline{} of this sketch{}; the sketch stays", short(want.h), if n == 1 { "" } else { "s" }, if n == 1 { "" } else { "s" }, if self.pull_rows.is_empty() { String::new() } else { format!(" and of the other {} selected sketches", self.pull_rows.len() - 1) }) + &self.pull_reason(want),
+                _ => format!("{} mm{}: Enter makes {n} new part{} of the outline{} of this sketch{}; the sketch stays", short(want.h), want.stand.words(), if n == 1 { "" } else { "s" }, if n == 1 { "" } else { "s" }, if self.pull_rows.is_empty() { String::new() } else { format!(" and of the other {} selected sketches", self.pull_rows.len() - 1) }) + &self.pull_reason(want),
             };
             return n > 0;
         }
@@ -2636,7 +2644,7 @@ impl App {
         // through the rows that are chosen (through_panel.rs), else on the part the sketch lies on
         let tried = match self.preview_by_rows(want) {
             Some(t) => t,
-            None => self.project.preview(Make { h, op: want.op, how: want.how, angle: want.angle, screw: want.screw, sheet: want.sheet, anywhere: self.pui.proposal.anywhere }),
+            None => self.project.preview(Make { h, op: want.op, how: want.how, angle: want.angle, screw: want.screw, sheet: want.sheet, anywhere: self.pui.proposal.anywhere, stand: want.stand }),
         };
         self.project.settle();
         match tried {
@@ -2667,7 +2675,7 @@ impl App {
 
     pub(crate) fn pull_end(&mut self, accept: bool) {
         let Some(p) = self.pull() else { return };
-        if accept && p.how == How::Pull && p.h == 0.0 {
+        if accept && p.how == How::Pull && p.span() == 0.0 {
             self.note = String::from("! the height is 0: drag the arrow or type a height first (Esc closes the panel)");
             return;
         }
@@ -2692,6 +2700,7 @@ impl App {
                     line += &format!(" row {}", rows.iter().map(|&r| self.project.name_of(r)).collect::<Vec<_>>().join(" "));
                 }
                 self.run(&line);
+                self.pull_keep(p);
                 (self.pui.proposal.anywhere, self.pui.proposal.rows) = (false, None);
                 // the parts that were made are selected, the last of them is the chosen one
                 if p.how == How::Pull && self.pull_free && !self.note.starts_with('!') && self.project.nodes.len() > before {
@@ -2749,8 +2758,14 @@ impl App {
                     self.pull_try(Pull { sheet: Some(new), ..p })
                 }
                 // plus is along the normal, minus against it, from every height
-                "minus" => self.pull_set(if p.how == How::Pull { p.h - step } else { (p.h - step).max(0.0) }, p.op),
+                "minus" => self.pull_set(if p.how == How::Pull && p.way() < 2 { p.h - step } else { (p.h - step).max(0.0) }, p.op),
                 "plus" => self.pull_set(p.h + step, p.op),
+                "along" | "against" | "two" | "whole" | "each" => self.pull_way_take(crate::pull_ways::WAYS.iter().position(|w| w.1 == b.4).unwrap_or(0)),
+                "hlast" | "blast" | "slast" => self.pull_last_take(b.4),
+                "sminus" => self.pull_stand_put("shift", p.stand.shift - step),
+                "splus" => self.pull_stand_put("shift", p.stand.shift + step),
+                "bminus" => self.pull_stand_put("back", (p.stand.back - step).max(0.0)),
+                "bplus" => self.pull_stand_put("back", p.stand.back + step),
                 "aminus" => self.pull_try(Pull { angle: p.angle - turn, screw: [0.0; 2], ..p }),
                 "aplus" => self.pull_try(Pull { angle: p.angle + turn, screw: [0.0; 2], ..p }),
                 // twist of a straight pull; pitch and turns of a helix
@@ -2794,35 +2809,7 @@ impl App {
         if crate::panels::over(self, sx, sy) {
             return true;
         }
-        // the whole arrow can be grabbed, the ball of a height below 0, and the rod from the sketch to it
-        let (Some(arrow), Some((base, _))) = (self.pull_handle(), self.pull_arrow()) else { return false };
-        let foot = self.view.at(&base, self.size.0, self.size.1);
-        let stand = self.pull_reached().unwrap_or(foot);
-        let (dx, dy) = (stand[0] - foot[0], stand[1] - foot[1]);
-        let t = (((sx - foot[0]) * dx + (sy - foot[1]) * dy) / (dx * dx + dy * dy).max(num!(guard.division.mesh_bend))).clamp(0.0, 1.0);
-        let on_rod = (foot[0] + dx * t - sx).hypot(foot[1] + dy * t - sy) <= gn!(pick.arrow);
-        if arrow.hit(&self.view, self.size, (sx, sy)).is_some() || on_rod || (stand[0] - sx).hypot(stand[1] - sy) <= gn!(pick.knob) {
-            if let Some(p) = self.pull_mut() {
-                p.drag = true;
-            }
-            self.pui.arrow_at = Some((sx, sy));
-            (self.hover, self.hover_edge) = (None, None);
-            return true;
-        }
-        false
-    }
-
-    // the mouse drags the arrow: its move along the arrow on the screen changes the height
-    fn pull_drag(&mut self, dx: f64, dy: f64) {
-        let (Some(p), Some((base, dir)), Some(arrow)) = (self.pull(), self.pull_arrow(), self.pull_handle()) else { return };
-        // the height kept exact while dragging, shown rounded
-        let raw = p.h + crate::handle::Handle::new(base, dir, 0).along(&self.view, self.size, dx, dy);
-        let round = if self.steps_off() { 0.0 } else { self.set.n("model.drag_round_mm") };
-        self.pull_raw = Some(self.pull_raw.unwrap_or(p.h) + (raw - p.h));
-        let want = self.pull_raw.unwrap_or(raw);
-        let want = if round > 0.0 { (want / round).round() * round } else { want };
-        // (a way the arrow does not allow holds it at the sketch)
-        self.pull_set(if arrow.ways[0] { want } else { want.max(0.0) }, p.op);
+        self.pull_grab(sx, sy)
     }
 
     // the cone cut of the selected flat face: a cut sketch with a circle around the

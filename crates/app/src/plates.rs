@@ -246,6 +246,27 @@ impl App {
         self.wedge(c, b.0 + b.2 / 2.0, (b.1 + b.3 / 2.0).round() + if up { 0.0 } else { 0.5 }, 3.5, if up { '^' } else { 'v' }, self.col("text"));
     }
 
+    /// the small button beside a number field that puts the value used last time into it. `value`: that value, None: there is none yet
+    /// (dimmed). What a press does is the panel's: it puts the value into its field
+    pub(crate) fn recall(&self, c: &mut Canvas, b: Area, value: Option<f64>) {
+        self.plate_on(c, b, self.plate_of(b, false, value.is_some()), self.col("panel"));
+        let color = self.col(if value.is_some() { "text" } else { "text_hidden" });
+        // most of a circle, run back, with its head at the upper left
+        let (x, y, r) = ((b.0 + b.2 / 2.0).round(), (b.1 + b.3 / 2.0).round(), 4.5);
+        let at = |k: usize| {
+            let a = -2.6 + 4.9 * k as f64 / 12.0;
+            [x + r * a.cos(), y + r * a.sin()]
+        };
+        (0..12).for_each(|k| self.stroke(c, at(k), at(k + 1), 1.4, color));
+        let head = at(0);
+        c.triangle([head[0] - 3.5, head[1] - 2.5], [head[0] + 2.5, head[1] + 2.8], [head[0] - 3.5, head[1] + 3.2], color);
+    }
+
+    /// what the tip of that button says
+    pub(crate) fn recall_words(value: Option<f64>) -> String {
+        value.map_or(String::from("last: none yet"), |v| format!("last: {}", crate::doc::short(v)))
+    }
+
     /// a tick box, 14 high and wide
     pub(crate) fn tick(&self, c: &mut Canvas, x: f64, y: f64, on: bool, usable: bool) {
         let (r, side) = (gn!(look.tick_radius), 14.0);

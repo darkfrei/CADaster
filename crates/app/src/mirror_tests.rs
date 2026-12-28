@@ -41,17 +41,33 @@ fn a_half_outline_and_its_image_are_one_outline() {
     // the right half, open, with both ends on the axis Y; an arc in it
     let mut a = app("chain points 0 0 20 0 arc 20 10 around 20 5 left points 0 10");
     assert!(a.run("mirrorpiece line 0 1 2 about helper 1"), "{}", a.note);
-    assert_eq!((line(&a, 3), line(&a, 4), line(&a, 5)), (([0.0, 0.0], [-20.0, 0.0]), ([-20.0, 0.0], [-20.0, 10.0]), ([-20.0, 10.0], [0.0, 10.0])));
+    // (the image runs back: the two are one closed outline)
+    assert_eq!((line(&a, 3), line(&a, 4), line(&a, 5)), (([0.0, 10.0], [-20.0, 10.0]), ([-20.0, 10.0], [-20.0, 0.0]), ([-20.0, 0.0], [0.0, 0.0])));
     // the arc turns the other way: it bulges outward as its original does
     let far = |i: usize| a.sketch_doc().line_points(i).iter().map(|p| p[0].abs()).fold(0.0, f64::max);
     assert!((far(1) - 25.0).abs() < 0.02 && (far(4) - 25.0).abs() < 0.02, "{} {}", far(1), far(4));
     stays(&a);
     // one step back takes all of it away
     assert!(a.run("undo") && a.sketch_doc().lines_there().count() == 3 && a.run("mirrorpiece line 0 1 2 about helper 1"), "{}", a.note);
-    assert!(a.run("extrude height 10 regions at 5 5"), "{}", a.note);
+    assert!(a.run("extrude height 10"), "{}", a.note);
     let volume = (0..a.project.nodes.len()).find_map(|i| a.part_of(i)).unwrap().volume;
     let want = (40.0 * 10.0 + std::f64::consts::PI * 25.0) * 10.0;
     assert!((volume - want).abs() < 1e-3 * want, "{volume} {want}");
+}
+
+#[test]
+fn half_an_outline_with_a_hole_is_pulled_whole_by_a_plain_line() {
+    let mut a = app("line from 60 0 to 60 9; chain points 0 0 20 0 20 10 0 10; circle at 10 5 radius 2; mirrorpiece line 1 2 3 circle 0 about helper 1");
+    assert!(a.run("make height 3"), "{}", a.note);
+    let v = (0..a.project.nodes.len()).find_map(|i| a.part_of(i)).unwrap().volume;
+    assert!((v - 3.0 * (400.0 - 2.0 * std::f64::consts::PI * 4.0)).abs() < 1e-6, "{v}");
+    stays(&a);
+    // the two halves move by themselves all the same, and a line of the image goes alone
+    assert!(a.run("movepiece line 5 by -4 0") && line(&a, 2) == ([20.0, 0.0], [20.0, 10.0]) && line(&a, 5).0[0] == -24.0, "{}", a.note);
+    assert!(a.run("delete line 5") && a.sketch_doc().line_there(2));
+    // what does not close says what it encloses
+    let mut a = app("line from 0 0 to 20 0; line from 20 0 to 20 10; line from 20 10 to 0 0");
+    assert!(!a.run("make height 3") && a.note.contains("enclose region") && a.note.contains("name what is taken"), "{}", a.note);
 }
 
 #[test]

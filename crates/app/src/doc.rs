@@ -35,6 +35,9 @@ mod doc_helpers;
 pub(crate) use doc_helpers::{degrees_of, off_from, side_of, turned, HelperLine};
 #[path = "doc_mirror.rs"]
 mod doc_mirror;
+#[path = "stand.rs"]
+mod stand;
+pub(crate) use stand::{Stand, STANDS};
 #[path = "doc_move.rs"]
 mod doc_move;
 pub(crate) use doc_move::Pieces;
@@ -76,6 +79,8 @@ pub struct Make {
     pub sheet: Option<Sheet>,
     /// Pull: h counts along the normal of the sketch, wherever that lies
     pub anywhere: bool,
+    /// Pull: it begins off its sketch, or goes to both sides
+    pub stand: Stand,
 }
 
 /// the word of `extrude` for that
@@ -199,6 +204,8 @@ struct Step {
     joined: Option<doc_join::JoinStep>,
     /// a pull whose height counts along the normal of its sketch, wherever that lies (pulling.rs)
     anywhere: bool,
+    /// Pull: where it begins, and how far it goes against the normal (stand.rs)
+    stand: Stand,
     /// per line (same numbers; a line behind the end of the list has none): the piece of a curve it runs along, in the place where it
     /// was drawn (doc_curves.rs). Its bulge is 0 then
     curve: Vec<Option<cadaster_kernel::Span>>,
@@ -339,7 +346,7 @@ pub struct Doc {
     /// the project's copy of the STEP file cannot be read: why (the row stays, without a body)
     pub missing: Option<String>,
     /// the height and kind the last step had before a preview changed them
-    before_preview: Option<(Option<f64>, Op, How, f64, Option<Sheet>, [f64; 2], bool)>,
+    before_preview: Option<(Option<f64>, Op, How, f64, Option<Sheet>, [f64; 2], bool, Stand)>,
     /// the flanges and their gap the first sketch had before a flange preview changed them
     before_flanges: Option<(Vec<crate::addons::sheet::flange::Ask>, f64)>,
     /// the name the body was last made under; None: the last try to make it failed, so the
@@ -385,7 +392,7 @@ impl Step {
         let mut sk = Sketch::new();
         let o = sk.point(0.0, 0.0);
         sk.rule(Rule::Fix(o, 0.0, 0.0));
-        Step { frame, on: None, threads: vec![], plane: plane.to_string(), op, height: None, how: How::Pull, angle: 0.0, leans: vec![], leans_was: None, leans_tried: None, screw: [0.0; 2], sheet: None, sk, lines: vec![], bulge: vec![], circles: vec![], closed: vec![], aux: vec![], aux_lines: vec![], aux_circles: vec![], next_aux: 0, marks: vec![], flanges: vec![], gap: 0.2, len_rule: vec![], dia_rule: vec![], freedom: 0, regions: Default::default(), fillet: None, bevel: None, gone: None, shift: None, joined: None, anywhere: false, curve: vec![] }
+        Step { frame, on: None, threads: vec![], plane: plane.to_string(), op, height: None, how: How::Pull, angle: 0.0, leans: vec![], leans_was: None, leans_tried: None, screw: [0.0; 2], sheet: None, sk, lines: vec![], bulge: vec![], circles: vec![], closed: vec![], aux: vec![], aux_lines: vec![], aux_circles: vec![], next_aux: 0, marks: vec![], flanges: vec![], gap: 0.2, len_rule: vec![], dia_rule: vec![], freedom: 0, regions: Default::default(), fillet: None, bevel: None, gone: None, shift: None, joined: None, anywhere: false, stand: Stand::default(), curve: vec![] }
     }
 
     fn line(&self, i: usize) -> ([f64; 2], [f64; 2]) {
@@ -820,7 +827,7 @@ impl Doc {
             (How::Turn, _) if s.screw[1] != 0.0 => format!("helix, pitch {} mm, {} turns", short(s.screw[0]), short(s.screw[1])),
             (How::Turn, _) if s.op == Op::New => String::from("revolve"),
             (How::Turn, _) => format!("revolve {}", s.op.word()),
-            (How::Pull, Some(h)) if s.screw[0] != 0.0 => format!("extrude {} twisted by {} deg", short(h), short(s.screw[0])),
+            (How::Pull, Some(h)) if s.screw[0] != 0.0 => format!("extrude {}{} twisted by {} deg", short(h), s.stand.words(), short(s.screw[0])),
             (How::Chamfer, _) => format!("cone cut {} deg", short(s.angle)),
             (How::Sheet, Some(h)) => match (s.sheet, s.profile().is_some()) {
                 (Some(sh), true) if s.screw[0] > 0.0 => format!("sheet {} mm, tray {} x {}", short(sh.t), short(s.screw[0]), short(s.screw[1])),
@@ -828,8 +835,8 @@ impl Doc {
                 (Some(sh), false) => format!("sheet {} mm", short(sh.t)),
                 _ => String::from("sheet"),
             },
-            (How::Pull, Some(h)) if s.angle == 0.0 => format!("extrude {} {}{}", short(h), s.op.word(), s.lean_line()),
-            (How::Pull, Some(h)) => format!("extrude {} {} angle {}{}", short(h), s.op.word(), short(s.angle), s.lean_line()),
+            (How::Pull, Some(h)) if s.angle == 0.0 => format!("extrude {}{} {}{}", short(h), s.stand.words(), s.op.word(), s.lean_line()),
+            (How::Pull, Some(h)) => format!("extrude {}{} {} angle {}{}", short(h), s.stand.words(), s.op.word(), short(s.angle), s.lean_line()),
         };
         let place = |s: &Step| match s.on {
             Some((k, role)) => format!(", on the {} of sketch {}", role.word(self.steps[k].op), k + 1),
@@ -854,45 +861,6 @@ impl Doc {
     }
 
     /// the plane of the sketch that is being worked on, and its name
-    // how far the pull of a sketch goes along the normal of its plane (below 0: the other
-    // way); None: not pulled, or turned
-    fn way(&self, k: usize) -> Option<f64> {
-        let s = &self.steps[k];
-        let h = s.height?;
-        match (s.how, s.op) {
-            (How::Pull, _) if s.anywhere => Some(h),
-            (How::Pull, Op::Cut) => Some(-h),
-            (How::Pull, _) => Some(h),
-            (How::Sheet, _) => match (s.profile().is_some(), s.sheet) {
-                (true, _) => Some(h),
-                (false, Some(sh)) => Some(if sh.flip { -sh.t } else { sh.t }),
-                (false, None) => None,
-            },
-            (How::Chamfer, _) => Some(0.0),
-            (How::Turn, _) => None,
-        }
-    }
-
-    // the flat face a sketch leaves behind, as a plane: its end or its start (None: this
-    // kind of sketch has no such face)
-    fn face(&self, k: usize, role: Role) -> Option<Frame> {
-        let (s, f) = (&self.steps[k], self.frame_of(k));
-        let way = self.way(k)?;
-        let moved = |by: f64, side: f64| Frame { o: [0, 1, 2].map(|i| f.o[i] + f.n[i] * by), u: f.u, v: f.v.map(|x| x * side), n: f.n.map(|x| x * side) };
-        let side = match s.anywhere && s.op == Op::Cut {
-            // (the floor looks back at the sketch)
-            true => if way > 0.0 { -1.0 } else { 1.0 },
-            false => if way < 0.0 && s.op != Op::Cut { -1.0 } else { 1.0 },
-        };
-        match role {
-            // (a pull whose sides meet in a ridge or a point leaves no flat end)
-            Role::End if self.closed_at(k).is_some() => None,
-            Role::End => Some(moved(way, side)),
-            Role::Start if s.op == Op::New => Some(moved(0.0, -side)),
-            Role::Start => None,
-        }
-    }
-
     // a circle of a sketch as the cylinder or hole it makes: a point of its axis in the
     // sketch plane, the direction of the pull (length 1), how far it goes, the radius,
     // and whether it is a hole
@@ -903,7 +871,7 @@ impl Doc {
             return None;
         }
         let (c, r) = s.circle(circle);
-        let f = self.frame_of(k);
+        let f = self.pull_frame(k);
         // a hole: a cut, or in the first body a circle inside a larger outline
         let larger = s.outlines().iter().any(|o| match o {
             Outline::Circle(_, other) => *other > r + num!(length.same_geometry.solids),
@@ -1614,7 +1582,7 @@ impl Doc {
     /// the coordinates of the part, and whether a later sketch adds or cuts anything
     pub(crate) fn made_by(&self) -> (Vec<Outline>, Option<f64>, How, f64, [f64; 2], Frame, bool) {
         let s = &self.steps[0];
-        (s.outlines(), s.height, s.how, s.leans.iter().map(|l| l.degrees(s.height.unwrap_or(1.0))).find(|a| *a != 0.0).unwrap_or(s.angle), s.screw, self.frame_of(0), self.steps[1..].iter().any(|s| s.height.is_some()))
+        (s.outlines(), s.span(), s.how, s.leans.iter().map(|l| l.degrees(s.span().unwrap_or(1.0))).find(|a| *a != 0.0).unwrap_or(s.angle), s.screw, self.pull_frame(0), self.steps[1..].iter().any(|s| s.height.is_some()))
     }
 
     pub fn plane_name(&self) -> String {
@@ -1760,7 +1728,7 @@ impl Doc {
 
     // the same from the first `count` steps
     fn shapes_to(&self, count: usize) -> Vec<Shape> {
-        self.steps.iter().enumerate().take(count).filter(|(k, _)| *k > 0 || (self.vase.is_none() && self.gear.is_none())).filter_map(|(k, s)| s.height.or(s.fillet.as_ref().filter(|f| !f.off).map(|_| 0.0)).or(s.bevel.as_ref().filter(|c| !c.off).map(|_| 0.0)).or(s.gone.as_ref().map(|_| 0.0)).or(s.shift.as_ref().map(|_| 0.0)).or(s.joined.as_ref().map(|_| 0.0)).map(|h| Shape { step: k, round: self.rounding(k), bevel: self.beveling(k), gone: self.removal(k), shift: self.shifting(k), joined: self.joining(k), outlines: s.outlines(), pieces: s.lean_pieces(), walls: s.outline_walls(), over: s.over_edge() || s.lean_over(), leans: s.sides_on(), height: h, frame: self.frame_of(k), anywhere: s.anywhere, cut: s.op == Op::Cut, how: s.how, angle: s.angle, screw: s.screw, profile: s.profile(), sheet: s.sheet, flanges: s.flanges.clone(), gap: s.gap })).collect()
+        self.steps.iter().enumerate().take(count).filter(|(k, _)| *k > 0 || (self.vase.is_none() && self.gear.is_none())).filter_map(|(k, s)| s.span().or(s.fillet.as_ref().filter(|f| !f.off).map(|_| 0.0)).or(s.bevel.as_ref().filter(|c| !c.off).map(|_| 0.0)).or(s.gone.as_ref().map(|_| 0.0)).or(s.shift.as_ref().map(|_| 0.0)).or(s.joined.as_ref().map(|_| 0.0)).map(|h| Shape { step: k, round: self.rounding(k), bevel: self.beveling(k), gone: self.removal(k), shift: self.shifting(k), joined: self.joining(k), outlines: s.outlines(), pieces: s.lean_pieces(), walls: s.outline_walls(), over: s.over_edge() || s.lean_over(), leans: s.sides_on(), height: h, frame: self.pull_frame(k), anywhere: s.anywhere, cut: s.op == Op::Cut, how: s.how, angle: s.angle, screw: s.screw, profile: s.profile(), sheet: s.sheet, flanges: s.flanges.clone(), gap: s.gap })).collect()
     }
 
     /// the body once more, its round faces cut this finely (chord in mm): for printing
@@ -2090,16 +2058,17 @@ impl Doc {
         self.apply_chosen_regions();
         let good = self.apply_tried_leans(m.how);
         let s = self.step();
-        let was = (s.height, s.op, s.how, s.angle, s.sheet, s.screw, s.anywhere);
+        m.stand.check(m.h)?;
+        let was = (s.height, s.op, s.how, s.angle, s.sheet, s.screw, s.anywhere, s.stand);
         if self.before_preview.is_none() {
             self.before_preview = Some(was);
         }
         let s = self.step_mut();
-        (s.height, s.op, s.how, s.angle, s.sheet, s.screw, s.anywhere) = (Some(m.h), if first { Op::New } else { m.op }, m.how, m.angle, m.sheet, if first { m.screw } else { [0.0; 2] }, m.anywhere && !first);
+        (s.height, s.op, s.how, s.angle, s.sheet, s.screw, s.anywhere, s.stand) = (Some(m.h), if first { Op::New } else { m.op }, m.how, m.angle, m.sheet, if first { m.screw } else { [0.0; 2] }, (m.anywhere || !m.stand.plain()) && !first, m.stand);
         let made = self.rebuild();
         if made.is_err() {
             let s = self.step_mut();
-            (s.height, s.op, s.how, s.angle, s.sheet, s.screw, s.anywhere) = was;
+            (s.height, s.op, s.how, s.angle, s.sheet, s.screw, s.anywhere, s.stand) = was;
             s.leans = good;
             let _ = self.rebuild();
         }
@@ -2115,7 +2084,7 @@ impl Doc {
         self.restore_leans();
         if let Some(was) = self.before_preview.take() {
             let s = self.step_mut();
-            (s.height, s.op, s.how, s.angle, s.sheet, s.screw, s.anywhere) = was;
+            (s.height, s.op, s.how, s.angle, s.sheet, s.screw, s.anywhere, s.stand) = was;
             let _ = self.rebuild();
         }
     }
@@ -2213,6 +2182,7 @@ impl Doc {
                 let h = nums(&args[..args.len().min(1)])?;
                 let (mut op, mut angle, mut twist, mut i) = (None, 0.0, 0.0, 1);
                 let mut anywhere = false;
+                let mut stand = Stand::default();
                 let mut take = None;
                 let mut leans = vec![];
                 while i < args.len() {
@@ -2229,6 +2199,10 @@ impl Doc {
                     } else if TAKES.contains(&args[i]) {
                         let (t, n) = read_takes(&args[i..])?;
                         take = Some(t);
+                        i += n;
+                    } else if STANDS.contains(&args[i]) {
+                        let (s, n) = Stand::read(&args[i..])?;
+                        stand = s;
                         i += n;
                     } else if args[i] == ANYWHERE {
                         anywhere = true;
@@ -2251,10 +2225,12 @@ impl Doc {
                 if anywhere && first {
                     return Err(format!("extrude: {ANYWHERE} is for a sketch that changes a part that is there: the first body of a part goes along its sketch anyway"));
                 }
+                let height = *h.first().ok_or("extrude needs a height")?;
+                stand.check(height).map_err(|e| format!("extrude: {e}"))?;
                 let gone = self.take_leans(leans)?;
                 let s = self.step_mut();
-                s.height = Some(*h.first().ok_or("extrude needs a height")?);
-                s.anywhere = anywhere;
+                (s.height, s.stand) = (Some(height), stand);
+                s.anywhere = anywhere || (!stand.plain() && !first);
                 s.op = if first { Op::New } else { op.unwrap_or(s.op) };
                 (s.how, s.angle, s.sheet, s.screw) = (How::Pull, angle, None, [twist, 0.0]);
                 if first && op.is_some_and(|o| o != Op::New) {
@@ -2704,9 +2680,9 @@ impl Doc {
 
 inner_enum!(Closed { 0 Path(p), 1 Circle(n), 2 Open(p) });
 inner_fields!(OnFace { part, op, on });
-inner_fields!(Step { frame, on, threads, plane, op, height, how, angle, leans, screw, sheet, sk, lines, bulge, circles, closed, aux, aux_lines, aux_circles, marks, flanges, gap, len_rule, dia_rule, freedom, regions, fillet, bevel, gone ; next_aux, leans_was, leans_tried } + { shift = None, anywhere = false, joined = None, curve = vec![] }
-    was { frame, on, threads, plane, op, height, how, angle, leans, screw, sheet, sk, lines, bulge, circles, closed, aux, aux_lines, aux_circles, marks, flanges, gap, len_rule, dia_rule, freedom, regions, fillet, bevel ; gone, shift, anywhere, joined, curve, next_aux, leans_was, leans_tried }
-    was { frame, on, threads, plane, op, height, how, angle, screw, sheet, sk, lines, bulge, circles, closed, aux, aux_lines, aux_circles, marks, flanges, gap, len_rule, dia_rule, freedom, regions, fillet, bevel ; leans, gone, shift, anywhere, joined, curve, next_aux, leans_was, leans_tried });
+inner_fields!(Step { frame, on, threads, plane, op, height, how, angle, leans, screw, sheet, sk, lines, bulge, circles, closed, aux, aux_lines, aux_circles, marks, flanges, gap, len_rule, dia_rule, freedom, regions, fillet, bevel, gone ; next_aux, leans_was, leans_tried } + { shift = None, anywhere = false, joined = None, curve = vec![], stand = Stand::default() }
+    was { frame, on, threads, plane, op, height, how, angle, leans, screw, sheet, sk, lines, bulge, circles, closed, aux, aux_lines, aux_circles, marks, flanges, gap, len_rule, dia_rule, freedom, regions, fillet, bevel ; gone, shift, anywhere, joined, curve, stand, next_aux, leans_was, leans_tried }
+    was { frame, on, threads, plane, op, height, how, angle, screw, sheet, sk, lines, bulge, circles, closed, aux, aux_lines, aux_circles, marks, flanges, gap, len_rule, dia_rule, freedom, regions, fillet, bevel ; leans, gone, shift, anywhere, joined, curve, stand, next_aux, leans_was, leans_tried });
 inner_fields!(Doc { name, quality, default_height, part, steps, at, history, standard, library, made_from, bar, negative, body, model, norm, tint, free, face, thread_angle, flange_default, print, drills, mirror, combined, tools, tool_names, tools_lost, drill_problem, pieces, read, vase, gear, missing, built_as ; before_preview, before_flanges, with, meets, joined });
 
 impl Doc {

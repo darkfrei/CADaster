@@ -512,7 +512,7 @@ fn the_arrow_of_a_pull_has_one_way() {
         a.script(&format!("drag {x} {y} {x} {}", y - 200.0 * up)).unwrap();
         assert!(a.pull().unwrap().h * sign < 0.0, "{view} {}", a.note);
         same(&a);
-        assert!(a.pull_way_words(a.pull().unwrap().h).starts_with("minus: against the normal"));
+        assert!(a.pull_way_words(a.pull().unwrap(), a.pull().unwrap().h).starts_with("minus: against the normal"));
         a.pull_set(0.0, crate::doc::Op::New);
     }
     // typed: the sign is the way, whatever was there before
@@ -526,7 +526,7 @@ fn the_arrow_of_a_pull_has_one_way() {
     assert_eq!(a.pull_handle().unwrap().dir.map(|v| v + 0.0), [0.0, 0.0, -1.0]);
     typed(&mut a, "-4\t");
     assert!(a.pull().unwrap().op == crate::doc::Op::Cut, "{}", a.note);
-    assert!(a.pull_way_words(-4.0).ends_with("into the body"));
+    assert!(a.pull_way_words(a.pull().unwrap(), -4.0).ends_with("into the body"));
 }
 
 #[test]

@@ -206,10 +206,10 @@ impl Doc {
     pub(crate) fn enclosed(&self) -> Option<String> {
         let s = self.step();
         let ids = &s.regions.ids.ids;
-        if ids.is_empty() || s.curve.iter().all(|c| c.is_none()) || !s.plain_outlines().is_empty() {
+        if ids.is_empty() || !s.plain_outlines().is_empty() {
             return None;
         }
-        Some(format!("no outline was drawn closed in one piece, but the lines and curves enclose region{} {}: name what is taken (extrude height 10 regions {1}; `regions` lists them)", if ids.len() == 1 { "" } else { "s" }, ids.join(",")))
+        Some(format!("no outline was drawn closed in one piece, but the lines enclose region{} {}: name what is taken (extrude height 10 regions {1}; `regions` lists them)", if ids.len() == 1 { "" } else { "s" }, ids.join(",")))
     }
 
     /// a pull that names nothing where there is only `enclosed`

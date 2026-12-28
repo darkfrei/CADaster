@@ -218,7 +218,7 @@ impl Doc {
             How::Pull => {}
         }
         // (a pull that lies anywhere has a sign)
-        let height = if s.anywhere { s.height?.abs() } else { s.height? };
+        let height = if s.anywhere { s.span()?.abs() } else { s.span()? };
         let cut = s.op == Op::Cut;
         let pulled = if cut { format!("cut, depth {}", short(height)) } else { format!("pull, height {}", short(height)) };
         // the wall of a circle of the sketch: a hole or a pin, with its thread tag

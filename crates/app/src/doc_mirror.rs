@@ -3,6 +3,7 @@
 //   WHAT IS MADE   lines, arcs, curves, circles and helper lines of their own with new numbers. What was drawn together stays together, so ends
 //                  that met meet again; an arc turns the other way; what was auxiliary is. Set sizes, threads and leans are not copied
 //   NO LINK        nothing ties an image to what it was made from: either can be changed and deleted alone
+//   ONE OUTLINE    a chain that begins and ends on the mirror line is one closed outline with its image: a plain pull takes it
 //   ON THE LINE    an end that lies on the mirror line keeps its place to the last digit: a half and its image are one outline. A piece that is
 //                  its own mirror image (it runs along the line, or square across it with its middle on it) is not drawn a second time
 use super::*;
@@ -77,6 +78,54 @@ impl Step {
         ((near(p, a) && near(q, b)) || (near(p, b) && near(q, a))) && near(image(about, m), m)
     }
 
+    // an open chain that begins and ends on the mirror line: with its image it is one closed outline. Its place in the list of the chains.
+    // (the sides of an outline are read in the order of their numbers: a chain whose numbers do not go up stays two)
+    fn half_of_an_outline(&self, chain: &Closed, sides: &[usize], about: HelperLine) -> Option<usize> {
+        let Closed::Open(ids) = chain else { return None };
+        let on = |i: usize| {
+            let q = self.sk.at(i);
+            image(about, [q.0, q.1]) == [q.0, q.1]
+        };
+        let (a, b) = (*ids.first()?, *ids.last()?);
+        let apart = |a: usize, b: usize| (self.sk.at(a).0 - self.sk.at(b).0).hypot(self.sk.at(a).1 - self.sk.at(b).1) > num!(length.same_point.model);
+        let whole = on(a) && on(b) && a != b && apart(a, b) && sides.windows(2).all(|w| w[0] < w[1]) && sides.iter().all(|&l| self.aux_lines[l] == 0) && !ids[1..ids.len() - 1].iter().any(|&i| on(i));
+        self.closed.iter().position(|c| matches!(c, Closed::Open(o) if o == ids)).filter(|_| whole)
+    }
+
+    // the image runs back from the end of that chain to its beginning, and the two are one outline from now on
+    fn close_by_image(&mut self, at: usize, sides: &[usize], about: HelperLine) {
+        let Closed::Open(ids) = &self.closed[at] else { return };
+        let mut ids = ids.clone();
+        let back: Vec<usize> = ids[1..ids.len() - 1].iter().rev().copied().collect();
+        let end = ids[ids.len() - 1];
+        let new: Vec<usize> = back.iter().map(|&i| {
+            let q = self.sk.at(i);
+            let q = image(about, [q.0, q.1]);
+            self.sk.point(q[0], q[1])
+        }).collect();
+        let way: Vec<usize> = std::iter::once(end).chain(new.iter().copied()).chain([ids[0]]).collect();
+        for (w, &l) in way.windows(2).zip(sides.iter().rev()) {
+            let (p, q) = (self.sk.at(w[0]), self.sk.at(w[1]));
+            if p.1 == q.1 {
+                self.sk.rule(Rule::Level(w[0], w[1]));
+            } else if p.0 == q.0 {
+                self.sk.rule(Rule::Plumb(w[0], w[1]));
+            }
+            // (mirrored it turns the other way, run backwards the other way again)
+            let (bulge, curve) = (self.bulge[l], self.curve_of(l).map(|s| s.mapped(|p| image(about, p)).reversed().with_ends([p.0, p.1], [q.0, q.1])));
+            self.lines.push([w[0], w[1]]);
+            self.bulge.push(bulge);
+            self.aux_lines.push(0);
+            self.len_rule.push(None);
+            if curve.is_some() {
+                self.curve.resize(self.lines.len() - 1, None);
+                self.curve.push(curve);
+            }
+        }
+        ids.extend(new);
+        self.closed[at] = Closed::Path(ids);
+    }
+
     fn mirror_pieces(&mut self, p: &Pieces, by: (bool, usize)) -> Result<String, String> {
         let about = self.mirror_line(by)?;
         for (circle, list) in [(false, &p.lines), (true, &p.circles)] {
@@ -113,6 +162,10 @@ impl Step {
             let edges = if ring { ids.len() } else { ids.len() - 1 };
             let sides: Vec<usize> = (0..edges).filter_map(|k| self.lines_there().find(|&l| self.lines[l] == [ids[k], ids[(k + 1) % ids.len()]])).collect();
             if sides.len() != edges || !sides.iter().all(|l| lines.contains(l)) {
+                continue;
+            }
+            if let Some(at) = self.half_of_an_outline(&chain, &sides, about) {
+                self.close_by_image(at, &sides, about);
                 continue;
             }
             let corners: Vec<P> = ids.iter().map(|&i| self.sk.at(i)).map(|q| image(about, [q.0, q.1])).collect();

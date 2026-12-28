@@ -33,6 +33,13 @@ pub(crate) enum Act {
     Wait(f64),
 }
 
+impl Act {
+    /// a press or a key: what it does to the view glides (glide.rs)
+    pub(super) fn presses(&self) -> bool {
+        matches!(self, Act::Up(_) | Act::LetGo | Act::Double | Act::Letter(_) | Act::Key(..))
+    }
+}
+
 /// what a press at a place is for
 #[derive(Clone)]
 pub(crate) enum Target {

@@ -27,6 +27,8 @@ pub(crate) struct PanelUi {
     /// the field of the extrude / sheet panel that takes typed numbers (None: the first one
     /// of the tool, as before)
     pub pull_field: Option<usize>,
+    /// what each way of the open pull had: height and second height (pull_ways.rs)
+    pub pull_had: [Option<[f64; 2]>; 5],
     /// Extrude with a sketch that lies on no part: Add or Cut was chosen (through_panel.rs)
     pub change: bool,
     /// Extrude: add or take away, proposed or clicked (pulling.rs)

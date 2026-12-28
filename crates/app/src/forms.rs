@@ -293,9 +293,7 @@ impl App {
                 _ => cmd += format!(" {} {v}", d.word).trim_end(),
             }
         }
-        if self.later {
-            crate::new_sketch::numbers_there(f.tool.id, m.name, &cmd)?;
-        }
+        crate::new_sketch::numbers_there(f.tool.id, m.name, &cmd)?;
         // (a word may be empty: the value stands alone)
         Ok(cmd.split(' ').filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" "))
     }

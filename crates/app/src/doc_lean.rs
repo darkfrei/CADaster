@@ -282,7 +282,7 @@ impl Step {
 
     // is the body made side by side (`first_body`, `piece`)
     fn by_sides(&self) -> bool {
-        !self.leans.is_empty() || (self.how == How::Pull && self.angle != 0.0 && ((0..self.lines.len()).any(|i| self.aux_lines[i] == 0 && self.bulge[i] != 0.0) || { let o = self.outlines(); o.iter().any(|o| matches!(o, Outline::Bent(w) if !w.iter().any(|p| matches!(p, Piece::Curve(_))))) || (self.op == Op::New && o.len() > 1) || o.iter().any(|o| matches!(o, Outline::Circle(_, r) if self.angle > 0.0 && self.height.is_some_and(|h| h.abs() * self.angle.to_radians().tan() >= *r))) }))
+        !self.leans.is_empty() || (self.how == How::Pull && self.angle != 0.0 && ((0..self.lines.len()).any(|i| self.aux_lines[i] == 0 && self.bulge[i] != 0.0) || { let o = self.outlines(); o.iter().any(|o| matches!(o, Outline::Bent(w) if !w.iter().any(|p| matches!(p, Piece::Curve(_))))) || (self.op == Op::New && o.len() > 1) || o.iter().any(|o| matches!(o, Outline::Circle(_, r) if self.angle > 0.0 && self.span().is_some_and(|h| h.abs() * self.angle.to_radians().tan() >= *r))) }))
     }
 
     /// for the history: ", line 0 reaches 20 mm, line 3 leans -18.1 deg"
@@ -361,7 +361,7 @@ impl Doc {
 
     /// after a pull: that it ends in a ridge or a point, and where
     pub(super) fn closed_words(&self) -> String {
-        let (Some(z), Some(h)) = (self.closed_at(self.at), self.step().height) else { return String::new() };
+        let (Some(z), Some(h)) = (self.closed_at(self.at), self.step().span()) else { return String::new() };
         match z < h.abs() - num!(length.smallest_size.round) {
             true => format!("; the sides meet at height {}, below the {} asked for: the pull ends there in a ridge or a point", crate::pairs::num_text((z * num!(output.rounding.model_closed_words)).round() / num!(output.rounding.model_closed_words)), short(h.abs())),
             false => String::from("; the sides meet at the full height: a ridge or a point instead of a flat top"),
@@ -375,7 +375,7 @@ impl Doc {
 
     /// the line or circle of the open sketch over which this face of the body stands: an edge of the face runs along it
     pub(crate) fn side_of_face(&self, face: u32) -> Option<(bool, usize)> {
-        let (p, f) = (self.part.as_ref()?, self.frame());
+        let (p, f) = (self.part.as_ref()?, self.pull_frame(self.at));
         let face = p.solid.faces.get(face as usize)?;
         if let kernel::Surface::Plane { normal, .. } = &face.surface {
             // (the top and the face the sketch lies on have edges there too)

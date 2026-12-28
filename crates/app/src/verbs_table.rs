@@ -45,6 +45,10 @@ const ON_PART: Name = may("row", Row, Old::Before("activate row"), "the part tha
 const EXACT: Name = may("exact", Yes, Old::Flag("exact_name"), "this name and no other: no number is added");
 const ROWS: Name = may("row", Rows(false), Old::As("row"), "the rows; left out: the selected ones");
 const CHAIN: Name = may("chain", OnOff, Old::As("chain"), "an edge takes those along that it runs on into smoothly; true when left out");
+const OFF_SKETCH: Name = may("shift", Num, Old::As("shift"), "the pull begins so far off its sketch, mm along the normal; the sketch stays where it is");
+const BACK: Name = may("back", Num, Old::As("back"), "a second height, against the normal, mm");
+const SYMMETRIC: Name = may("symmetric", Yes, Old::Flag("symmetric"), "the height is the whole thickness, half of it to each side");
+const EACH_SIDE: Name = may("each_side", Yes, Old::Flag("each_side"), "the height is that of each side: so far along the normal and so far against it");
 const TOLERANCE: Name = may("tolerance", Num, Old::As("tolerance"), "the largest distance of a free-form face from the true one, mm");
 const TURN_SIDE: Name = may("turn", Word(&[("left", "left"), ("right", "right")]), Old::Itself, "left: counter-clockwise; needed for half a turn only");
 const TAKES_ADD: Kind = Word(&[("new", "new"), ("add", "add"), ("cut", "cut")]);
@@ -172,7 +176,7 @@ macro_rules! edge_names {
 const STEP: Name = must("step", Step, Old::As("step"), "the step of the part, from 1");
 const CHAMFER_ORDER: &[&str] = &["change", "remove", "step", "size", "size2", "angle", "flip", "chain", "tolerance"];
 const FILLET_ORDER: &[&str] = &["change", "remove", "step", "radius", "chain", "tolerance"];
-const PULL_ORDER: &[&str] = &["height", "new", "add", "cut", "anywhere", "angle", "twist", "lean_line", "reach_line", "lean_circle", "reach_circle", "regions", "outline", "run", "hole", "inner", "sketches", "row"];
+const PULL_ORDER: &[&str] = &["height", "shift", "back", "symmetric", "each_side", "new", "add", "cut", "anywhere", "angle", "twist", "lean_line", "reach_line", "lean_circle", "reach_circle", "regions", "outline", "run", "hole", "inner", "sketches", "row"];
 
 macro_rules! boolean {
     ($tool:literal) => {
@@ -554,6 +558,7 @@ pub(crate) const VERBS: &[Verb] = &[
     // ---- body
     verb!("body":"extrude", "extrude", [], &[
         may("height", Num, Old::As("height"), "mm; below 0 to the other side"),
+        OFF_SKETCH, BACK, SYMMETRIC, EACH_SIDE,
         may("mode", TAKES_ADD, Old::Itself, "new: a part of its own; add: joined to a part; cut: taken out of it"),
         may("lean", Num, Old::As("angle"), "how much the walls lean inwards, degrees"),
         may("twist", Num, Old::As("twist"), "how far the outline turns on its way, degrees"),
@@ -567,6 +572,7 @@ pub(crate) const VERBS: &[Verb] = &[
     ], NONE, PULL_ORDER, "pulls a sketch straight", "body:extrude { height = 12, mode = \"cut\", lean = 5 }", Part),
     verb!("body":"extrude_each", "make", [], &[
         may("height", Num, Old::As("height"), "mm"),
+        OFF_SKETCH, BACK, SYMMETRIC, EACH_SIDE,
         may("lean", Num, Old::As("angle"), "how much the walls lean inwards, degrees"),
         REGIONS, OUTLINES, RUNS, HOLES, INSIDE,
         may("sketches", Rows(true), Old::As("sketches"), "these sketches; the open one when left out"),

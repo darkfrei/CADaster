@@ -1,12 +1,12 @@
 // the panel of the button New: every way with its picks, what is picked before the button, and that the view goes there
 use super::*;
+use crate::app::Mode;
 use crate::settings::Settings;
 
 const BLOCK: &str = "rect from 0 0 to 50 40; extrude height 20; key v";
 
 fn app(cmds: &str) -> App {
     let mut a = App::new(Settings::defaults());
-    a.later = true;
     a.script(&format!("size 1255 1000; {cmds}")).unwrap();
     a.mode = Mode::Model;
     a.script("view corner; view fit").unwrap();
@@ -29,9 +29,7 @@ fn last(a: &App) -> String {
 
 fn way(a: &mut App, k: usize) {
     a.script("ui sketch.new").unwrap();
-    if k > 0 {
-        a.form_open(&FORM, k);
-    }
+    assert!(a.form_named(TOOL, WAYS[k]), "{}", a.note);
     assert_eq!(a.new_sketch_way(), Some(k));
 }
 
@@ -118,7 +116,7 @@ fn a_round_face_is_refused_and_its_axis_is_a_way() {
     assert!(a.project.recipe().len() == n && a.face.is_some(), "{}", a.note);
     // the round face is picked: the way through its axis makes the sketch at once
     a.script("ui sketch.new").unwrap();
-    a.form_open(&FORM, 5);
+    a.form_named(TOOL, WAYS[5]);
     assert!(a.project.recipe().len() > n && a.section && a.sketch_frame().n[2].abs() < 1e-9, "{}", a.note);
 }
 
@@ -194,7 +192,7 @@ fn through_three_points() {
 fn by_numbers_is_the_form_that_was_there() {
     let mut a = app("");
     way(&mut a, 0);
-    a.form_open(&FORM, 4);
+    a.form_named(TOOL, WAYS[4]);
     assert!(a.filling().is_some_and(|f| f.tool.id == "tool.plane"));
     // a number that is missing is named, no sketch comes on XY instead, and the click after it draws nothing
     let n = a.project.recipe().len();

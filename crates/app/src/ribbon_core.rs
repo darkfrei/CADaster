@@ -34,7 +34,7 @@ pub(crate) fn register(r: &mut Registry) {
     r.add(Action::new("look.settings", "Settings", "look.settings", '\u{e010}',
         "the settings window: switch materials, thicknesses, threads and fasteners on or off, add rows, change the settings of the program"));
     r.add(Action::new("sketch.new", "New", "sketch.new", '+',
-        "a new sketch, a list of all ways: on a plane of the world, on the selected face, through the axis of the selected cylinder"));
+        "a new sketch; it asks how and where: on a plane or a flat face, at a distance from one, by a point and a direction, through three points, by numbers, through the axis of a cylinder"));
     r.add(Action::new("sketch.xy", "XY", "plane.xy", '\u{e03a}',
         "a new sketch on the plane XY at the origin (command sketch xy); the sketch is an object of its own: a row of the tree"));
     r.add(Action::new("sketch.xz", "XZ", "plane.xz", '\u{e03b}',
@@ -369,7 +369,7 @@ pub(crate) fn default_menu(run: &str, tab: &str, group: &str) -> Vec<crate::ribb
         // (the default window is 1200 wide: a button more in the tab Model would push Undo out)
         "ui model.chamfer" => vec![ui_line("On edges", "model.chamfer"), ui_line("By faces or a point", "tool.edges"), ui_line("Cone cut", "model.conecut")],
         "ui model.fillet" => vec![ui_line("On edges", "model.fillet"), ui_line("By faces or a point", "tool.edges"), ui_line("Shell: make hollow", "tool.shell"), ui_line("Rod, tube, hole by points", "tool.along")],
-        "ui sketch.new" => vec![ui_line("New sketch", "sketch.new"), ui_line("On a plane by numbers", "tool.plane")],
+        "ui sketch.new" => vec![ui_line("New sketch", "tool.new_sketch"), ui_line("On a plane by numbers", "tool.plane")],
         "ui sketch.spline" => vec![ui_line("Spline through points", "sketch.spline"), ui_line("Ellipse, parabola, conic", "tool.curves"), ui_line("Offset, outline of a stroke", "tool.offset"), ui_line("Text", "tool.text")],
         "ui tool.measure" => vec![ui_line("Measure", "tool.measure"), ui_line("Distances, box, compare", "tool.distance")],
         "ui helper.parallel" => vec![ui_line("Parallel to a line", "helper.parallel"), ui_line("Level, upright, centre lines", "tool.helper")],

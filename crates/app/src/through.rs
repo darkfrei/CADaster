@@ -358,8 +358,8 @@ impl Project {
         models.iter().map(|(h, names)| format!("the model {} at {}, {}", self.model_name(*h), listed(names), self.shown_on(*h))).collect::<Vec<_>>().join("; ")
     }
 
-    /// the lines of the open sketch where a pull through these rows changes a body: at every shown place of every model it changes
-    pub(crate) fn outlines_through(&self, rows: &[usize]) -> Vec<([f64; 3], [f64; 3])> {
+    /// the lines of the open sketch, so far off its plane, where a pull through these rows changes a body: at every shown place of every model it changes
+    pub(crate) fn outlines_through(&self, rows: &[usize], off: f64) -> Vec<([f64; 3], [f64; 3])> {
         let mut out = vec![];
         let Some(Kind::Part(sk)) = self.nodes.get(self.open).map(|n| &n.kind) else { return out };
         let (f, mut lines, circles) = sk.drawn();
@@ -375,7 +375,7 @@ impl Project {
             for q in self.places_of_model(r).into_iter().filter(|&q| self.visible(q)) {
                 let (t, s) = self.pose_of(q);
                 let put = |p: [f64; 2]| {
-                    let v = apply(&t, own.at(p[0], p[1], 0.0));
+                    let v = apply(&t, own.at(p[0], p[1], off));
                     [0, 1, 2].map(|k| v[k] + s[k])
                 };
                 out.extend(lines.iter().map(|(a, b)| (put(*a), put(*b))));

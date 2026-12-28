@@ -1887,15 +1887,14 @@ impl Project {
             // (the open one, or the rows named) becomes a part of its own (see `pull`); the
             // sketch stays as it is and has no tie to the parts
             Some("make") => {
-                let h: f64 = w.get(1).and_then(|s| s.replace(',', ".").parse().ok()).filter(|h: &f64| h.is_finite() && *h != 0.0).ok_or("make needs a height in mm (below 0: to the other side): make 20")?;
-                let mut at = 2;
-                let mut angle = 0.0;
-                if w.get(2) == Some(&"angle") {
-                    angle = w.get(3).and_then(|s| s.replace(',', ".").parse().ok()).ok_or("angle needs degrees")?;
-                    at = 4;
+                let h: f64 = w.get(1).and_then(|s| s.replace(',', ".").parse().ok()).filter(|h: &f64| h.is_finite()).filter(|h| crate::doc::Stand::read(&w[2..]).map_or(true, |s| s.0.span(*h) != 0.0)).ok_or("make needs a height in mm (below 0: to the other side): make 20")?;
+                let (stand, n) = crate::doc::Stand::read(&w[2..])?;
+                let (mut at, mut angle, mut take) = (2 + n, 0.0, None);
+                if w.get(at) == Some(&"angle") {
+                    angle = w.get(at + 1).and_then(|s| s.replace(',', ".").parse().ok()).ok_or("angle needs degrees")?;
+                    at += 2;
                 }
                 // regions <ids>, outline <n>, run <lines>: only these of the sketch (one sketch only)
-                let mut take = None;
                 if w.get(at).is_some_and(|x| crate::doc::TAKES.contains(x)) {
                     let (t, n) = crate::doc::read_takes(&w[at..])?;
                     take = Some(t);
@@ -1946,7 +1945,7 @@ impl Project {
                         };
                         let frame = frame_for(&pose, &world, sk.frame());
                         let pull = |mut doc: Doc, regions: String| -> Result<Doc, String> {
-                            doc.run(&if angle == 0.0 { format!("extrude height {h}{regions}") } else { format!("extrude height {h} angle {angle}{regions}") }).map_err(|e| format!("{name}: {e}"))?;
+                            doc.run(&if angle == 0.0 { format!("extrude height {h}{}{regions}", stand.words()) } else { format!("extrude height {h}{} angle {angle}{regions}", stand.words()) }).map_err(|e| format!("{name}: {e}"))?;
                             Ok(doc)
                         };
                         let fresh = |cmds: &[String]| -> Result<Doc, String> {
@@ -2730,8 +2729,9 @@ impl Project {
             self.part = t;
             return Ok(format!("{}: {said}; the sketch stays as it is and is free of it", self.nodes[t].name));
         }
-        if w[0] == "extrude" && (w.len() == 2 || (w.len() == 4 && w[2] == "angle")) && w[1].replace(',', ".").parse::<f64>().is_ok() {
-            return self.apply(&format!("make height {}", if w.len() == 4 { format!("{} angle {}", w[1], w[3]) } else { w[1].to_string() }));
+        let (stand, n) = crate::doc::Stand::read(w.get(2..).unwrap_or(&[])).unwrap_or_default();
+        if w[0] == "extrude" && w[1].replace(',', ".").parse::<f64>().is_ok() && (w.len() == 2 + n || (w.len() == 4 + n && w[2 + n] == "angle")) {
+            return self.apply(&format!("make height {}{}{}", w[1], stand.words(), if w.len() == 4 + n { format!(" angle {}", w[3 + n]) } else { String::new() }));
         }
         let to = self.empty_part();
         let world = self.pose_of(s);

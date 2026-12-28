@@ -1,5 +1,5 @@
 // the commands that change pieces of the open sketch, read as name-value pairs (a child of pairs.rs): `aux helper <n> turn`, `movepiece`,
-// `mirrorpiece`
+// `mirrorpiece`; and where a pull stands
 use super::*;
 
 /// `aux helper 2 turn 30 about 0 0`: a helper line that is there is turned (doc_helpers.rs)
@@ -81,4 +81,24 @@ pub(super) fn mirror_piece(args: &[String]) -> Result<Norm, String> {
     o.put("about", about.clone());
     let pos = format!("mirrorpiece {}", said(&o));
     Ok(o.finish("mirrorpiece", pos))
+}
+
+/// `shift`, `back`, `symmetric` and `each_side` of a pull (stand.rs), for the inner line. What says nothing (0) is left out
+pub(super) fn stand_words(f: &Form, p: &Pairs, o: &mut Out) -> Result<String, String> {
+    let mut stand = crate::doc::Stand::default();
+    for name in ["shift", "back"] {
+        if let Some(v) = p.one(name).filter(|v| value(v) != 0.0) {
+            *(if name == "shift" { &mut stand.shift } else { &mut stand.back }) = value(v);
+            o.put(name, vec![v.to_string()]);
+        }
+    }
+    for (name, on) in [("symmetric", &mut stand.even), ("each_side", &mut stand.each)] {
+        if p.has(name) {
+            *on = true;
+            o.put(name, vec![]);
+        }
+    }
+    let h = o.items.iter().find(|i| i.0 == "height").and_then(|i| i.1.first()).map_or(0.0, |h| value(h));
+    stand.check(h).map_err(|e| refuse(f, &e))?;
+    Ok(stand.words())
 }

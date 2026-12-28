@@ -104,7 +104,14 @@ impl App {
 
     /// a switch of the interface is kept in the settings (in the file when this run uses files)
     pub(crate) fn keep_switch(&mut self, key: &str, on: bool) {
-        let value = if on { "on" } else { "off" };
+        self.keep_value(key, if on { "on" } else { "off" });
+    }
+
+    /// a value the program itself keeps in the settings (in the file when this run uses files)
+    pub(crate) fn keep_value(&mut self, key: &str, value: &str) {
+        if self.set.s(key) == value {
+            return;
+        }
         if !self.swin.files {
             self.set.put_quiet(key, value);
             return;

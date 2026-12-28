@@ -1255,3 +1255,19 @@ In the form space:verb: `sketch:mirror_pieces { lines = {1, 2}, about = {"helper
 Script: `key <name>`: enter, tab, esc, back, delete, f1, up, down, left, right; else one letter or digit, or `u+` and the number of a key.
 
 Settings: `keys.smooth_end` (Space), `mouse.no_snap_while_held` (now shift), `colors.helper_over`, `colors.helper_selected`, `colors.point_over`, `colors.size_over` (both themes).
+
+## Added in 0.0.107 (a pull off its sketch, to both sides; the view glides)
+
+Under "Bodies":
+
+| Command | What it does |
+|---|---|
+| `extrude shift <mm> height <mm> ...` | the pull begins so far off its sketch, along the normal (minus: against it); the sketch stays where it is |
+| `extrude height <mm> back <mm> ...` | a second height, against the normal; the height may be 0 then |
+| `extrude height <mm> symmetric ...` | the height is the whole thickness, half of it to each side |
+| `extrude height <mm> each_side ...` | the height is that of each side: `height 7 each_side` is `height 14 symmetric` |
+
+The same words in `make`. `extrude height 5 back 3` is `extrude shift -3 height 8`; `extrude height 14 symmetric` is `extrude shift -7 height 14`. On a part such a height counts along the normal of the sketch, as with the word `anywhere`: a cut downwards has a height below 0. Refused, with the reason: `symmetric` together with `each_side`; either of them with `back`; `back` below 0. In a code: `shift`, `back`, `symmetric = true`, `each_side = true` in `body:extrude` and `body:extrude_each`.
+
+Settings: `view.glide_seconds` (0.3; 0: the view jumps). The program itself writes `pull.way` (along, against, two, whole, each), `pull.last_along_height`, `pull.last_against_height`, `pull.last_two_height`, `pull.last_two_back`, `pull.last_whole_height`, `pull.last_each_height`, `pull.last_shift`.
+

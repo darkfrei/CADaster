@@ -1,6 +1,6 @@
 // THE VIEW THAT GLIDES. A change of the view may take a time: `app.view` is always what is SHOWN (painting, picking and catching read it)
-// and goes to a GOAL, quick at first with a soft landing: the wheel (view.zoom_seconds), and (not handed over yet: `App::later`) what the program itself changes: a sketch
-// that is looked at, a side view, the corner, fit. The second is found by comparing the view before and after a key, a click or a command
+// and goes to a GOAL, quick at first with a soft landing: the wheel (view.zoom_seconds), and
+// what the program itself changes (view.glide_seconds): a sketch that is looked at, a side view, the corner, fit. The second is found by comparing the view before and after a key, a click or a command
 // (`glide_ends`, `glide_from`). A drag of the mouse and the arrow keys are at once.
 //
 //   who glides   the hand in a window (the wheel of the mouse), and a script that said `anim window on`. Everything else, and `shot`,
@@ -53,6 +53,11 @@ pub(crate) fn start(app: &mut App, seconds: f64, path: impl Fn(f64) -> View + 's
     }
     let since = app.glide.hand.then(Instant::now);
     app.glide.run = Some(Run { path: Box::new(path), goal, shown: app.view.clone(), size: app.size, seconds, passed: 0.0, since, due: None });
+}
+
+/// is a view on its way
+pub(crate) fn runs(app: &App) -> bool {
+    app.glide.run.as_ref().is_some_and(|r| same(&app.view, &r.shown))
 }
 
 /// the view is at its goal at once. true: it was on its way, a new picture is needed
@@ -173,9 +178,6 @@ pub(crate) fn before_picture(app: &mut App) {
     }
 }
 
-/// how long the way of a view takes that the program itself changes. (It becomes the setting view.glide_seconds when `App::later` goes)
-const SECONDS: f64 = 0.3;
-
 type Turn = [[f64; 3]; 3];
 
 // the part e of the shortest turn from a to b. None: one of them is a mirror image of the other
@@ -234,7 +236,7 @@ pub(crate) fn between(a: &View, b: &View, e: f64) -> View {
 pub(crate) fn before_command(app: &mut App, cmd: &str) -> Option<View> {
     let word = cmd.split_whitespace().next().unwrap_or("");
     let looks = matches!(word, "wheel" | "tick" | "anim" | "shot" | "size" | "move" | "drag" | "rdrag" | "mdrag" | "log");
-    (app.later && app.glide.scripted && !looks).then(|| app.glide_ends())
+    (app.glide.scripted && !looks).then(|| app.glide_ends())
 }
 
 impl App {
@@ -244,14 +246,14 @@ impl App {
         self.view.clone()
     }
 
-    /// ... and is done: when it put the view elsewhere, the view goes there from where it was. So nothing that
+    /// ... and is done: when it put the view elsewhere, the view goes there from where it was (view.glide_seconds). So nothing that
     /// changes the view has to know of this. `hand`: in the window, by the clock of the machine; else a script with `anim window on`
     pub(crate) fn glide_from(&mut self, was: View, hand: bool) {
-        if !self.later || self.glide.run.is_some() || same(&was, &self.view) {
+        if self.glide.run.is_some() || same(&was, &self.view) {
             return;
         }
         let goal = std::mem::replace(&mut self.view, was.clone());
-        let seconds = SECONDS;
+        let seconds = self.set.n("view.glide_seconds");
         let before = std::mem::replace(&mut self.glide.hand, hand);
         start(self, seconds, move |part| between(&was, &goal, part));
         self.glide.hand = before;

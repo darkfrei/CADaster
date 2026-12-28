@@ -34,3 +34,16 @@ The same for every work. The brief (BRIEF.md) holds only the task; this file hol
     check, and what only the owner can judge on a real screen. `bash tools/work/changed.sh` (the files you changed)
     and which of them others also edit. New command words, settings, keys. And the two answers: what information
     would have made the work easier; what you did that was not needed.
+11. **Geometry helpers.** Before you write a helper for points or directions, look into `cadaster_kernel::plane` and
+    `cadaster_kernel::space` (the table at the top of each file); a missing one is added there (this replaces what rule 6
+    says about `geom.rs`).
+12. **Waiting and stops.** Several copies build on this machine; `cargo.sh` lets one in at a time, so a full test run
+    may wait ten minutes or more before it starts: that is no fault. A worker can be stopped from outside at any
+    moment: write into `progress.txt` what is proven so far (for example "examples equal", "full run started 23:10,
+    not finished") BEFORE every long run, so that whoever takes over does not prove it twice.
+13. **What a test may hold you to.** Some tests check the ORDER of the names of a command (new names go behind the
+    old ones), and `crates/kernel/tests/bare_numbers.allow` counts bare numbers per file (moved code moves its line;
+    never allow a new number). `tools/work/dups.py` reports at a threshold: the figures in the debts are at 8 tokens.
+14. **The real window.** `--run` never writes settings and has no real keyboard. What must be proven in a real
+    window (a setting remembered after a restart, a key) is driven under Xvfb with python-xlib XTest; give the
+    window the input focus first. Say in the report what you drove that way and what you only tested.

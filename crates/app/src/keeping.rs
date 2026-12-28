@@ -11,7 +11,9 @@ use std::path::{Path, PathBuf};
 /// Writes a file whole or not at all: the text goes into a new file beside it, that one is
 /// brought to the disk, then it takes the name. When anything fails the old file is as it was.
 pub(crate) fn write(path: impl AsRef<Path>, bytes: impl AsRef<[u8]>) -> std::io::Result<()> {
-    let path = path.as_ref();
+    // (in a show: only into its folder, show.rs)
+    let path = &crate::show::placed(path.as_ref())?;
+    let path = path.as_path();
     // a link stays a link: the file it points to is the one that is replaced
     let to = match std::fs::symlink_metadata(path) {
         Ok(m) if m.file_type().is_symlink() => std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf()),

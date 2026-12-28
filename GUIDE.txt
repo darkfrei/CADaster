@@ -1,4 +1,4 @@
-CADaster 0.0.104   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.105   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
@@ -37,7 +37,30 @@ I WANT TO ...                          -> READ
   change keys, colours, the look       -> New in 0.0.100 (look) ; New in 0.0.41 ; File > Settings
   work by typed commands or scripts    -> docs\commands.md
   write a project as code, parameters  -> New in 0.0.99 (CADaster Code)
+  watch a lesson, record a video      -> New in 0.0.105 (a show)
   pictures of parts, an atlas          -> guides\pictures.md ; New in 0.0.96 (pictures)
+
+New in 0.0.105: a show (a code file plays the window), and three things of the command line
+  A show     A .cdc file that uses the space ui is a show: a drawn cursor goes to the buttons, presses them and types
+             the values, as a person would; the line of the script that runs stands at the lower left. It plays on a
+             stage of its own: your project and your settings are untouched, and what it saves goes into a folder
+             <name>-show beside the file. The mouse does nothing while it plays.
+  A lesson   examples\code\shows\plate-with-four-holes.cdc: a plate 80 x 50 x 12 with four holes, about a minute.
+  To record  1. Give the window the size of the video: press F4, type  size 1920 1080  and Enter (before the lesson;
+                a size equal to the screen fills it without a title bar).
+             2. Start: File > Open the lesson file (or drop it onto the window, or cadaster --open <file>).
+             3. Stop: Esc (your project and settings come back). Space pauses and goes on.
+             4. Slower or faster: change ui:pace(1) in the file (0.25 to 8). There is no step-by-step key yet.
+             5. A step that fails ends the lesson there; the line at the bottom says the file, the line and why.
+  Writing    ui:tab, ui:press, ui:move, ui:click, ui:hold, ui:release, ui:drag, ui:wheel, ui:type, ui:key, ui:wait,
+  one        ui:say, ui:pace, ui:code: docs\commands.md "Added in 0.0.105". Things are named, not aimed at by pixels:
+             press("Modeling | Draw | Rectangle"), click{ field = "From edge 1" }, click{ at = {0, 0} }.
+  Command    size 1920 1080 sizes the real window and is kept for the next start. Several commands in one line,
+  line       separated by ; (the first refused one stops the rest). Ctrl+V pastes into the command line and into
+             fields (pasted lines run as several commands), Ctrl+C copies the marked field or the answer.
+  Not yet    Only the fields of the Hole panel and of the form tools can be named; the height of a pull and the
+             fields beside a drawn shape are typed into the field that has the cursor. Places in the Settings window
+             have no names. Not tried on a real screen before the release: see CHANGELOG.
 
 New in 0.0.104: the wheel zooms in 0.2 seconds
   Zooming    The wheel of the mouse zooms towards the place under the mouse and takes 0.2 seconds for it, quick at

@@ -13,6 +13,10 @@ use rules::*;
 
 /// `files associate on|off`
 pub(crate) fn command(app: &mut App, word: &str) -> bool {
+    if crate::show::jail().is_some() {
+        app.note = String::from("! a show does not change how the computer opens files");
+        return false;
+    }
     let done = match word {
         "on" | "off" => act(word == "on"),
         _ => Err(String::from("files associate on|off   (on: a double click on a .cdf or .cdg file opens this program, for this Windows user; off: takes that away again)")),

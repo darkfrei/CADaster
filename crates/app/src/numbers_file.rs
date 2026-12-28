@@ -252,3 +252,14 @@ mod tests {
         }
     }
 }
+
+/// all numbers as they are now, and back again (a show may change them on its stage)
+pub(crate) fn kept() -> Vec<(&'static str, f64)> {
+    table::ENTRIES.iter().map(|e| (e.name, e.now())).collect()
+}
+
+pub(crate) fn put_back(all: &[(&'static str, f64)]) {
+    for (name, v) in all {
+        put_in(name, *v);
+    }
+}

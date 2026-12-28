@@ -32,6 +32,9 @@ impl App {
         if crate::building::busy(self) {
             return;
         }
+        if self.show_ask(path) {
+            return;
+        }
         let name = crate::stepin::ascii(&path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default());
         let low = name.to_lowercase();
         if crate::fullfile::ends(&name, &crate::fullfile::PROJECTS) {

@@ -134,7 +134,7 @@ impl Popup {
     }
 
     // the height of the tab bar and of the header of a table
-    fn bars(&self, row_h: f64) -> (f64, f64) {
+    pub(crate) fn bars(&self, row_h: f64) -> (f64, f64) {
         (if self.pages.len() > 1 { row_h } else { 0.0 }, if self.tables.is_empty() { 0.0 } else { row_h })
     }
 

@@ -18,6 +18,10 @@ pub(crate) const DLL: &str = "cadaster_thumbs.dll";
 
 /// `files.thumbnails on|off|state|check`
 pub(crate) fn command(app: &mut App, word: &str) -> bool {
+    if crate::show::jail().is_some() {
+        app.note = String::from("! a show does not change how the computer opens files");
+        return false;
+    }
     let done = match word.trim() {
         w @ ("on" | "off" | "state" | "check") => act(w),
         _ => Err(String::from("files.thumbnails on|off|state|check   (on: the Windows explorer shows the pictures of .cdg files, for this Windows user; off: takes that away again)")),

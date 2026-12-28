@@ -462,9 +462,12 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
             let under = !menu_open && self.popup.is_none() && crate::ribbon_layout::hit(&spot, b.size, &g, mx, my) && my >= tabs;
             // the button whose corner menu is open is drawn as under the mouse
             let under = under || (menu_open && !b.menu.is_empty() && b.menu == self.ribbon_menu);
+            // a show presses it
+            let pressed = self.show_pressed(b.x, b.y);
             // not built yet, or no use now: dimmed
             let dead = b.soon || b.why.is_some();
             let kind = match (b.on, under) {
+                _ if pressed => Plate::On,
                 (true, true) => Plate::LitOver,
                 (true, _) => Plate::Lit,
                 (_, true) => if dead { Plate::Rest } else { Plate::Over },
@@ -472,7 +475,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
             };
             let place = (b.x, b.y, b.w, if b.size.full() { b.h } else { b.h - 1.0 });
             // (what cannot be used now has no edges to press on)
-            if !dead || under || b.on {
+            if !dead || under || b.on || pressed {
                 self.plate_on(c, place, kind, ground);
             }
             // the part of the arrow is a box of its own under the mouse
@@ -1306,6 +1309,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
         // the help box, the row editor and the question of a table list (panel_head.rs)
         self.frame_paint(&mut c);
         self.overlay_paint(&mut c);
+        self.show_paint(&mut c);
         c.ghosts_in_order();
         c
     }

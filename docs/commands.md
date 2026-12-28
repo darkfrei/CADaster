@@ -1205,3 +1205,33 @@ No new command. In the window: the fields beside the mouse while a line or an ar
 | Interface commands and macros | `tick <seconds>` | the clock of a view that is on its way goes on by so many seconds; the answer says the zoom and its goal | `anim window on; wheel 3; tick 0.05` |
 
 New name for `set`: `view.zoom_seconds` (0.2; 0 = the wheel zooms at once). `anim window on` lets the `wheel` of a script take its time (it moves only by `tick`); without it, and in `.cdc` scripts, `wheel` and `shot` show the goal at once.
+
+## Added in 0.0.105 (a show, naming things, the command line)
+
+Names: `button "tab | group | label"` (as `ribbon list` writes it; tab and group may be left out; `"... > line"` is a line of
+the corner menu), `tab "name"`, `line "text"` (of the open list), `field "label"` (of the hole panel and the panels of tools),
+`row "name"` (of the tree), `at u v` (of the open sketch), `point x y z`.
+
+- `where <name>` (script:where): the place in pixels.
+- `hover <name>` (script:hover): the mouse goes there.
+- `click|rclick|dclick <name>` (script:click_on for a left click in the table form).
+- `mouse_down [left|middle|right] <x y | screen x y | name>`, `mouse_up [button] [place]` (script:mouse_down, script:mouse_up).
+- `theatre <file.cdc> [every <seconds> into <folder>]` (script:theatre).
+
+Calls of a show (`ui:`):
+
+- `tab("View")`: opens a tab.
+- `press("Modeling | Draw | Rectangle")`, `press{button=, tab=, group=, line=, mouse=}`: presses a button or a line of its menu.
+- `move{button=|field=|row=|line=|at={u,v}|point={x,y,z}|screen={x,y}|view=true}`: the cursor goes there.
+- `click{<place>, mouse=, double=}`: presses there (no place: where the cursor is).
+- `hold{<place>, mouse=}`, `release{<place>}`: a button of the mouse stays down, and goes up.
+- `drag{from={<place>}, to={<place>}, mouse=}`: both in one.
+- `wheel(3)`, `wheel{turns=-3, <place>}`: turns the wheel.
+- `type("120")`: types letter by letter.
+- `key("enter")`: enter, tab, esc, back, delete, f1, left, right, up, down, or a key of the settings.
+- `wait(1.5)`: seconds.
+- `say("text")`, `say{text=, at="cursor"|"top"|"bottom", seconds=, wait=false}`: a line in a box.
+- `pace(1.5)`: faster or slower, 0.25 to 8.
+- `code("line"|"panel"|"off")`: how much of the script is seen.
+
+Changed: `size <w> <h>` sizes the real window and is kept (`window.width`, `window.height`); several commands in one typed line are separated by `;`; `key paste` and `key copy` do what Ctrl+V and Ctrl+C do.

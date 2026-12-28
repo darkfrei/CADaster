@@ -337,6 +337,10 @@ const FLIP: Name = may("flip", Yes, Old::Flag("flip"), "the material on the othe
 const TABLE: Name = must("table", Text, Old::Here, "the name of the table: thickness, fasteners ...");
 const ENTRY: Name = must("entry", LABEL, Old::As("row"), "the key of the row");
 const FIELDS: Name = must("fields", Free, Old::Here, "the fields and their values");
+// a button of the mouse and where (finder.rs): pixels or a name
+const HELD: &[Name] = &[may("mouse", Word(&[("left", "left"), ("middle", "middle"), ("right", "right")]), Old::As("mouse"), "left when left out"), may("screen", XY, Old::As("screen"), "pixels"), may("button", Quoted, Old::As("button"), "a button of the ribbon"), may("tab", Quoted, Old::As("tab"), "a tab"), may("field", Quoted, Old::As("field"), "a field of the open panel"), may("row", Quoted, Old::As("row"), "a row of the tree"), may("at", XY, Old::As("at"), "a point of the open sketch"), may("point", XYZ, Old::As("point"), "a point of space")];
+// a thing by its name (finder.rs)
+const BY_NAME: &[Name] = &[may("button", Quoted, Old::As("button"), "\"tab | group | label\" as ribbon list writes it, or less of it"), may("tab", Quoted, Old::As("tab"), "a tab"), may("line", Quoted, Old::As("line"), "a line of the open list"), may("field", Quoted, Old::As("field"), "a field of the open panel"), may("row", Quoted, Old::As("row"), "a row of the tree"), may("at", XY, Old::As("at"), "a point of the open sketch"), may("point", XYZ, Old::As("point"), "a point of space")];
 const AT_SCREEN: Name = must("at", XY, Old::Here, "pixels");
 const FROM_SCREEN: Name = must("from", XY, Old::Here, "pixels");
 const TO_SCREEN: Name = must("to", XY, Old::Here, "pixels");
@@ -1024,6 +1028,12 @@ pub(crate) const VERBS: &[Verb] = &[
     verb!("script":"key", "key $key", [], &[must("key", LABEL, Old::Here, "\"enter\", \"esc\", \"tab\", a letter")], NONE, &[], "a key", "script:key { key = \"esc\" }"),
     verb!("script":"hold_shift", "shift $on", [], &[must("on", OnOff, Old::Here, "held, or let go")], NONE, &[], "the key Shift", "script:hold_shift { on = true }"),
     verb!("script":"hold_ctrl", "ctrl $on", [], &[must("on", OnOff, Old::Here, "held, or let go")], NONE, &[], "the key Ctrl", "script:hold_ctrl { on = true }"),
+    verb!("script":"where", "where", [], BY_NAME, NONE, &[], "where a named thing lies on the screen: x y in pixels", "script:where { button = \"Modeling | Draw | Rectangle\" }"),
+    verb!("script":"hover", "hover", [], BY_NAME, NONE, &[], "the mouse goes to a named thing", "script:hover { field = \"Diameter\" }"),
+    verb!("script":"click_on", "click_on", [], BY_NAME, NONE, &[], "a left click on a named thing (typed also: click button \"Rectangle\")", "script:click_on { at = {10, 20} }"),
+    verb!("script":"mouse_down", "mouse_down", [], HELD, NONE, &[], "a button of the mouse goes down and stays down (typed also: mouse_down middle 500 300)", "script:mouse_down { mouse = \"middle\", screen = {500, 300} }"),
+    verb!("script":"mouse_up", "mouse_up", [], HELD, NONE, &[], "the button goes up, there or where the mouse is", "script:mouse_up { mouse = \"middle\" }"),
+    verb!("script":"theatre", "theatre $file", [], &[must("file", Quoted, Old::Here, "a .cdc file that uses ui"), may("every", Num, Old::As("every"), "without a screen: seconds of show time between two pictures"), may("into", Quoted, Old::As("into"), "and the folder they go into")], NONE, &[], "plays a .cdc that uses ui as a show in the window (without a screen: on a stepped clock)", "script:theatre { file = \"lesson.cdc\" }"),
     verb!("script":"shot", "shot $file", [], &[must("file", Quoted, Old::Here, "a .ppm file")], NONE, &[], "a picture of the window", "script:shot { file = \"a.ppm\" }"),
     verb!("script":"files", "files", [], &[], NONE, &[], "the run reads and writes the files beside the program", "script:files {}"),
     verb!("script":"animation", "anim window $on", [], &[must("on", OnOff, Old::Here, "as in a window")], NONE, &[], "animations of a script", "script:animation { on = true }"),

@@ -451,6 +451,9 @@ impl App {
         if crate::building::busy(self) {
             return false;
         }
+        if self.show_ask(path) {
+            return true;
+        }
         // what must be built is built beside the window, when there is one (building.rs): its text, and why the bodies do not serve
         let mut later = None;
         let read = std::fs::read(path).map_err(|e| e.to_string()).and_then(|b| match () {

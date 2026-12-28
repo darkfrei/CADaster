@@ -291,7 +291,7 @@ impl App {
         let file = crate::app::plain_file_name(&name);
         let to = path.map_or(crate::places::export_file(&dir, &format!("{file}.stl")), std::path::PathBuf::from);
         let options = Options { placed: placed.unwrap_or(self.stl_placed()), ..self.stl_options() };
-        let made = write_said(&self.project, node, &options).and_then(|(bytes, n, real, said)| std::fs::write(&to, &bytes).map(|_| (n, real, said, crate::stl_ask::size_said(bytes.len() as u64, &self.set))).map_err(|e| e.to_string()));
+        let made = write_said(&self.project, node, &options).and_then(|(bytes, n, real, said)| crate::show::write(&to, &bytes).map(|_| (n, real, said, crate::stl_ask::size_said(bytes.len() as u64, &self.set))).map_err(|e| e.to_string()));
         let alone = node.is_some_and(|n| matches!(self.project.nodes[n].kind, Kind::Part(_) | Kind::Instance(_) | Kind::Sharer(_)));
         let pose = match (alone, options.placed) {
             (true, true) => "; as it stands in the project (stl.pose project)",
@@ -347,7 +347,7 @@ impl App {
             Some(n) if self.project.doc_at(n).is_some() => crate::step_paint::step_text(&self.project, n, &self.lib, &self.set, &name).ok_or(String::from("no body here yet (Extrude first)")),
             _ => crate::stepasm::write(&self.project, &self.lib, &self.set, node, &name, &self.export_turn()),
         };
-        self.note = match text.and_then(|t| std::fs::write(path, t).map_err(|e| e.to_string())) {
+        self.note = match text.and_then(|t| crate::show::write(path, t).map_err(|e| e.to_string())) {
             Ok(()) => format!("saved {}{warning}", path.display()),
             Err(e) => format!("! not saved: {e}"),
         };

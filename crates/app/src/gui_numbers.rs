@@ -144,6 +144,24 @@ table! {
         strip_arrow = 14.0, "px", 8 .. 40, "the width of the arrows that scroll tabs that do not fit";
         scroll_step = 60.0, "px", 5 .. 600, "how far one notch of the wheel or one click of an arrow scrolls the tabs";
     }
+    show "a show: a .cdc that plays the window (space ui)" {
+        cursor_height = 24.0, "px", 12 .. 96, "the height of the drawn cursor";
+        ring_radius = 26.0, "px", 8 .. 120, "the ring that spreads at a press";
+        flash_seconds = 0.9, "s", 0.1 .. 5, "how long the ring and the name of the mouse button stay";
+        speed = 1100.0, "px/s", 100 .. 10000, "how fast the cursor glides";
+        glide_least = 0.35, "s", 0 .. 5, "the shortest glide";
+        glide_most = 1.0, "s", 0.05 .. 10, "the longest glide";
+        before_press = 0.2, "s", 0 .. 5, "the cursor rests on a thing before it presses";
+        press_seconds = 0.15, "s", 0.01 .. 5, "how long a mouse button stays down";
+        after_press = 0.3, "s", 0 .. 5, "a rest after a press";
+        letter_seconds = 0.12, "s", 0.01 .. 2, "between two letters that are typed";
+        after_command = 0.5, "s", 0 .. 10, "a rest after a command of the script";
+        say_least = 1.2, "s", 0 .. 20, "the words of ui:say stand at least so long";
+        say_letter = 0.04, "s", 0 .. 1, "and so much longer for each letter";
+        end_seconds = 2.0, "s", 0 .. 30, "the last picture stands so long before your project comes back";
+        words_width = 420.0, "px", 160 .. 1600, "the widest box of the words";
+        line_width = 560.0, "px", 200 .. 1600, "the box with the line of the script that runs";
+    }
     look "how the window looks: plates that stand out, fields that lie in (colours: settings colors.*)" {
         plate_radius = 4, "px", 0 .. 16, "the round corners of buttons and fields";
         tab_radius = 5, "px", 0 .. 16, "the round upper corners of the tabs";
@@ -363,4 +381,13 @@ mod tests {
         let dead: Vec<&str> = ENTRIES.iter().map(|e| e.name).filter(|n| !all.contains(&format!("gn!({n})")) && !all.contains(&format!("gn!({n},"))).collect();
         assert!(dead.is_empty(), "read by nothing: {dead:?}");
     }
+}
+
+/// all numbers as they are now, and back again (a show may change them on its stage)
+pub(crate) fn kept() -> Vec<f64> {
+    ENTRIES.iter().map(Entry::now).collect()
+}
+
+pub(crate) fn put_back(all: &[f64]) {
+    ENTRIES.iter().zip(all).for_each(|(e, v)| e.put(*v));
 }

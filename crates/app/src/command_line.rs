@@ -38,6 +38,19 @@ impl App {
     /// the words that write a file of the export, as a script says them; every other command goes to `run`. What a typed line and
     /// a made button of the ribbon run
     pub(crate) fn run_typed(&mut self, cmd: &str) -> bool {
+        if let Some((w, h)) = crate::window_words::size_of(cmd) {
+            return self.size_word(w, h);
+        }
+        // where a named thing lies, a click on it, a show (finder.rs, show.rs)
+        let w: Vec<&str> = cmd.split_whitespace().collect();
+        if crate::finder::is_named(&w) {
+            self.note.clear();
+            self.finder_word(cmd);
+            return !self.note.starts_with('!');
+        }
+        if w.first() == Some(&"theatre") {
+            return self.theatre_word(cmd);
+        }
         match cmd.split_whitespace().next() {
             Some("stl" | "stlall" | "step" | "stepall") => {
                 let done = self.export_line(cmd);
@@ -138,26 +151,39 @@ impl App {
         }
         let more = self.cline.had.len().saturating_sub(gn!(window.command_kept, usize));
         self.cline.had.drain(..more);
+        // every command of the line, one after the other; the first one that is refused ends it
+        let (mut said, mut refused) = (vec![], None);
         if crate::verbs_files::is_new(&line) {
-            self.run_commands(&line, &mut |a, l| a.run_typed(l), &mut |a, _| !a.note.starts_with('!'));
-            self.pui.help = None;
-            if self.note.contains('\n') {
-                self.answer_box(&line);
-            }
-            return;
-        }
-        let parts: Vec<String> = crate::pairs::commands_of(&line).into_iter().map(|p| p.trim().to_string()).filter(|p| !p.is_empty() && !p.starts_with('#')).collect();
-        for (k, p) in parts.iter().enumerate() {
-            if !self.run_typed(p) {
-                if parts.len() > 1 {
-                    self.note = format!("! {p}: {} (command {} of {}; the rest was not run)", self.note.trim_start_matches("! "), k + 1, parts.len());
+            self.run_commands(&line, &mut |a, l| a.run_typed(l), &mut |a, cmd| {
+                said.push(format!("{cmd} -> {}", a.note));
+                if a.note.starts_with('!') {
+                    refused = Some((cmd.to_string(), a.note.trim_start_matches("! ").to_string(), said.len(), 0));
                 }
-                break;
+                refused.is_none()
+            });
+        } else {
+            let parts: Vec<String> = crate::pairs::commands_of(&line).into_iter().map(|p| p.trim().to_string()).filter(|p| !p.is_empty() && !p.starts_with('#')).collect();
+            for (k, p) in parts.iter().enumerate() {
+                let good = self.run_typed(p);
+                said.push(format!("{p} -> {}", self.note));
+                if !good {
+                    if parts.len() > 1 {
+                        refused = Some((p.clone(), self.note.trim_start_matches("! ").to_string(), k + 1, parts.len()));
+                    }
+                    break;
+                }
             }
         }
         self.pui.help = None;
+        if said.len() > 1 {
+            self.note = said.join("\n");
+        }
         if self.note.contains('\n') {
             self.answer_box(&line);
+        }
+        if let Some((cmd, why, k, of)) = refused.filter(|_| said.len() > 1 || self.note.is_empty()) {
+            let of = if of > 0 { format!(" of {of}") } else { String::new() };
+            self.note = format!("! {cmd}: {why} (command {k}{of}; the rest was not run)");
         }
     }
 

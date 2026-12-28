@@ -570,3 +570,15 @@ impl App {
         (b.0 + b.2 / 2.0, b.1 + b.3 / 2.0)
     }
 }
+
+impl App {
+    /// the fields of the open hole panel: label and box (a show moves its cursor to them)
+    pub(crate) fn hole_fields_seen(&self) -> Vec<(&'static str, [f64; 4])> {
+        let Some(h) = self.holing() else { return vec![] };
+        let names = h.fields();
+        self.hole_boxes().into_iter().filter_map(|b| match b.4 {
+            Box4::Field(w) => names.iter().find(|n| n.0 == w).map(|n| (n.1, [b.0, b.1, b.2, b.3])),
+            _ => None,
+        }).collect()
+    }
+}

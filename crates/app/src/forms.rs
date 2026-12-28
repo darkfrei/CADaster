@@ -311,6 +311,12 @@ impl App {
         self.filling().and_then(|f| f.tool.modes[f.mode].fields.get(f.now)).is_some_and(|d| matches!(d.kind, Kind::Text(_) | Kind::Letters | Kind::Raw(_) | Kind::Row(_) | Kind::OwnFace))
     }
 
+    /// what stands in the marked field, for Ctrl+C
+    pub(crate) fn form_value(&self) -> Option<String> {
+        let f = self.filling()?;
+        f.values[f.mode].get(f.now).filter(|v| !v.is_empty()).cloned()
+    }
+
     /// letters for the marked field. true: used
     pub(crate) fn form_text(&mut self, s: &str) -> bool {
         if !self.form_types() {

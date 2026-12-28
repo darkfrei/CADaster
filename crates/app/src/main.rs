@@ -204,6 +204,10 @@ mod curve_tool;
 mod view;
 mod glide;
 mod mends;
+mod clipboard;
+mod window_words;
+mod show;
+mod finder;
 
 use app::App;
 use std::num::NonZeroU32;
@@ -320,12 +324,16 @@ impl ApplicationHandler for Win {
         let (w0, h0) = (self.app.set.n("window.width"), self.app.set.n("window.height"));
         // the sign of the program (art/make_logo.py draws it)
         let icon = winit::window::Icon::from_rgba(include_bytes!("../../../art/icon-64.rgba").to_vec(), 64, 64).ok();
-        let attrs = Window::default_attributes().with_window_icon(icon).with_title("CADaster 0.0.104").with_theme(title_theme(&self.app)).with_inner_size(LogicalSize::new(w0, h0));
+        let attrs = Window::default_attributes().with_window_icon(icon).with_title("CADaster 0.0.105").with_theme(title_theme(&self.app)).with_inner_size(LogicalSize::new(w0, h0));
         start_log::mark(start_log::Kind::Window, "event loop running", "");
         start_log::doing("making the window");
         let Ok(w) = el.create_window(attrs) else { return el.exit() };
         let w = Arc::new(w);
         start_log::mark(start_log::Kind::Window, "window made", "");
+        // a kept size that is the whole screen (`size`): the window fills it again
+        if w.current_monitor().is_some_and(|s| s.size() == LogicalSize::new(w0, h0).to_physical::<u32>(w.scale_factor())) {
+            w.set_fullscreen(Some(winit::window::Fullscreen::Borderless(None)));
+        }
         let forced_soft = std::env::var("CADASTER_SOFT").is_ok();
         self.gpu = if forced_soft { None } else { gpu::Gpu::new(w.clone(), self.app.set.n("gpu.wait_for_screen") != 0.0, self.app.set.n("gpu.smooth_edges") as u32) };
         match &self.gpu {
@@ -349,6 +357,13 @@ impl ApplicationHandler for Win {
     // while an animation plays the window draws again by a timer; else it sleeps until
     // something happens
     fn about_to_wait(&mut self, el: &ActiveEventLoop) {
+        // `size w h` (window_words.rs)
+        self.size_window();
+        // a show that plays the window (show.rs)
+        let (played, plays) = show::tick(&mut self.app, std::time::Instant::now());
+        if played {
+            self.redraw();
+        }
         // a project that is built beside the window (building.rs)
         let (grown, built) = building::tick(&mut self.app);
         if grown {
@@ -388,11 +403,11 @@ impl ApplicationHandler for Win {
         // the working project with its bodies, for the next start (home_copy.rs)
         let copy = home_copy::wake(&mut self.app, std::time::Instant::now());
         // the file of the code was written by an editor (code_files.rs)
-        let (ran, code) = if self.held { (false, None) } else { code_files::wake(&mut self.app, std::time::Instant::now()) };
+        let (ran, code) = if self.held { (false, None) } else { if self.app.show.is_some() { (false, None) } else { code_files::wake(&mut self.app, std::time::Instant::now()) } };
         if ran {
             self.redraw();
         }
-        let next = next.into_iter().chain(look).chain(built).chain(proves).chain(unites).chain(copy).chain(code).chain(glides).min();
+        let next = next.into_iter().chain(look).chain(built).chain(proves).chain(unites).chain(copy).chain(code).chain(glides).chain(plays).min();
         el.set_control_flow(next.map_or(ControlFlow::Wait, ControlFlow::WaitUntil));
     }
 
@@ -414,7 +429,8 @@ impl ApplicationHandler for Win {
 impl Win {
     // what language models asked; not while a project is built: they wait until it is there
     fn asked(&mut self) {
-        if self.app.building.is_some() {
+        // (what comes from outside waits until a show is over)
+        if self.app.building.is_some() || self.app.show.is_some() {
             return;
         }
         let Some(asked) = &self.asked else { return };
@@ -434,7 +450,7 @@ impl Win {
     // the files that other starts of the program were given open here, and the window comes to the front
     fn handed(&mut self) {
         // (not while a button is down, a file window waits or a project is built: they are taken after it)
-        if self.held || self.app.building.is_some() {
+        if self.held || self.app.building.is_some() || self.app.show.is_some() {
             return;
         }
         if let Some(p) = self.later.take() {
@@ -475,7 +491,75 @@ impl Win {
     #[cfg(not(windows))]
     fn file_window(&mut self) {}
 
+    // while a show plays the person has Space (pause) and Esc (stop); the mouse and the other keys do nothing
+    fn show_event(&mut self, el: &ActiveEventLoop, ev: &WindowEvent) -> bool {
+        match ev {
+            WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed && !event.repeat => {
+                match event.physical_key {
+                    PhysicalKey::Code(KeyCode::Space) => show::pause(&mut self.app),
+                    PhysicalKey::Code(KeyCode::Escape) => show::stop(&mut self.app, "the show was stopped; your project is as it was"),
+                    _ => {}
+                }
+                self.redraw();
+                true
+            }
+            WindowEvent::CloseRequested => {
+                show::stop(&mut self.app, "");
+                el.exit();
+                true
+            }
+            WindowEvent::DroppedFile(_) | WindowEvent::MouseInput { .. } | WindowEvent::MouseWheel { .. } | WindowEvent::CursorMoved { .. } | WindowEvent::KeyboardInput { .. } | WindowEvent::ModifiersChanged(_) => true,
+            _ => false,
+        }
+    }
+
+    // Ctrl+V and Ctrl+C (window_words.rs). true: used
+    fn clipboard_key(&mut self, ev: &WindowEvent) -> bool {
+        let WindowEvent::KeyboardInput { event, .. } = ev else { return false };
+        if !self.app.ctrl || event.state != ElementState::Pressed {
+            return false;
+        }
+        match event.physical_key {
+            PhysicalKey::Code(KeyCode::KeyV) => {
+                self.app.paste();
+                self.app.record("paste");
+            }
+            PhysicalKey::Code(KeyCode::KeyC) if self.app.copy_marked() => self.app.record("copy"),
+            _ => return false,
+        }
+        self.redraw();
+        true
+    }
+
+    // the window gets the size that was asked for: the drawn area, without the title bar
+    fn size_window(&mut self) {
+        let Some(w) = self.window.clone() else { return };
+        let Some((wide, tall)) = self.app.theatre.size_asked.take() else { return };
+        let screen = w.current_monitor().map(|m| m.size());
+        if screen.is_some_and(|s| (s.width, s.height) == (wide, tall)) {
+            // the whole screen: without a title bar and a task bar in front of it
+            w.set_fullscreen(Some(winit::window::Fullscreen::Borderless(None)));
+        } else {
+            w.set_fullscreen(None);
+            w.set_maximized(false);
+            let _ = w.request_inner_size(winit::dpi::PhysicalSize::new(wide, tall));
+            if let Some(s) = screen.filter(|s| wide > s.width || tall > s.height) {
+                self.app.note = format!("! size {wide} {tall}: the screen is only {} x {}; the system may make the window smaller", s.width, s.height);
+            }
+        }
+        if let Err(e) = self.app.keep_window_size(wide, tall, w.scale_factor()) {
+            self.app.note = format!("! {e}");
+        }
+        self.redraw();
+    }
+
     fn event(&mut self, el: &ActiveEventLoop, ev: WindowEvent) {
+        if self.app.show.is_some() && self.show_event(el, &ev) {
+            return;
+        }
+        if self.clipboard_key(&ev) {
+            return;
+        }
         match ev {
             WindowEvent::CloseRequested => el.exit(),
             WindowEvent::Focused(true) => {
@@ -928,6 +1012,8 @@ fn main() {
         }
         return;
     }
+    // from here on there is a window
+    app.theatre.window = true;
     // the log of this run; the one of the run before is kept as cadaster-log-old.txt
     let log = places::log_file(&dir);
     let _ = std::fs::rename(&log, places::log_old(&dir));
@@ -945,7 +1031,7 @@ fn main() {
     // (it goes to project-old.cadaster as it is). Read it after all when the given file cannot be opened
     app.builds_beside = true;
     let mut given = false;
-    if let Some(p) = dropped.as_deref().filter(|p| takes_the_place(p, &places::project_file(&dir))) {
+    if let Some(p) = dropped.as_deref().filter(|p| !show::is_show(p) && takes_the_place(p, &places::project_file(&dir))) {
         given = open_instead(&mut app, p, places::project_file(&dir));
     }
     if !given && (a.len() < 2 || dropped.is_some()) {
@@ -1023,6 +1109,8 @@ fn main() {
         start_log::mark(Window, "local ports", "");
         let _ = el.run_app(&mut win);
     }
+    // (a show that still plays ends first: the project of the person is written, not its stage)
+    show::stop(&mut win.app, "");
     home_copy::finish(&mut win.app);
     start_log::end("until the window was closed");
 }

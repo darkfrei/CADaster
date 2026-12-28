@@ -178,6 +178,9 @@ impl App {
 
     /// `--open x.cdc` of the command line: true to its end, or the error
     pub(crate) fn code_given(&mut self, file: &Path) -> Result<(), String> {
+        if crate::show::is_show(file) {
+            return self.show_given(file);
+        }
         let text = std::fs::read_to_string(file).map_err(|e| format!("{}: {e}", file.display()))?;
         {
             let mut c = held(&self.code);

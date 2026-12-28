@@ -2,6 +2,21 @@
 
 All notable changes to CADaster, newest version first. Russian version: [CHANGELOG.ru.md](CHANGELOG.ru.md).
 
+## 0.0.105
+
+A show: a code file plays the window, for lessons and videos.
+
+- A `.cdc` file that uses the space `ui` is a show. A drawn cursor goes to the buttons, presses them and types the values; the line of the script that runs is shown. Space pauses, Esc stops. It plays on a stage of its own: the project and the settings of the person are untouched, and what it saves goes into `<name>-show` beside the file.
+- A first lesson: `examples/code/shows/plate-with-four-holes.cdc` (a plate with four holes, about one minute).
+- Things are named instead of aimed at by pixels: `where`, `hover`, `click`, `rclick`, `dclick`, `mouse_down`, `mouse_up` take `button "tab | group | label"`, `field "label"`, `row "name"`, `at u v`, `point x y z`.
+- `size <w> <h>` sizes the real window at once and is kept for the next start; a size equal to the screen fills it without a title bar.
+- Several commands in one line of the command line, separated by `;`.
+- Ctrl+V pastes into the command line and into fields; Ctrl+C copies the marked field or the answer.
+- A show and the animation of the wheel have one clock.
+- `theatre <file.cdc> [every <seconds> into <folder>]` plays a show without a window and writes pictures.
+
+Not tried on a real screen before the release: Space and Esc during a show, the clipboard on Windows, `size` on a real window. Only the fields of the Hole panel and of the form tools can be named so far.
+
 ## 0.0.104
 
 - The wheel of the mouse zooms within 0.2 seconds instead of at once: quick at first, with a soft landing. The place under the mouse stays under it all the way; notches that come on the way add up. A press of a mouse button or of a key ends it at its goal. Setting `view.zoom_seconds` (0 = at once, as before).

@@ -161,7 +161,7 @@ pub(crate) fn write_all(app: &mut App, dir: &str) -> Result<Vec<String>, String>
             let refs: Vec<&Item> = p.iter().collect();
             let cv = page(app, &c, &refs);
             let file = format!("{dir}/icons-{theme}-{:02}.ppm", n + 1);
-            std::fs::write(&file, ppm(&cv)).map_err(|e| e.to_string())?;
+            crate::show::write(&file, ppm(&cv)).map_err(|e| e.to_string())?;
             names.push(file);
         }
     }

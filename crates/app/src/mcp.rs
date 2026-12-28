@@ -837,7 +837,7 @@ pub fn call(app: &mut App, name: &str, args: &J) -> Reply {
                 },
                 None => crate::stepasm::write(&app.project, &app.lib, &app.set, None, "Project", &app.export_turn()),
             };
-            match text.and_then(|t| std::fs::write(path, t).map_err(|e| e.to_string())) {
+            match text.and_then(|t| crate::show::write(path, t).map_err(|e| e.to_string())) {
                 Ok(()) => Reply::ok(format!("written: {path}{warning}")),
                 Err(e) => Reply::no(e),
             }

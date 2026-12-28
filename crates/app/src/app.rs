@@ -216,6 +216,8 @@ pub struct App {
     pub(crate) popup: Option<Popup>,
     /// the lines of the corner menu of a ribbon button that is open (the list "ribbon_menu")
     pub(crate) ribbon_menu: Vec<crate::ribbon::Entry>,
+    pub(crate) show: Option<Box<crate::show::Show>>,
+    pub(crate) theatre: crate::show::Theatre,
     /// how far the tab strip is scrolled to the left (pixels; when the tabs do not fit)
     pub(crate) tab_scroll: f64,
     /// the ribbon is folded and the buttons of a tab are shown over the view for a moment
@@ -364,6 +366,8 @@ impl App {
             fitted: false,
             popup: None,
             ribbon_menu: vec![],
+            show: None,
+            theatre: Default::default(),
             tab_scroll: 0.0,
             ribbon_pop: false,
             view_before: None,
@@ -430,11 +434,6 @@ impl App {
     pub(crate) fn tab_now(&self) -> usize {
         // sketch and bodies are worked on side by side: the tab only chooses the tools
         self.tab.min(self.ribbon.layout.tabs.len().saturating_sub(1))
-    }
-
-    /// the folder of the program: settings, libraries, projects and parts lie beside it
-    pub(crate) fn folder(&self) -> std::path::PathBuf {
-        std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.to_path_buf())).unwrap_or_default()
     }
 
     /// the colour a part is drawn in: its own, else its material's, else the one of the file
@@ -3686,7 +3685,7 @@ impl App {
         let _ = std::fs::create_dir_all(crate::places::exports(&dir));
         let name = node.map_or(String::from("Project"), |n| self.project.nodes[n].name.clone());
         let file = plain_file_name(&name);
-        self.note = match crate::stepasm::write(&self.project, &self.lib, &self.set, node, &name, &self.export_turn()).and_then(|text| std::fs::write(crate::places::export_file(&dir, &format!("{file}.step")), text).map_err(|e| e.to_string())) {
+        self.note = match crate::stepasm::write(&self.project, &self.lib, &self.set, node, &name, &self.export_turn()).and_then(|text| crate::show::write(crate::places::export_file(&dir, &format!("{file}.step")), text).map_err(|e| e.to_string())) {
             Ok(()) => format!("saved {file}.step in {}: one file, every part at its place{warning}", crate::places::exports(&dir).display()),
             Err(e) => format!("! not saved: {e}"),
         };
@@ -3722,7 +3721,7 @@ impl App {
                 continue;
             };
             let name = format!("{front}{}", clean(&called));
-            let done = std::fs::write(crate::places::export_file(&dir, &format!("{name}.step")), text.as_bytes()).and_then(|_| std::fs::write(crate::places::export_file(&dir, &format!("{name}.txt")), self.project.part_lines(i).join("\n")));
+            let done = crate::show::write(crate::places::export_file(&dir, &format!("{name}.step")), text.as_bytes()).and_then(|_| crate::show::write(crate::places::export_file(&dir, &format!("{name}.txt")), self.project.part_lines(i).join("\n")));
             if let Err(e) = done {
                 self.note = format!("! not saved: {e}");
                 return;
@@ -3766,8 +3765,8 @@ impl App {
     pub(crate) fn script_line(&mut self, cmd: &str) -> Result<(), String> {
         let w: Vec<&str> = cmd.split_whitespace().collect();
         let n = |i: usize| w.get(i).and_then(|s| s.parse::<f64>().ok()).ok_or(format!("{cmd}: a number is missing"));
+        if let Some(done) = self.window_line(cmd, &w) { return done; }
         match w[0] {
-            "size" => self.sized(n(1)? as usize, n(2)? as usize),
             // the mouse moves to x y; with names it is the command of the tree
             "move" if w.len() == 3 && w[1].parse::<f64>().is_ok() && w[2].parse::<f64>().is_ok() => {
                 self.moved(n(1)?, n(2)?);
@@ -3816,7 +3815,7 @@ impl App {
             // icons dump f.lua: every built-in picture in the format of settings\icons.lua
             "icons" if w.get(1) == Some(&"dump") => {
                 let file = crate::pairs::bare_file(cmd, 2)?;
-                let r = std::fs::write(&file, crate::icons::dump_text());
+                let r = crate::show::write(&file, crate::icons::dump_text());
                 self.note = r.map_or_else(|e| format!("! {e}"), |_| format!("icons written to {file}"));
             }
             // icons sheet <folder>: the contact sheets of all pictures (dark, light, black on white)
@@ -3864,7 +3863,7 @@ impl App {
                 soft::paint(&c, &mut px);
                 let mut out = format!("P6 {} {} 255\n", c.w, c.h).into_bytes();
                 px.iter().for_each(|p| out.extend_from_slice(&[(p >> 16) as u8, (p >> 8) as u8, *p as u8]));
-                std::fs::write(&file, out).map_err(|e| format!("{file}: {e}"))?;
+                crate::show::write(&file, out).map_err(|e| format!("{file}: {e}"))?;
                 self.note = format!("saved {file}, {} x {}", c.w, c.h);
             }
             "stepall" => {
@@ -3872,7 +3871,7 @@ impl App {
                 let failed = self.export_gate(None, crate::pairs::has_word(cmd, "anyway"))?;
                 let left = self.left_out(None);
                 let text = crate::stepasm::write(&self.project, &self.lib, &self.set, None, "Project", &self.export_turn()).map_err(|e| left.as_ref().map_or(e.clone(), |l| format!("{e}; {l}")))?;
-                std::fs::write(&file, &text).map_err(|e| format!("{file}: {e}"))?;
+                crate::show::write(&file, &text).map_err(|e| format!("{file}: {e}"))?;
                 self.note = crate::export_said::step(&file, "every part that is shown", &text) + &left.map_or(String::new(), |l| format!("; {l}")) + &failed.map_or(String::new(), |w| format!("   ! {w}"));
                 self.say_thread(None, false);
             }
@@ -3896,7 +3895,7 @@ impl App {
                     let node = self.project.leader(node);
                     let warning = self.export_gate(Some(node), anyway)?;
                     let text = crate::step_paint::step_text(&self.project, node, &self.lib, &self.set, &self.project.nodes[node].name).ok_or("step: the row has no body")?;
-                    std::fs::write(&file, &text).map_err(|e| format!("{file}: {e}"))?;
+                    crate::show::write(&file, &text).map_err(|e| format!("{file}: {e}"))?;
                     self.note = crate::export_said::step(&file, &self.project.nodes[node].name, &text) + &warning.map_or(String::new(), |w| format!("   ! {w}"));
                     self.say_thread(Some(node), false);
                 }

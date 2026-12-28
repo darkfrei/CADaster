@@ -4,7 +4,8 @@
 //
 //   who glides   the wheel of the mouse in a window, and a script that said `anim window on`. Every other `wheel`, and `shot`, are at
 //                the goal at once
-//   clock        the wheel of the mouse: the clock of the machine; a script: only `tick <seconds>`
+//   clock        the wheel of the mouse: the clock of the machine; a script: only `tick <seconds>`; a show: its own clock (show.rs),
+//                which also pauses and goes at its pace
 //   ends         at its goal before a press of a mouse button or of a key. It is dropped, the view staying as it is, when something else
 //                has changed the view (fit, a side view)
 use crate::app::App;
@@ -64,8 +65,8 @@ pub(crate) fn finish(app: &mut App) -> bool {
     }
 }
 
-// so many seconds further
-fn advance(app: &mut App, seconds: f64) {
+/// so many seconds further (tick, and the clock of a show)
+pub(crate) fn advance(app: &mut App, seconds: f64) {
     let Some(r) = &mut app.glide.run else { return };
     if !same(&app.view, &r.shown) {
         app.glide.run = None;
@@ -130,6 +131,11 @@ pub(crate) fn wheel(app: &mut App, factor: f64, cursor: Option<(f64, f64)>) {
     if app.mv.drag {
         app.move_drag(app.mouse_at());
     }
+}
+
+/// the view of a show glides on the clock of the show, as after `anim window on`: the show moves it (`advance`)
+pub(crate) fn on_show_clock(app: &mut App) {
+    app.glide.scripted = true;
 }
 
 /// tick <seconds>: the clock of a gliding view goes on (scripts and tests)

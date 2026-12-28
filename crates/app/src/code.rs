@@ -18,7 +18,7 @@
 //!
 //! The Lua side (the spaces, the parameters, `run`) is code_prelude.lua. A command leaves nothing borrowed behind, so scripts can run scripts.
 //!
-//! LATER the same scripts drive the window (a space `ui`, pauses): then `Watch` hands over between two commands; nothing here is in the way.
+//! A script that uses the space `ui` PLAYS the window (a show): code_show.rs runs the same engine step by step, show.rs drives it.
 use crate::app::App;
 use crate::project::hands::Bound;
 use crate::luaml::{Command, Datum, Fault, Fields, Node, Place};
@@ -34,6 +34,10 @@ pub(crate) const ENDING: &str = ".cdc";
 /// the language on one page, for a person or a language model
 pub(crate) const CARD: &str = include_str!("code_card.txt");
 const PRELUDE: &str = include_str!("code_prelude.lua");
+
+/// a script that plays the window (space `ui`): the same engine, run step by step (show.rs drives it)
+#[path = "code_show.rs"]
+pub(crate) mod played;
 const PRELUDE_NAME: &str = "=(cadaster)";
 /// so often the limits are looked at, in steps of Lua
 const LOOK: u32 = 1000;
@@ -144,6 +148,9 @@ struct Engine<'a> {
     over: Arc<Mutex<Option<String>>>,
     limits: Arc<Limits>,
     aloud: bool,
+    /// a show (code_show.rs): the folder its files go into, and the line of the command that runs (0: ask Lua)
+    stage: Option<PathBuf>,
+    at_line: usize,
 }
 
 type Said<T> = Result<T, String>;
@@ -368,6 +375,9 @@ fn not_here(space: &str, verb: &str) -> Option<&'static str> {
 impl Engine<'_> {
     /// the line that runs now: of the script on top; and the lines it was called from, in the same file
     fn line(&self, lua: &Lua) -> (usize, Vec<usize>) {
+        if self.at_line > 0 {
+            return (self.at_line, vec![]);
+        }
         let name = self.frames.borrow().last().map(|f| f.name.clone()).unwrap_or_default();
         let mut lines = vec![];
         for level in 0..60 {
@@ -399,7 +409,7 @@ impl Engine<'_> {
             return Err(why);
         }
         let mut c = Command { at, space: space.to_string(), verb: verb.to_string(), fields: Fields::default(), binds: vec![] };
-        if let Some(why) = not_here(space, verb) {
+        if let Some(why) = not_here(space, verb).filter(|_| self.stage.is_none() || !played::allowed(space, verb)) {
             return no(format!("{space}:{verb}: {why}"));
         }
         let v = verbs::entry(&c).map_err(fault)?;
@@ -446,10 +456,13 @@ impl Engine<'_> {
 
     /// a file that a command writes lies beside the script
     fn own_file(&self, app: &App, c: &mut Command) -> Said<()> {
-        if !c.space.eq_ignore_ascii_case("file") && !c.space.eq_ignore_ascii_case("picture") {
+        if !["file", "picture"].iter().any(|s| c.space.eq_ignore_ascii_case(s)) && !(self.stage.is_some() && c.space.eq_ignore_ascii_case("script")) {
             return Ok(());
         }
-        let dir = self.frames.borrow().last().and_then(|f| f.path.parent().map(Path::to_path_buf)).unwrap_or_default();
+        let beside = self.frames.borrow().last().and_then(|f| f.path.parent().map(Path::to_path_buf)).unwrap_or_default();
+        // (a show reads beside itself and writes into its own folder, whatever code.write_anywhere says)
+        let reads = c.verb.starts_with("open");
+        let dir = self.stage.clone().filter(|_| !reads).unwrap_or(beside);
         for (k, _, n) in &mut c.fields.named {
             let Datum::Str(s) = &n.is else { continue };
             if k != "file" {
@@ -457,10 +470,10 @@ impl Engine<'_> {
             }
             let p = Path::new(s.as_str());
             let plain = !s.contains(':') && p.components().all(|c| matches!(c, std::path::Component::Normal(_) | std::path::Component::CurDir));
-            if !plain && app.set.s("code.write_anywhere") != "on" {
+            if !plain && (app.set.s("code.write_anywhere") != "on" || self.stage.is_some()) {
                 return Err(format!("{s}: a script writes beside itself: a name, or a folder below and a name (setting code.write_anywhere)"));
             }
-            if is_code(s) {
+            if is_code(s) && !reads {
                 return Err(format!("{s}: a .cdc is code, and what is written here is a project: .cdf or .cdg"));
             }
             n.is = Datum::Str(dir.join(p).display().to_string());
@@ -555,30 +568,37 @@ impl Engine<'_> {
     }
 
     fn param(&self, name: &str, start: &Value, given: &Value) -> Said<Value> {
-        let kind = |v: &Value| match v {
-            Value::Integer(_) | Value::Number(_) => "a number",
-            Value::String(_) => "a text",
-            Value::Boolean(_) => "true or false",
-            _ => "",
-        };
-        if kind(start).is_empty() {
-            return Err(format!("params.{name}: a parameter is a number, a text, or true or false"));
-        }
-        if name.is_empty() || !name.chars().all(|c| c.is_alphanumeric() || c == '_') || name.starts_with(|c: char| c.is_ascii_digit()) {
-            return Err(format!("params: \"{name}\" is no name of a parameter: letters, digits and _"));
-        }
-        let value = match given {
-            Value::Nil => start.clone(),
-            g if kind(g) == kind(start) => g.clone(),
-            // (--param size=8 for a text)
-            Value::Integer(_) | Value::Number(_) if kind(start) == "a text" => return Err(format!("the parameter {name} is a text (here \"{}\"), and it was given a number: write it in quotes", text_of(start))),
-            g => return Err(format!("the parameter {name} is {} (here {}), and it was given {}", kind(start), text_of(start), if kind(g).is_empty() { "something else" } else { kind(g) })),
-        };
+        let (value, shown) = declared(name, start, given)?;
         if let Some(f) = self.frames.borrow_mut().last_mut() {
-            f.params.push(Shown { name: name.to_string(), start: text_of(start), value: text_of(&value) });
+            f.params.push(shown);
         }
         Ok(value)
     }
+}
+
+/// a parameter as it is declared: its value (the default, or what was said from outside) and its line of the table
+fn declared(name: &str, start: &Value, given: &Value) -> Said<(Value, Shown)> {
+    let kind = |v: &Value| match v {
+        Value::Integer(_) | Value::Number(_) => "a number",
+        Value::String(_) => "a text",
+        Value::Boolean(_) => "true or false",
+        _ => "",
+    };
+    if kind(start).is_empty() {
+        return Err(format!("params.{name}: a parameter is a number, a text, or true or false"));
+    }
+    if name.is_empty() || !name.chars().all(|c| c.is_alphanumeric() || c == '_') || name.starts_with(|c: char| c.is_ascii_digit()) {
+        return Err(format!("params: \"{name}\" is no name of a parameter: letters, digits and _"));
+    }
+    let value = match given {
+        Value::Nil => start.clone(),
+        g if kind(g) == kind(start) => g.clone(),
+        // (--param size=8 for a text)
+        Value::Integer(_) | Value::Number(_) if kind(start) == "a text" => return Err(format!("the parameter {name} is a text (here \"{}\"), and it was given a number: write it in quotes", text_of(start))),
+        g => return Err(format!("the parameter {name} is {} (here {}), and it was given {}", kind(start), text_of(start), if kind(g).is_empty() { "something else" } else { kind(g) })),
+    };
+    let shown = Shown { name: name.to_string(), start: text_of(start), value: text_of(&value) };
+    Ok((value, shown))
 }
 
 pub(crate) fn text_of(v: &Value) -> String {
@@ -655,6 +675,8 @@ impl App {
             over: over.clone(),
             limits: limits.clone(),
             aloud: job.aloud,
+            stage: None,
+            at_line: 0,
         };
         let from = engine.app.borrow_mut().project.numbers_given();
         let run = || -> mlua::Result<()> {

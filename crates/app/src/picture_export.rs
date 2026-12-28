@@ -337,7 +337,7 @@ pub(crate) fn command(app: &mut App, rest: &str) -> bool {
         let (w, h, rgb, said) = if wish.atlas { atlas(app, &wish, &camera)? } else { one(app, &wish, &camera)? };
         let png = crate::mcp::png(w, h, &rgb);
         let size = crate::export_said::bytes(png.len() as u64);
-        std::fs::write(&wish.file, png).map_err(|e| format!("{}: {e}", wish.file))?;
+        crate::show::write(&wish.file, png).map_err(|e| format!("{}: {e}", wish.file))?;
         Ok(format!("saved {} ({size}): {w} x {h}, {said}", wish.file))
     });
     let ok = done.is_ok();

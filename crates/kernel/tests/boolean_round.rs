@@ -18,6 +18,8 @@ fn cyl(x: f64, y: f64, r: f64, z0: f64, h: f64) -> Body {
 }
 
 fn judge(name: &str, b: &Body) -> String {
+    // (the folder is made here: a test must not lean on what an earlier run left in the temporary folder)
+    std::fs::create_dir_all("/tmp/b11").unwrap();
     let path = format!("/tmp/b11/{}.step", name);
     std::fs::write(&path, b.step(name)).unwrap();
     let out = Command::new("python3").args(["/home/claude/cadaster/tools/check_step.py", &path]).output();
@@ -381,7 +383,8 @@ fn t8_identities_and_opencascade() {
     }
     // OpenCascade's boolean as a black box
     std::fs::write("/tmp/b11/r8_list.txt", &list).unwrap();
-    let out = Command::new("python3").args(["/tmp/b11/occ_batch.py", "/tmp/b11/r8_list.txt"]).output().unwrap();
+    // (the script lies in the tree, beside this file; it once lay only in the temporary folder and was lost with it)
+    let out = Command::new("python3").args([concat!(env!("CARGO_MANIFEST_DIR"), "/tests/occ_batch.py"), "/tmp/b11/r8_list.txt"]).output().unwrap();
     let text = String::from_utf8_lossy(&out.stdout).to_string();
     let lines: Vec<&str> = text.lines().collect();
     assert_eq!(lines.len(), expected.len(), "occ output: {}", String::from_utf8_lossy(&out.stderr));

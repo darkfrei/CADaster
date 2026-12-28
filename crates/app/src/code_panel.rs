@@ -27,6 +27,8 @@ pub(crate) struct Ui {
     pub last: Option<SystemTime>,
     /// the line of the error is to be brought into sight
     look: Option<usize>,
+    /// the line of a show that runs now (0: none)
+    pub playing: usize,
 }
 
 impl Ui {
@@ -149,6 +151,9 @@ impl App {
             if k + 1 == wrong {
                 self.row_bar(c, (x + 5.0, at, w - 10.0, LINE), true, self.col("text_box"));
                 c.rect(x + 5.0, at, 3.0, LINE, self.col("warning"));
+            }
+            if k + 1 == code.ui.playing {
+                c.rect(x + 5.0, at, 3.0, LINE, self.col("highlight"));
             }
             c.letters_end(x + 10.0 + gutter, at as isize, &(k + 1).to_string(), self.col("text_dim"));
             let note = l.trim_start().starts_with("--") && k + 1 != wrong;

@@ -664,3 +664,21 @@ and what you did that was not needed.
   gui_numbers.rs.
 - Settings files keep the starting values they were written with. A new starting colour or number reaches nobody without a migration (`old_default`, `GONE`): say in the brief of a work that changes starting values that it must write one.
 - About 40 files drew boxes of their own before this work: draw through plates.rs only, so that the next change of the look is one file.
+
+## Tools for a work (since 2026-12-28)
+
+The owner: "writing code must be easy". What every worker ran into is gathered in docs/architecture-debts.md
+(debts 10 to 22). What is there for you now, in `tools/work/`:
+
+| File | What for |
+|---|---|
+| `RULES.md` | the standing rules, one text; a brief holds only the task |
+| `cargo.sh` | use it instead of `cargo`: it waits for the other copy and for memory, and starts a killed compiler again |
+| `tests.sh <words>` | only the tests whose names hold a word; with no word: all, once at the end |
+| `changed.sh [-l]` | what your copy changed against its base (`<copy>.base`) |
+| `copy.sh`, `merge.sh`, `release.sh` | the lead's: a new copy with its base, the three-way merge, the check before a version |
+| `examples-kept.txt` | what `tools/exloop.sh` must print: 59 examples, none may change |
+
+Still hard, and when it goes away: clicking by pixels (names come with the show work); the long shared files
+app.rs, project.rs, doc.rs, pairs.rs that every work edits (the clean-up, step 6 of docs/sequence.md, right after
+the owner's comments on 0.0.101); the 15 minutes of all tests (the split of the app into crates, after step 6).

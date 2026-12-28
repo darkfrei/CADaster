@@ -25,6 +25,8 @@ The lead keeps this file up to date; the reasons are in DECISIONS.md. Written 20
 
 ## The sequence
 
+> **Sketching has a plan of its own since 2026-12-28: docs/plan-sketching.md** (the flow, have and lack, seven works S1 to S7 of the Opus lane). It replaces the lines 3a to 3c of the short list.
+
 > **Changed by the owner on 2026-12-28.** The gate is version **1.0.0**, not 0.0.99: 1.0.0 gets the licence; before it "we make as many changes as we like".
 > So "before the release" and "after the release" below mean before and after 1.0.0, and the gate stands where the owner puts it, not at a number of steps.
 > Every finished work gets a version of its own again and is handed out: 0.0.99 (`.cdc`), 0.0.100, 0.0.101, ... The rule of packets of 2026-12-27 is withdrawn.
@@ -483,6 +485,7 @@ old 18b2 the later slices of old 18b.
 | B9 | Ribbon tabs: change order, hide, delete your own. | (code) only by editing the file, or unticking every button (answers-2026-12-27.md). | S | - | S |
 | B14 | The mouse wheel over the ribbon tabs switches the tab; one setting turns only THIS direction round. | (code) the wheel only scrolls the strip when tabs do not fit. | S | setting e.g. `mouse.tab_wheel normal|inverted` | S |
 | B11 | Pull preview: the new body GREEN, nearly solid, the edges of the pulled face seen through it. | (run) the body is grey. The hatching marks which regions are taken (code). | M | see-through drawing (same as B12) | S |
+| B11n | The arrow of a pull points ONE way: along the positive normal of the plane, defined exactly (U cross V; on a face out of the body); it does not turn with the view; a negative height goes against it (owner, 2026-12-28, with a picture). | (code) the hint says "drag the arrow to either side ... minus = the other side"; what the arrow does from the back of a plane is not tried yet. | S | - | O, inside the sketch work S1 |
 | B12 | A part can be see-through: set in the part, and for one place in an assembly. | (code, assumed complete) no transparency of bodies. | M; L with correct order on both ways of drawing | E4 for the assembly value | O |
 | W.a | The set "direct" fits a narrow window (groups fold into one button); long tips wrap; grey menu lines say why on hover. | (docs: ribbons-check) 1593 px needed at 1200 width. | M | - | S |
 | old 12 | The set "direct" brought up to date, tab Modeling open first; later it becomes the default. | (docs) seen on the owner's screen: Sheet Metal open first. | S + the grey buttons | - | S |

@@ -5,9 +5,7 @@ S = Sonnet, O = Opus. Size: S hours, M a day, L several days. "after" = steps ne
 2. [O L] DONE = version 0.0.99: `.cdc` code files {A1, old 17}  
 3. [S L] Quick wins, show switches, "Delete" on a part row, the undo crash; sketch refusals {B15, W.c, W.h, KF10, S.d} (after 1)
 1a. [S M] NEXT FOR THE SONNET (owner, 2026-12-28): 20 different toy bricks and a small assembly made by USING the program, with a record of every tool and value; from it the first `.cdc` {F.bricks first slice, A4} (after 1)
-3a. [O L] NEXT FOR THE OPUS (owner, 2026-12-28): sketches made right: Line/Arc, Delete, one Move, regions for pulling; then origin lines, U and V {B1, B7, B13, B3, B5} (after 20)
-3b. [O L] THEN: the sketch menu, first half: the eleven ways of the Line button, the point by two distances, the tool Point {S.e, S.f} (after 3a)
-3c. [O L] THEN: the sketch menu, second half: the seven ways of an arc, the seven ways of a circle (real and helper), the six ways of a helper line {S.j, S.g, S.i} (after 3b)
+3a. [O] SKETCHING, by docs/plan-sketching.md (owner, 2026-12-28), one version each: S1 what he complained of (chain of lines and arcs, Delete, one Move, regions, the one arrow of a pull) -> S2 the guide while drawing (numbers at the cursor, marks of what is caught, lock and skip) -> S3 the ways of Line, the tool Point -> S4 arcs, circles, helper lines -> S5 the check of an outline with marks -> S6 change (trim, stretch, round a corner) -> S7 the rest {B1, B7, B13, B11n, B3, B5, S.a, S.b, S.e to S.j} (S1 after 20)
 4. [O M] Two-spiral vases that fail at whole sections (paused) {KF3} (after 2)  
 5. [S M] Measure build times, test script, built files; a look sheet and the sketching study (documents only) {P5a, B20a, B8} (after 1) -- then DEBTS DAY 1  
 6. [O L] Nothing else is merged meanwhile. Each feature declares its own things; the four big files split {P1, P4, P9} (after 2, 4, 5)  

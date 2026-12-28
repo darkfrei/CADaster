@@ -63,10 +63,10 @@ pub(crate) fn register(r: &mut Registry) {
         "click the center, then a corner; or type the size across the flat sides and press Enter")
         .lit(|a: &App| a.tool == Tool::Hex));
     r.add(Action::new("sketch.spline", "Spline", "draw.spline", crate::curve_tool::SPLINE_KEY,
-        "a smooth curve: click its points; the first point again closes it, Enter ends it open; Shift + click on the end of a line goes on from it without a corner. Ellipse, parabola and conic: the corner of the button, or the command")
+        "a smooth curve: click its points; the first point again closes it, Enter ends it open; Space instead of the click on the end of a line goes on from it without a corner (setting keys.smooth_end). Ellipse, parabola and conic: the corner of the button, or the command")
         .lit(|a: &App| a.tool == Tool::Spline));
     r.add(Action::new("helper.parallel", "Parallel", "helper.parallel", 'q',
-        "click a line, then the point a parallel helper line goes through")
+        "click a line, then the point a parallel helper line goes through; or type its distance and press Enter, it goes to the side of the mouse")
         .lit(|a: &App| a.tool == Tool::Parallel));
     r.add(Action::new("helper.square", "Square", "helper.square", 'w',
         "click a line, then the point a helper line square to it goes through")
@@ -74,6 +74,9 @@ pub(crate) fn register(r: &mut Registry) {
     r.add(Action::new("helper.angle", "At angle", "helper.angle", 't',
         "click a line, then a point, then type the angle and press Enter")
         .lit(|a: &App| a.tool == Tool::Angle));
+    r.add(Action::new("sketch.mirror", "Mirror", "sketch.mirror", crate::mirror_tool::MIRROR_KEY,
+        "copies of the picked lines, arcs, circles and helper lines, mirrored about a line: click the straight line or the helper line. With nothing picked: click the pieces first, then Enter. The copies are free, nothing ties them to the originals")
+        .lit(|a: &App| a.tool == Tool::Mirror));
     // the icon is a stand-in (the icon worker draws "aux"): "parallel" for now
     r.add(Action::new("sketch.auxiliary", "Auxiliary", "sketch.aux", '\u{e020}',
         "auxiliary: with lines or circles selected (click, Shift+click adds) it makes them auxiliary, short dashes and never part of an outline, or real again; with nothing selected it switches the drawing mode: the next lines, rectangles and circles are auxiliary (aux mode on|off)")
@@ -82,7 +85,7 @@ pub(crate) fn register(r: &mut Registry) {
         "show or hide the grid of the sketch plane")
         .lit(|a: &App| a.grid));
     r.add(Action::new("aids.snap", "Snap", "aids.snap", 'b',
-        "the mouse sticks to points, helper lines and the grid; hold Ctrl to switch it off for a moment")
+        "the mouse sticks to points, helper lines and the grid; hold Shift to switch it off for a moment")
         .lit(|a: &App| a.snapping));
     r.add(Action::new("sketch.extrude", "Extrude", "model.extrude", 'e',
         "straight extrude: drag an arrow or type the height; Enter accepts"));
@@ -294,6 +297,7 @@ pub(crate) fn register(r: &mut Registry) {
     r.place_small("Sketch", "View", "sketch.section");
     r.place_small("Sketch", "Edit", "edit.undo");
     r.place_run_small("Sketch", "Edit", "sketch.clear", "macro clear-sketch");
+    r.place_small("Sketch", "Edit", "sketch.mirror");
     r.place("Model", "Sketch", "sketch.new");
     r.place("Model", "Model", "model.extrude");
     r.place("Model", "Model", "model.revolve");

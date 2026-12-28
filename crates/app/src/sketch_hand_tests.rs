@@ -248,7 +248,8 @@ fn a_frame_picks_pieces_and_a_size_goes_alone() {
     assert!(a.selected_things() == [Sel::Line(2), Sel::Circle(0)], "wholly inside: {}", a.note);
     // from right to left what it touches too
     drag(&mut a, [55.0, 10.0], [-5.0, 45.0]);
-    assert_eq!(a.selected_things().len(), 4, "{}", a.note);
+    // (and the helper line along V that runs through the frame)
+    assert_eq!(a.selected_things(), [Sel::Line(1), Sel::Line(2), Sel::Line(3), Sel::Circle(0), Sel::Helper(1)], "{}", a.note);
     // a set size: its number is picked and goes alone
     a.run("len line 0 length 50");
     at(&mut a, 25.0, 0.0);

@@ -339,7 +339,7 @@ impl App {
 
     fn hold_drag(&mut self) {
         let m = self.mouse;
-        let step = match self.hold {
+        let step = match self.steps_off() {
             true => 0.0,
             false => fine_step(self.view.scale(self.size.0, self.size.1), self.set.n("move.shift_step_px").max(1.0)),
         };
@@ -514,22 +514,6 @@ impl App {
             }
         }
         h.on
-    }
-
-    /// a number typed with faces chosen and no arrow taken: the way of a flat face along its arrow. false: no face is chosen
-    pub(crate) fn typed_on_face(&mut self, text: &str) -> bool {
-        if self.chosen.faces.is_empty() || !self.hand_free() {
-            return false;
-        }
-        let (arrows, plane) = self.arrows();
-        if arrows.len() != 1 || plane.is_some() {
-            self.note = String::from("! this face can move several ways: click one of its arrows first, then type how far");
-            return true;
-        }
-        self.hold_first(arrows);
-        self.typed = text.to_string();
-        self.hold_key('\n');
-        true
     }
 
     // the first arrow is taken without the mouse: it waits for a number

@@ -4,7 +4,7 @@
 use crate::app::{App, Tool};
 use crate::forms::{Field, FormMode, FormTool, Kind, PLAIN};
 
-const fn f(word: &'static str, label: &'static str, kind: Kind) -> Field {
+pub(crate) const fn f(word: &'static str, label: &'static str, kind: Kind) -> Field {
     Field { word, label, kind }
 }
 use Kind::*;
@@ -172,7 +172,8 @@ pub(crate) static TOOLS: [FormTool; 28] = [
             FormMode { name: "Level", line: "aux dir 1 0", about: "an endless helper line through a point: click it or type it", fields: &[f("at", "X", Flat), f("at", "Y", Flat)], ..PLAIN },
             FormMode { name: "Upright", line: "aux dir 0 1", about: "an endless helper line through a point", fields: &[f("at", "X", Flat), f("at", "Y", Flat)], ..PLAIN },
             FormMode { name: "Any way", line: "aux", about: "through a point, in this direction (1 1: 45 degrees)", fields: &[f("at", "X", Flat), f("at", "Y", Flat), f("dir", "Way X", Need("1")), f("dir", "Way Y", Need("1"))], ..PLAIN },
-            FormMode { name: "Take away", line: "aux", about: "helper lines count from 0 in the order they were made", fields: &[f("helper", "Number", Need("0")), f("", "", Pick(&[("off", "off")]))], ..PLAIN },
+            FormMode { name: "Turn", line: "aux", about: "click a helper line, then the point it turns about; by degrees, counter-clockwise", fields: &[f("helper", "Helper line", Helper), f("turn", "By deg", Need("30")), f("about", "About X", Flat), f("about", "About Y", Flat)], ..PLAIN },
+            FormMode { name: "Take away", line: "delete", about: "click it. The others keep their numbers", fields: &[f("helper", "Helper line", Helper)], ..PLAIN },
             FormMode { name: "A line", line: "aux", about: "click a line of the open sketch", fields: &[f("line", "Line", Line), f("", "It is", Pick(&[("auxiliary", "on"), ("a centre line", "centre"), ("real", "off")]))], ..PLAIN },
             FormMode { name: "A circle", line: "aux", about: "click a circle of the open sketch", fields: &[f("circle", "Circle", Circle), f("", "It is", Pick(&[("auxiliary", "on"), ("a centre line", "centre"), ("real", "off")]))], ..PLAIN },
             FormMode { name: "Mark", line: "mark", about: "a named point of the open sketch with a name of your own; an existing name: it moves there", fields: &[f("name", "Name", Text(true)), f("at", "X", Flat), f("at", "Y", Flat)], ..PLAIN },

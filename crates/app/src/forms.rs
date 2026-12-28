@@ -42,6 +42,13 @@ pub(crate) enum Kind {
     /// a line and a circle of the open sketch, by a click
     Line,
     Circle,
+    /// an endless helper line of the open sketch (helper_tool.rs)
+    Helper,
+    /// for a new sketch (new_sketch.rs): a plane, a sketch or a flat face; a point of space as Space, also an end of a sketch line and the
+    /// origin; and where a direction looks to
+    Plane,
+    Spot,
+    Toward,
     /// a text in quotes with letters of every script that the stroke font has (stroke_font.rs); it may not be empty
     Letters,
 }
@@ -173,11 +180,14 @@ impl App {
         let values = tool.modes.iter().map(|m| m.fields.iter().map(|f| match f.kind {
             Kind::Num(v) | Kind::Need(v) | Kind::Raw(v) => v.to_string(),
             Kind::Pick(l) => String::from(if l == crate::forms_core::KEEPS && !self.applies() { "1" } else { "0" }),
+            // (the line that is picked already)
+            Kind::Helper => self.helper_picked().map_or(String::new(), |n| n.to_string()),
+            Kind::Plane => self.plane_picked().unwrap_or_default(),
             _ => String::new(),
         }).collect()).collect();
         panels::open(self, &PANEL, Filling { tool, mode, values, now: 0, fresh: true });
         // (the lines of a sketch that is drawn in stay what is clicked)
-        if !tool.modes.iter().any(|m| m.fields.iter().any(|f| matches!(f.kind, Kind::Line | Kind::Circle | Kind::Flat))) {
+        if !tool.modes.iter().any(|m| m.fields.iter().any(|f| matches!(f.kind, Kind::Line | Kind::Circle | Kind::Helper | Kind::Flat))) {
             (self.mode, self.menu) = (Side::Model, None);
         }
         let (sel, more) = (self.sel, self.sel_more.clone());
@@ -216,6 +226,13 @@ impl App {
         }
     }
 
+    /// the sketch is made: the panel is not needed any more
+    pub(crate) fn new_sketch_shut(&mut self) {
+        if self.new_sketch_way().is_some() {
+            self.panel.shut();
+        }
+    }
+
     fn form_end(&mut self) {
         if matches!(self.tool, Draw::Measure | Draw::MeasureAngle) {
             self.tool(Draw::Select);
@@ -237,7 +254,7 @@ impl App {
             let missing = || Err(format!("{} is missing", d.label));
             k += 1;
             match d.kind {
-                Kind::Space | Kind::Own | Kind::Flat => {
+                Kind::Space | Kind::Spot | Kind::Own | Kind::Flat => {
                     // all fields of the point
                     let last = k - 1 + m.fields[k - 1..].iter().take_while(|x| x.word == d.word).count();
                     let all: Vec<&str> = f.values[f.mode][k - 1..last].iter().map(|v| v.trim()).collect();
@@ -245,8 +262,8 @@ impl App {
                     if all.iter().all(|v| v.is_empty()) {
                         continue;
                     }
-                    if all.iter().any(|v| v.is_empty()) {
-                        return missing();
+                    if let Some(j) = all.iter().position(|v| v.is_empty()) {
+                        return Err(format!("{} is missing", m.fields[k - all.len() + j].label));
                     }
                     cmd += &format!(" {}", d.word);
                     for v in all {
@@ -264,7 +281,7 @@ impl App {
                         cmd += &format!(" {words}");
                     }
                 }
-                Kind::Need(_) | Kind::Edge | Kind::Face | Kind::Line | Kind::Circle | Kind::OwnFace | Kind::Text(true) | Kind::Letters | Kind::Row(true) if v.is_empty() => return missing(),
+                Kind::Need(_) | Kind::Edge | Kind::Face | Kind::Line | Kind::Circle | Kind::Helper | Kind::Plane | Kind::Toward | Kind::OwnFace | Kind::Text(true) | Kind::Letters | Kind::Row(true) if v.is_empty() => return missing(),
                 _ if v.is_empty() => {}
                 Kind::Num(_) | Kind::Need(_) => {
                     let n = number(v)?;
@@ -275,6 +292,9 @@ impl App {
                 Kind::Text(_) | Kind::Row(_) => cmd += &format!(" {} \"{}\"", d.word, v.replace('"', "")),
                 _ => cmd += format!(" {} {v}", d.word).trim_end(),
             }
+        }
+        if self.later {
+            crate::new_sketch::numbers_there(f.tool.id, m.name, &cmd)?;
         }
         // (a word may be empty: the value stands alone)
         Ok(cmd.split(' ').filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" "))
@@ -294,7 +314,7 @@ impl App {
         let ok = match m.go {
             Some(go) => go(self, &cmd),
             // (Sketch on ...)
-            None if tool.id == "tool.plane" => self.run(&self.sketch_line(&cmd)),
+            None if tool.id == "tool.plane" => self.new_sketch_run(&cmd),
             None => self.run(&cmd),
         };
         // refused: it stays, the note says what to change
@@ -487,7 +507,7 @@ impl App {
             return false;
         }
         let tree = sx < self.tree_w();
-        if tree && !matches!(d.kind, Kind::Row(_)) {
+        if tree && !matches!(d.kind, Kind::Row(_) | Kind::Plane) {
             return false;
         }
         let body = if tree { None } else { self.pick_body_pub(sx, sy) };
@@ -496,6 +516,13 @@ impl App {
                 Some(Some(n)) if sx >= 26.0 => Ok(vec![self.project.nodes[n].name.clone()]),
                 _ => return false,
             },
+            Kind::Plane if tree => match self.tree_row(sy) {
+                Some(Some(n)) if self.project.is_sketch(n) => Ok(vec![self.project.name_of(n)]),
+                _ => return false,
+            },
+            Kind::Plane => self.plane_under(sx, sy).map(|p| vec![p]),
+            Kind::Toward => self.toward_under(sx, sy).map(|p| vec![p]),
+            Kind::Spot => self.corner_under(sx, sy).or_else(|| self.space_under(sx, sy).map(|p| p.1)).map(|p| p.iter().map(|v| short(crate::drawing::clean(*v))).collect()).ok_or("click a corner, the end of a sketch line, the origin (0 0 0) or a place on a body, or type it"),
             Kind::Row(_) => body.map(|b| vec![self.project.nodes[b.0].name.clone()]).ok_or("click a part"),
             Kind::Edge | Kind::EdgeToo => self.hover_edge.map(|e| vec![format!("{} \"{}\"", e.1, self.project.nodes[e.0].name)]).ok_or("click an edge (it lights up under the mouse)"),
             Kind::Face | Kind::FaceToo => body.and_then(|(n, t)| Some(vec![format!("{} \"{}\"", self.part_of(n)?.face_of.get(t)?, self.project.nodes[n].name)])).ok_or("click a face"),
@@ -522,6 +549,7 @@ impl App {
                 Sel::Circle(i) => Ok(vec![i.to_string()]),
                 _ => Err("click a circle of the open sketch"),
             },
+            Kind::Helper => self.helper_under(sx, sy).map(|n| vec![n.to_string()]).ok_or("click a helper line of the open sketch"),
             _ => return false,
         };
         match found {
@@ -537,6 +565,7 @@ impl App {
                     }
                     (f.now, f.fresh) = ((from + v.len()).min(fields.len() - 1), true);
                 }
+                self.new_sketch_clicked(from);
             }
             Err(e) => self.note = format!("! {}: {e}", d.label),
         }
@@ -596,7 +625,7 @@ impl App {
                     self.chooser(c, b, list[v.parse::<usize>().unwrap_or(0).min(list.len() - 1)].0, marked);
                     continue;
                 }
-                Kind::Edge | Kind::Face | Kind::Line | Kind::Circle | Kind::OwnFace | Kind::Row(true) if v.is_empty() => (String::from("click it"), "text_dim"),
+                Kind::Edge | Kind::Face | Kind::Line | Kind::Circle | Kind::Helper | Kind::Plane | Kind::Toward | Kind::OwnFace | Kind::Row(true) if v.is_empty() => (String::from("click it"), "text_dim"),
                 Kind::Row(false) if v.is_empty() => (stands.unwrap_or(String::from("selected")), "text_dim"),
                 Kind::Text(false) if v.is_empty() && stands.is_some() => (stands.unwrap_or_default(), "text_dim"),
                 _ if v.is_empty() && !marked => (String::from("-"), "text_dim"),
@@ -610,7 +639,7 @@ impl App {
         }
         self.params_paint(c, x, y + tall - self.params_tall() - 4.0);
         // the point that was clicked or typed, as a cross in space
-        for (k, d) in m.fields.iter().enumerate().filter(|(_, d)| matches!(d.kind, Kind::Space | Kind::Own)) {
+        for (k, d) in m.fields.iter().enumerate().filter(|(_, d)| matches!(d.kind, Kind::Space | Kind::Spot | Kind::Own)) {
             if k > 0 && m.fields[k - 1].word == d.word {
                 continue;
             }

@@ -1,4 +1,4 @@
-CADaster 0.0.105   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.106   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
@@ -39,6 +39,32 @@ I WANT TO ...                          -> READ
   write a project as code, parameters  -> New in 0.0.99 (CADaster Code)
   watch a lesson, record a video      -> New in 0.0.105 (a show)
   pictures of parts, an atlas          -> guides\pictures.md ; New in 0.0.96 (pictures)
+
+New in 0.0.106: sketch tools (move by two points, mirror, a parallel at a distance), catching, a number pulls only in a pull
+  Two points Pick pieces of a sketch, press Move, then "2 points: from, to": click the point to start from, click the point
+             it arrives at. What moves keeps its size and is only shifted; the lines that hang on it change theirs.
+  Mirror     Pick the pieces, press Mirror (Sketch > Edit; in the set direct Modeling > Modify 2D), click the line they
+             are mirrored about: a straight line of the sketch or a helper line. Copies are made; nothing ties a copy
+             to its original. Half an outline and its image are one outline.
+  Touching   A line that touches a circle: a helper line through the centre at the angle wanted (At angle; it takes a
+             minus now), then Parallel: click that line, TYPE the radius, the mouse on the side where it shall touch,
+             Enter. A line picked before Parallel, Square or At angle is the line they refer to.
+  Helpers    A helper line is a piece like any other: click, frame or Ctrl + click picks it (it lights up WITH its
+             dashes, a real line solid), Delete takes it away, a drag moves it sideways, a typed number and Enter
+             shifts it sideways by that much, right click > Turn about a point turns it. The two lines through the
+             origin of a new sketch are such lines. Helper lines keep their numbers for good.
+  Catching   In this order: a point of the sketch (end, origin, centre, middle, quarter, CROSSING; the nearest to the
+             mouse), a line, circle or helper line under the mouse, a corner of a body, the ways held level, upright
+             or tangent, whole millimetres. Hold SHIFT to catch nothing (it was Ctrl; an older settings file
+             follows). A number typed in a field is taken as it is, and what is not typed then follows the mouse
+             without catching. The tool Spline takes a smooth end by Space instead of Shift + click.
+  Pulling    A typed number makes a body ONLY while a pull is on: press Extrude (E), then type the height. With
+             Select, a drawing tool or a helper tool on, a number pulls nothing, and the line at the bottom says
+             so. A number typed on a clicked face moves it no more: click its arrow first, or right click > Pull.
+  Not yet    Move with nothing picked still takes the whole sketch: pick the pieces first for "2 points".
+             By command a half outline and its mirror image are pulled with a named region
+             (extrude height 10 regions at 5 5). The ways of "New sketch", the glide of the view and the pull from a
+             shifted sketch come with the next version.
 
 New in 0.0.105: a show (a code file plays the window), and three things of the command line
   A show     A .cdc file that uses the space ui is a show: a drawn cursor goes to the buttons, presses them and types
@@ -98,7 +124,7 @@ New in 0.0.102: sketches (lines and arcs, picking, moving, deleting, what a pull
              and the first line behind an arc keeps to the tangent while the mouse is within 20 degrees of it.
              "Arc 3 points" takes the end of the arc first, then a point it goes through. The word beside the mouse
              says what the point catches (end, middle, on line, centre, tangent, close);
-             hold Ctrl to catch nothing.
+             hold Shift to catch nothing (Ctrl until 0.0.105).
   Ending     NOTHING CLOSES BY ITSELF. Enter, a middle click or Esc end the chain where it is and leave it open; the
              tool stays on, a second Esc takes Select. To close the outline click its first point (it has a ring) or
              press F5. Backspace and Undo take the last click back. Another tool or a pull keeps what is drawn, open.
@@ -117,9 +143,8 @@ New in 0.0.102: sketches (lines and arcs, picking, moving, deleting, what a pull
              when asked for: sketch xy origin_lines on.
   Keys       keys.line_arc (Space), keys.close_chain (F5), keys.take_back_piece (Backspace): Settings, page Program,
              or by hand: set keys.close_chain F6.
-  Not yet    A helper line cannot be picked with Select, dragged or turned yet (only removed as above); a helper
-             line under the mouse lights up like a drawn one; moving pieces has no turning. A project saved as
-             .cdf by this version is refused by older versions (the word origin_lines); .cdg opens.
+  Not yet    Moving pieces has no turning. A project saved as .cdf by this version is refused by versions before
+             0.0.102 (the word origin_lines); .cdg opens. (Helper lines are picked, dragged and turned since 0.0.106.)
 
 New in 0.0.101: an open line, Delete in a sketch, what is shown
   - To draw an open line: draw the pieces and click the middle button (or press Esc).
@@ -422,7 +447,7 @@ New in 0.0.91: what first-time users ran into, a menu of tools, and two STL sett
           Settings > page STL, or in the command line: set stl.deviation_mm 0.3. A hollow twisted vase 160 high:
           4.4 MB (was 39 MB). Above stl.warn_mb (30) the answer warns. stl.chord_mm is the old name of deviation_mm.
   Pull    After Extrude the sketch is closed (set sketch.after_pull stay: as before). A number typed on a clicked face
-          moves that face. Add and Take away keep the typed height.
+          moves that face (since 0.0.106 only after its arrow was clicked, or by right click > Pull). Add and Take away keep the typed height.
   Select  Ctrl+click adds one by one in the view too. A new bolt, nut or part takes over the selection.
   Tools   A tool that has cut is hidden (negative body, cut, array of them). set model.keep_tool on: it stays shown.
           A settings file written by an older version holds "on": set it once.
@@ -2239,7 +2264,7 @@ center, then a corner (type the size across flats, Enter); Line (L) click
 points, Space changes line and arc, close on the first point or with F5 (Enter ends it open). Select (V): click a line, a
 circle or a corner and drag it, or press Delete (a circle also takes a typed diameter).
 Helper lines: Parallel (K), Square (J), At angle (U): click a line, then the
-point the helper line goes through. Grid (G), Snap (B), Ctrl holds snap off.
+point the helper line goes through. Grid (G), Snap (B), Shift holds snap off.
 Auxiliary (X): a drawn line or circle can be auxiliary: short dashes (tell-apart on a black
 and white print; the second state, a centre line, is dash-dot: aux line 3 centre), snapped to and dimensioned like a real one, but never part of an
 outline (no body, no hole). Select lines (click, Shift adds) and press X or the

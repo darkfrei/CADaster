@@ -37,12 +37,18 @@ fn plate(a: &mut App) {
 }
 
 #[test]
-fn a_typed_number_on_a_clicked_face_moves_the_face() {
+fn a_typed_number_moves_a_clicked_face_once_its_arrow_is_taken() {
     let mut a = app();
     plate(&mut a);
     assert!(!a.project.sketch_open(), "the sketch stays open after Extrude");
     click3(&mut a, [8.0, 6.0, 10.0]);
     assert_eq!(a.chosen.faces.len(), 1, "{}", a.note);
+    // the face alone is no pull: nothing happens, and the line at the bottom says what to do
+    let n = a.project.recipe().len();
+    keys(&mut a, "5\n");
+    assert!(a.project.recipe().len() == n && a.note.contains("click the arrow"), "{}", a.note);
+    // (what the button Pull of the right click does)
+    a.take_the_arrow();
     keys(&mut a, "5\n");
     let v = bodies(&a);
     assert!(v.len() == 1 && (v[0] - 18000.0).abs() < 1e-6, "{v:?} {}", a.note);

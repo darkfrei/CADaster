@@ -124,13 +124,13 @@ pub(crate) fn modeling(o: &mut Vec<Entry>) {
             soon_line("Make a corner", ic("mod2d.corner", "sketch.extend"), "two lines trimmed or lengthened to meet"),
         ],
     );
+    ui_icon(o, t, g, "sketch.mirror", "Mirror", ic("mod2d.mirror", "sketch.mirror"), Row);
     more(
         o,
         t,
         g,
         vec![
             soon_line("Turn", ic("mod2d.turn", "model.turn"), "turn lines of the sketch about a point"),
-            soon_line("Mirror", ic("mod2d.mirror", "sketch.mirror"), "mirror lines of the sketch in a line"),
             soon_line("Scale", ic("mod2d.scale", "sketch.dimension"), "scale lines of the sketch"),
             soon_line("Copy in a row", ic("mod2d.pattern_row", "model.pattern_row"), "copies of sketch lines in a row"),
             soon_line("Copy in a ring", ic("mod2d.pattern_ring", "model.pattern_circle"), "copies of sketch lines round a point"),

@@ -520,7 +520,7 @@ pub(crate) fn check_value(key: &str, default: &str, typed: &str) -> Result<Strin
         "view.hover_info" => one_of(&["off", "short", "full"]),
         "mouse.frame" => one_of(&["ctrl", "shift", "left", "off"]),
         "mouse.frame_rule" => one_of(&["direction", "inside"]),
-        "mouse.no_snap_while_held" => one_of(&["ctrl", "alt", "shift"]),
+        "mouse.no_snap_while_held" => one_of(&["shift", "alt", "ctrl"]),
         "sheet.unfold_animation" | "sheet.edge_colors" => one_of(&["on", "off"]),
         "sheet.unfold_order" => one_of(&["together", "one_by_one"]),
         "sheet.library_file" => match !v.is_empty() && v.ends_with(".lua") && !v.contains(['/', '\\', ':']) {

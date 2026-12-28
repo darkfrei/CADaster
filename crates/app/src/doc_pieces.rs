@@ -1,34 +1,32 @@
-// `delete line <n> ... circle <n> ...`: single lines, arcs and circles leave the open sketch. A chain that loses a line stays as open
+// `delete line <n> ... circle <n> ... helper <n> ...`: single lines, arcs, circles and helper lines (doc_helpers.rs) leave the open sketch. A chain that loses a line stays as open
 // chains, what hung on a removed piece (its size, level, upright, lean, thread) goes with it. The others keep their numbers: a deleted one
 // keeps its place in the lists with the state GONE (doc.rs), so nothing that names lines by number breaks, and undo and old logs stay right.
 use super::*;
 
-/// the words after `delpiece`: the numbers of the lines and of the circles, sorted, each once
-fn asked(args: &[&str]) -> Result<(Vec<usize>, Vec<usize>), String> {
-    let (mut l, mut c, mut circle) = (vec![], vec![], false);
+/// the words after `delpiece`: the numbers of the lines, of the circles and of the endless helper lines, sorted, each once
+fn asked(args: &[&str]) -> Result<[Vec<usize>; 3], String> {
+    let (mut all, mut now) = ([vec![], vec![], vec![]], 0);
     for w in args {
         match *w {
-            "line" => circle = false,
-            "circle" => circle = true,
-            n => {
-                let n: usize = n.parse().map_err(|_| format!("delete: {n} is no number of a line or circle"))?;
-                if circle { &mut c } else { &mut l }.push(n);
-            }
+            "line" => now = 0,
+            "circle" => now = 1,
+            "helper" => now = 2,
+            n => all[now].push(n.parse().map_err(|_| format!("delete: {n} is no number of a line or circle"))?),
         }
     }
-    for v in [&mut l, &mut c] {
+    for v in &mut all {
         v.sort_unstable();
         v.dedup();
     }
-    if l.is_empty() && c.is_empty() {
-        return Err(String::from("delete: say which: delete line 2   or   delete circle 0"));
+    if all.iter().all(|v| v.is_empty()) {
+        return Err(String::from("delete: say which: delete line 2   or   delete circle 0   or   delete helper 1"));
     }
-    Ok((l, c))
+    Ok(all)
 }
 
 impl Step {
     // this chain without the removed lines: it falls into open chains, in the order of its points
-    fn cut_chain(&self, chain: &Closed, gone: &[usize], opened: &mut bool) -> Vec<Closed> {
+    pub(super) fn cut_chain(&self, chain: &Closed, gone: &[usize], opened: &mut bool) -> Vec<Closed> {
         let (ids, ring) = match chain {
             Closed::Path(ids) => (ids, true),
             Closed::Open(ids) => (ids, false),
@@ -62,13 +60,17 @@ impl Step {
     }
 
     fn delete_pieces(&mut self, args: &[&str]) -> Result<String, String> {
-        let (lines, circles) = asked(args)?;
+        let [lines, circles, helpers] = asked(args)?;
+        for &n in &helpers {
+            self.known_helper(n).map_err(|e| format!("delete: {e}"))?;
+        }
         for (circle, list) in [(false, &lines), (true, &circles)] {
             for &i in list {
                 self.known_piece(circle, i).map_err(|e| format!("delete: {e}"))?;
             }
         }
         let sized = lines.iter().filter(|&&l| self.len_rule[l].is_some()).count() + circles.iter().filter(|&&c| self.dia_rule[c].is_some()).count();
+        self.delete_helpers(&helpers);
         // a chain that lost a line becomes the chains it falls into, at the same place of the list
         let mut opened = false;
         let mut closed = vec![];
@@ -112,7 +114,7 @@ impl Step {
         self.freedom = self.sk.solve().freedom;
         self.refresh_regions()?;
         let named = |what: &str, v: &[usize]| (!v.is_empty()).then(|| format!("{what}{} {}", if v.len() > 1 { "s" } else { "" }, v.iter().map(|i| i.to_string()).collect::<Vec<_>>().join(", ")));
-        let what: Vec<String> = [named("line", &lines), named("circle", &circles)].into_iter().flatten().collect();
+        let what: Vec<String> = [named("line", &lines), named("circle", &circles), named("helper line", &helpers)].into_iter().flatten().collect();
         let mut said = format!("deleted {}", what.join(" and "));
         if sized > 0 {
             said += if sized == 1 { "; its size went with it" } else { "; their sizes went with them" };
@@ -129,7 +131,8 @@ impl Doc {
     /// piece; when it cannot be, nothing is changed
     pub(super) fn delete_pieces(&mut self, args: &[&str]) -> Result<String, String> {
         let said = self.step_mut().delete_pieces(args)?;
-        if self.steps.iter().any(|s| s.height.is_some()) {
+        // (a helper line is no part of an outline: the body stays as it is)
+        if args.iter().any(|w| matches!(*w, "line" | "circle")) && self.steps.iter().any(|s| s.height.is_some()) {
             self.sketch_changed(self.step().height.is_some()).map_err(|e| format!("delete: the body is made of this sketch and cannot be made without it: {e}. Nothing is changed"))?;
             return Ok(format!("{said}; {}", self.about()));
         }

@@ -46,6 +46,9 @@ pub(crate) static PANEL: Panel = Panel {
     },
     // a right click means no: all goes back to where it was
     right: |app| {
+        if app.move_two_back() {
+            return true;
+        }
         app.move_end(false);
         true
     },
@@ -84,6 +87,8 @@ fn clean(v: f64) -> f64 {
 struct Step {
     k: usize,
     by: f64,
+    /// a shift from a point to a point: its part along Y (`by` is the one along X)
+    up: f64,
     rows: Vec<usize>,
     /// how long the log was after it
     end: usize,
@@ -111,6 +116,8 @@ pub(crate) struct MoveTool {
     own: bool,
     /// pieces of the open sketch that were picked when the tool began: they are moved, no rows (piece_tool.rs)
     pub pieces: Option<crate::doc::Pieces>,
+    /// their way "2 points" is on, and the point it starts from, once that was clicked (move_points.rs)
+    pub two: Option<Option<[f64; 2]>>,
 }
 
 impl App {
@@ -125,10 +132,10 @@ impl App {
         if !self.move_open() {
             self.mode = Mode::Model;
             self.tool(Tool::Move);
-            self.mv.pieces = pieces;
+            (self.mv.pieces, self.mv.two) = (pieces, None);
         }
         if self.mv.pieces.is_some() {
-            self.note = String::from("move: drag an arrow (U or V of the sketch), or type numbers in the panel; Ctrl + click takes more pieces");
+            self.note = String::from("move: drag an arrow, type numbers in the panel, or press 2 points; Ctrl + click takes more pieces");
             return;
         }
         // (a new sketch is marked in the tree, but not as one of several: it is what shall move)
@@ -190,6 +197,7 @@ impl App {
             Sel::Circle(i) | Sel::Dia(i) => flip(&mut now.circles, i),
             Sel::End(i, end) if !now.ends.contains(&(i, end)) => now.ends.push((i, end)),
             Sel::End(i, end) => now.ends.retain(|e| *e != (i, end)),
+            Sel::Helper(i) => flip(&mut now.helpers, i),
             Sel::None => return true,
         }
         if !now.empty() {
@@ -219,7 +227,7 @@ impl App {
     pub(crate) fn move_total(&self, k: usize) -> f64 {
         let rows = if self.mv.pieces.is_some() { vec![] } else { self.movers() };
         let live = if self.mv.drag && self.mv.axis == Some(k) { self.mv.done } else { 0.0 };
-        clean(self.mv.steps.iter().filter(|s| s.k == k && s.rows == rows).map(|s| s.by).sum::<f64>() + live)
+        clean(self.mv.steps.iter().filter(|s| s.k == k && s.rows == rows).map(|s| s.by).sum::<f64>() + if k == 1 { self.mv.steps.iter().filter(|s| s.rows == rows).map(|s| s.up).sum() } else { 0.0 } + live)
     }
 
     /// the pivot on the screen and how far the mouse is from it
@@ -233,7 +241,7 @@ impl App {
     pub(crate) fn move_step(&self, k: usize) -> f64 {
         let px = |key: &str| self.set.n(key).max(1.0);
         match k {
-            _ if self.hold || self.mv.free => 0.0,
+            _ if self.steps_off() || self.mv.free => 0.0,
             0..=2 => shift_step(self.view.scale(self.size.0, self.size.1), px("move.shift_step_px")),
             _ => turn_step(self.move_lever().map_or(0.0, |l| l.1), px("move.turn_step_px")),
         }
@@ -368,7 +376,7 @@ impl App {
             let ok = self.run(&format!("movepiece{words} by {} {}", d[0], d[1]));
             self.mv.own = false;
             if ok {
-                self.mv.steps.push(Step { k, by, rows: vec![], end: self.project.recipe().len() });
+                self.mv.steps.push(Step { k, by, up: 0.0, rows: vec![], end: self.project.recipe().len() });
             }
             return;
         }
@@ -385,8 +393,20 @@ impl App {
         };
         self.mv.own = false;
         if ok {
-            self.mv.steps.push(Step { k, by, rows, end: self.project.recipe().len() });
+            self.mv.steps.push(Step { k, by, up: 0.0, rows, end: self.project.recipe().len() });
         }
+    }
+
+    /// the pieces go so that the point `a` arrives at `b`: one command
+    pub(crate) fn move_two_run(&mut self, a: [f64; 2], b: [f64; 2]) -> bool {
+        let Some(words) = self.move_pieces().map(|p| p.words()) else { return false };
+        self.mv.own = true;
+        let ok = self.run(&format!("movepiece{words} from {} {} to {} {}", a[0], a[1], b[0], b[1]));
+        self.mv.own = false;
+        if ok {
+            self.mv.steps.push(Step { k: 0, by: b[0] - a[0], up: b[1] - a[1], rows: vec![], end: self.project.recipe().len() });
+        }
+        ok
     }
 
     // the typed number is what its field shall show: the rows go the rest of the way.
@@ -415,6 +435,8 @@ impl App {
         match c {
             '0'..='9' | '.' | '-' => {
                 self.move_drop();
+                // (a number is for the typed way)
+                self.mv.two = None;
                 self.mv.axis.get_or_insert(0);
                 self.typed.push(c);
             }
@@ -433,6 +455,7 @@ impl App {
             '\n' if !self.typed.is_empty() => {
                 self.move_typed();
             }
+            '\x1b' if self.move_two_back() => {}
             '\n' | '\x1b' => return false,
             _ => {
                 self.move_drop();
@@ -478,7 +501,7 @@ impl App {
         };
         self.mv.axis = None;
         self.tool(Tool::Select);
-        self.mv.pieces = None;
+        (self.mv.pieces, self.mv.two) = (None, None);
     }
 
     /// how many fields the panel has: two for pieces of a sketch
@@ -492,6 +515,9 @@ impl App {
         let mut v = Self::head_boxes(x, y, panels::WIDE - 2.0);
         v.extend(FIELDS.iter().take(self.move_fields()).enumerate().map(|(k, f)| (x + 123.0, y + 30.0 + 26.0 * k as f64, 117.0, 22.0, *f)));
         v.push((x + 10.0, y + 266.0, 230.0, 22.0, "snap"));
+        if self.move_pieces().is_some() {
+            v.push((x + 10.0, y + 92.0, 230.0, 22.0, "points"));
+        }
         v
     }
 
@@ -520,8 +546,10 @@ impl App {
         let hit = self.move_boxes().into_iter().find(|b| sx >= b.0 && sx < b.0 + b.2 && sy >= b.1 && sy < b.1 + b.3);
         match hit.map(|b| b.4) {
             Some("snap") => self.mv.free = !self.mv.free,
+            Some("points") => self.move_two_set(self.mv.two.is_none()),
             Some(f) => {
                 self.typed.clear();
+                self.mv.two = None;
                 self.mv.axis = FIELDS.iter().position(|n| *n == f);
             }
             None => {}
@@ -552,7 +580,17 @@ impl App {
             let label = if pieces.is_some() { format!("Along {} mm", ["X", "Y"][k.min(1)]) } else if k < 3 { format!("Along {} mm", AXES[k]) } else { format!("Around {} deg", AXES[k - 3]) };
             c.letters(x as isize + 10, by as isize + 3, &label, dim);
             let value = if k == now && !self.typed.is_empty() { self.typed.clone() } else { short(self.move_total(k)) };
-            self.field(c, (bx, by, bw, bh), &value, k == now, if some { words } else { gone });
+            self.field(c, (bx, by, bw, bh), &value, k == now && !self.move_two(), if some { words } else { gone });
+        }
+        if let Some((bx, by, bw, bh, _)) = self.move_boxes().into_iter().find(|b| b.4 == "points") {
+            let two = self.move_two();
+            self.plate(c, (bx, by, bw, bh), "2 points: from, to", two, true);
+            let next = match self.mv.two {
+                None => "or drag an arrow, or type the way",
+                Some(None) => "next click: the point to start from",
+                Some(Some(_)) => "next click: the point it arrives at",
+            };
+            c.letters(x as isize + 10, by as isize + 28, next, if two { words } else { dim });
         }
         self.groove(c, x + 10.0, y + 190.0, 230.0);
         let step = |k: usize| match self.move_step(k) {
@@ -560,7 +598,7 @@ impl App {
             s => short(s),
         };
         let turn = match self.mv.axis {
-            _ if self.hold || self.mv.free => String::from("none"),
+            _ if self.steps_off() || self.mv.free => String::from("none"),
             Some(k) if self.mv.drag && k >= 3 => format!("{} deg", step(k)),
             _ => String::from("finer farther out"),
         };
@@ -573,7 +611,7 @@ impl App {
         for (i, l) in lines.iter().enumerate() {
             c.letters(x as isize + 10, (y + 196.0 + 20.0 * i as f64) as isize, l, dim);
         }
-        let on = !self.mv.free && !self.hold;
+        let on = !self.mv.free && !self.steps_off();
         for (bx, by, bw, bh, _) in self.move_boxes().into_iter().filter(|b| b.4 == "snap") {
             self.plate(c, (bx, by, bw, bh), if on { "Snap: on" } else { "Snap: off" }, on, true);
         }

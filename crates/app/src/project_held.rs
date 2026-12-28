@@ -72,7 +72,7 @@ struct Seen {
 }
 
 const DRAW: &[&str] = &["rect", "line", "poly", "polyarc", "chainarc", "ngon", "circle", "chain", "aux", "curves", "spline", "ellipse", "parabola", "conic"];
-const REDRAW: &[&str] = &["len", "dia", "moveline", "movecircle", "movepiece", "clear", "auxline", "auxcircle", "auxhelper", "delpiece", "delsize"];
+const REDRAW: &[&str] = &["len", "dia", "moveline", "movecircle", "movepiece", "mirrorpiece", "clear", "auxline", "auxcircle", "auxhelper", "auxset", "delpiece", "delsize"];
 const PULL: &[&str] = &["extrude", "revolve", "helix", "sheet", "conecut"];
 /// these change a row from outside: they fit a row that is not complete as well
 const OUTSIDE: &[&str] = &["pick", "hide", "show", "eye", "place", "turn", "color", "material", "standard", "threadform", "rename", "move", "delete", "up", "precision"];
@@ -80,6 +80,20 @@ const OUTSIDE: &[&str] = &["pick", "hide", "show", "eye", "place", "turn", "colo
 /// `revolve add|cut` changes the active part, also with a sketch that lies on no face
 fn turned_onto(canon: &str) -> bool {
     canon.starts_with("revolve") && (crate::pairs::has_word(canon, "add") || crate::pairs::has_word(canon, "cut"))
+}
+
+impl Project {
+    /// `aux helper <n> off` as the line that is kept: `delete helper <n>`. In a file (only programs up to 0.0.104 wrote it) the number
+    /// counts the lines that were left, as those programs did
+    pub(super) fn helper_off(&self, cmd: &str) -> Option<String> {
+        let w: Vec<&str> = cmd.split_whitespace().collect();
+        let n: usize = match w[..] {
+            ["aux", "helper", n, "off"] | ["aux", "off", "helper", n] => n.parse().ok()?,
+            _ => return None,
+        };
+        let n = if self.replaying && self.sketch_open() { self.doc().helpers().get(n).map_or(n, |h| h.0) } else { n };
+        Some(format!("delete helper {n}"))
+    }
 }
 
 impl Project {

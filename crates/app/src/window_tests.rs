@@ -318,9 +318,11 @@ fn a_polygon_with_typed_numbers_and_wrong_ones() {
     at(&mut a, 0.0, 0.0);
     enter(&mut a, "10");
     assert!(a.note.contains("height is missing"), "{}", a.note);
-    // a number and Enter with nothing begun still pulls the sketch
+    // a number and Enter with nothing begun pulls nothing; with Extrude on it does
     let mut b = app();
     go(&mut b, "rect from 0 0 to 10 10; key r; key 5; key enter");
+    assert!(vols(&b).is_empty() && b.note.contains("press Extrude first"), "{}", b.note);
+    go(&mut b, "key e; key 5; key enter");
     assert!(near(vols(&b)[0], 500.0), "{}", b.note);
 }
 

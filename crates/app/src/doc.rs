@@ -30,6 +30,11 @@ mod doc_join;
 mod doc_lean;
 #[path = "doc_curves.rs"]
 mod doc_curves;
+#[path = "doc_helpers.rs"]
+mod doc_helpers;
+pub(crate) use doc_helpers::{degrees_of, off_from, side_of, turned, HelperLine};
+#[path = "doc_mirror.rs"]
+mod doc_mirror;
 #[path = "doc_move.rs"]
 mod doc_move;
 pub(crate) use doc_move::Pieces;
@@ -161,7 +166,7 @@ struct Step {
     /// center point and radius number
     circles: Vec<(usize, usize)>,
     closed: Vec<Closed>,
-    /// helper lines: a point and a direction of length 1
+    /// helper lines: a point and a direction of length 1; one that was deleted keeps its place with the direction 0 0 (doc_helpers.rs)
     aux: Vec<([f64; 2], [f64; 2])>,
     /// one state per line (same numbers as `lines`) and per circle: 0 real, 1 auxiliary (short
     /// dashes), 2 centre line (dash-dot). Both others are never part of an outline. The flag
@@ -1641,8 +1646,9 @@ impl Doc {
         self.step_mut().aux.extend(ORIGIN_LINES);
     }
 
-    pub fn aux(&self) -> &[([f64; 2], [f64; 2])] {
-        &self.step().aux
+    /// the helper lines that are there (their numbers: `helpers` in doc_helpers.rs)
+    pub fn aux(&self) -> Vec<([f64; 2], [f64; 2])> {
+        self.helpers().into_iter().map(|h| h.1).collect()
     }
 
     /// true: line (circle) i of the open sketch is auxiliary
@@ -1677,8 +1683,8 @@ impl Doc {
                 parts.push(format!("{kind} circles {}", nums(&s.aux_circles, k)));
             }
         }
-        if !s.aux.is_empty() {
-            let h: Vec<String> = s.aux.iter().enumerate().map(|(i, (p, d))| format!("{i}: through {} {} dir {} {}", short(p[0]), short(p[1]), short(d[0]), short(d[1]))).collect();
+        if !self.helpers().is_empty() {
+            let h: Vec<String> = self.helpers().iter().map(|(i, (p, d))| format!("{i}: through {} {} dir {} {}", short(p[0]), short(p[1]), short(d[0]), short(d[1]))).collect();
             parts.push(format!("helper lines {}", h.join("; ")));
         }
         parts.join("; ")
@@ -2594,6 +2600,7 @@ impl Doc {
             "fillet" => self.fillet_words(args),
             "deface" => self.delete_words(args),
             "movepiece" => self.move_pieces(args),
+            "mirrorpiece" => self.mirror_pieces(args),
             "delpiece" => self.delete_pieces(args),
             "delsize" => self.delete_sizes(args),
             "shiftface" => self.move_words(args),
@@ -2657,19 +2664,9 @@ impl Doc {
                 }
                 Ok(said)
             }
-            // auxhelper <n>: takes helper line n away (the later ones move up by one)
-            "auxhelper" => {
-                let n = args.first().and_then(|s| s.parse::<usize>().ok()).ok_or("aux helper needs the number of a helper line")?;
-                let count = self.step().aux.len();
-                if n >= count {
-                    return Err(match count {
-                        0 => String::from("this sketch has no helper lines"),
-                        c => format!("there is no helper line {n}: they are 0 to {}", c - 1),
-                    });
-                }
-                self.step_mut().aux.remove(n);
-                Ok(format!("helper line {n} is gone; the later ones are numbered one lower"))
-            }
+            // the line of older files that takes a helper line away, and the words for one that is there (doc_helpers.rs)
+            "auxhelper" => self.old_helper_off(args),
+            "auxset" => self.set_helper(args),
             _ => {
                 // a trailing `aux` makes the drawn thing auxiliary
                 let (args, flag) = match args.split_last() {

@@ -33,6 +33,7 @@ impl App {
             && match what {
                 Sel::Line(i) | Sel::End(i, _) | Sel::Size(i) => self.sketch_doc().line_aux(i),
                 Sel::Circle(i) | Sel::Dia(i) => self.sketch_doc().circle_aux(i),
+                Sel::Helper(_) => true,
                 Sel::None => false,
             }
     }

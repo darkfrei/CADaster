@@ -1362,9 +1362,15 @@ fn grouped(v: &'static Verb, t: &[String]) -> Option<(Vec<(&'static str, Node)>,
     // a word that another command with this first word knows, and this one does not: it is that other one (`array row A apart`)
     let first = v.head.split_whitespace().next();
     let others: Vec<&str> = VERBS.iter().filter(|o| o.head.split_whitespace().next() == first).flat_map(words_of).filter(|w| !known.contains(w)).collect();
+    // the first word of a value may be a name of the command too: `mirrorpiece line 1 about line 2`
+    let opens = |of: &str, w: &str| v.names.iter().any(|n| old_word(n) == Some(of) && matches!(&n.kind, Kind::Spelled(all) if all.iter().any(|s| s.forms.iter().any(|f| f.split(' ').next() == Some(w)))));
     while i < t.len() {
         let w = &t[i];
         i += 1;
+        if let Some(Some((_, more))) = groups.last_mut().filter(|g| g.as_ref().is_some_and(|g| g.1.is_empty() && opens(&g.0, w))) {
+            more.push(w.clone());
+            continue;
+        }
         if ends.contains(&w.as_str()) {
             groups.push(Some((w.clone(), t[i..].to_vec())));
             break;

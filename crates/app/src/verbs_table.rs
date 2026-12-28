@@ -75,6 +75,12 @@ const OUTLINE: Kind = Either(&[
     ]),
 ]);
 
+/// a straight line of the open sketch
+const ONE_LINE: Kind = Spelled(&[
+    Spelling { kind: "line", forms: &["line $id"], names: &[must("id", Whole, Old::Here, "a drawn line, straight")] },
+    Spelling { kind: "helper", forms: &["helper $id"], names: &[must("id", Whole, Old::Here, "an endless helper line")] },
+]);
+
 /// what lies where a sketch is made
 const WHERE: Kind = Choice(&[
     Variant { kind: "xy", fixed: &[("xy", "")], names: &[] },
@@ -454,7 +460,13 @@ pub(crate) const VERBS: &[Verb] = &[
     verb!("sketch":"remove_helper", "aux", ["off"], &[
         must("helper", Whole, Old::As("helper"), "its number, from 0"),
         IN_SKETCH,
-    ], NONE, &[], "takes a helper line away", "sketch:remove_helper { helper = 0 }"),
+    ], NONE, &[], "takes a helper line away, as before 0.0.105 (now sketch:delete_helpers)", "sketch:remove_helper { helper = 0 }"),
+    verb!("sketch":"turn_helper", "aux", [], &[
+        must("helper", Whole, Old::As("helper"), "its number, from 0"),
+        must("turn", Num, Old::As("turn"), "by how many degrees, counter-clockwise"),
+        must("about", XY, Old::As("about"), "the point it turns about"),
+        IN_SKETCH,
+    ], NONE, &["helper", "turn", "about"], "turns a helper line", "sketch:turn_helper { helper = 0, turn = 30, about = {0, 0} }"),
     verb!("sketch":"style", "aux", [], &[
         may("lines", Commas, Old::As("lines"), "their numbers, from 0"),
         may("circles", Commas, Old::As("circles"), "their numbers, from 0"),
@@ -494,19 +506,35 @@ pub(crate) const VERBS: &[Verb] = &[
         may("circles", Wholes, Old::As("circle"), "their numbers, from 0"),
         may("starts", Wholes, Old::As("start"), "of these lines only the first end moves"),
         may("ends", Wholes, Old::As("end"), "of these lines only the last end moves"),
-        must("by", WAY2, Old::As("by"), "mm"),
+        may("helpers", Wholes, Old::As("helper"), "endless helper lines; they stay parallel to themselves"),
+        may("by", WAY2, Old::As("by"), "mm"),
+        may("from", XY, Old::As("from"), "or: this point of the sketch"),
+        may("to", XY, Old::As("to"), "arrives here"),
         IN_SKETCH,
-    ], NONE, &[], "moves single pieces; lines that hang on them stretch", "sketch:move_pieces { lines = {1}, by = {5, 0} }"),
+    ], &[&["by", "from"]], &[], "moves single pieces; lines that hang on them stretch", "sketch:move_pieces { lines = {1}, by = {5, 0} }"),
+    verb!("sketch":"mirror_pieces", "mirrorpiece", [], &[
+        may("lines", Wholes, Old::As("line"), "their numbers, from 0"),
+        may("circles", Wholes, Old::As("circle"), "their numbers, from 0"),
+        may("helpers", Wholes, Old::As("helper"), "endless helper lines"),
+        must("about", ONE_LINE, Old::As("about"), "the line they are mirrored about"),
+        IN_SKETCH,
+    ], NONE, &[], "adds mirror images of pieces; nothing ties them to the pieces", "sketch:mirror_pieces { lines = {1, 2}, about = {\"helper\", id = 1} }"),
     // (the lines or the circles must be said: `delete` alone is row:delete)
     verb!("sketch":"delete_lines", "delete", [], &[
         must("lines", Wholes, Old::As("line"), "their numbers, from 0"),
         may("circles", Wholes, Old::As("circle"), "circles that go with them"),
+        may("helpers", Wholes, Old::As("helper"), "endless helper lines that go with them"),
         IN_SKETCH,
     ], NONE, &[], "deletes lines and arcs of the sketch", "sketch:delete_lines { lines = {0, 1} }"),
     verb!("sketch":"delete_circles", "delete", [], &[
         must("circles", Wholes, Old::As("circle"), "their numbers, from 0"),
+        may("helpers", Wholes, Old::As("helper"), "endless helper lines that go with them"),
         IN_SKETCH,
     ], NONE, &[], "deletes circles of the sketch", "sketch:delete_circles { circles = {0} }"),
+    verb!("sketch":"delete_helpers", "delete", [], &[
+        must("helpers", Wholes, Old::As("helper"), "their numbers, from 0; the others keep theirs"),
+        IN_SKETCH,
+    ], NONE, &[], "deletes endless helper lines of the sketch", "sketch:delete_helpers { helpers = {0} }"),
     verb!("sketch":"delete_sizes", "delete size", [], &[
         may("lines", Wholes, Old::As("line"), "of these lines, from 0"),
         may("circles", Wholes, Old::As("circle"), "of these circles, from 0"),

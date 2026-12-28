@@ -20,6 +20,9 @@
 use std::collections::HashSet;
 
 /// a name that takes all words up to the next known name
+#[path = "pairs_pieces.rs"]
+mod pairs_pieces;
+
 pub(crate) const REST: usize = usize::MAX;
 
 pub(crate) struct Ctx {
@@ -443,15 +446,15 @@ fn circle(args: &[String]) -> Result<Norm, String> {
 
 const AUX: Form = Form {
     cmd: "aux",
-    example: "aux at 0 0 dir 1 1   |   aux line 3 [off|centre]   |   aux lines 1,2,5 [off]   |   aux circle 0 [off]   |   aux helper 2 off",
-    names: &[("at", 2), ("dir", 2), ("line", 1), ("lines", REST), ("circle", 1), ("circles", REST), ("helper", 1), ("mode", 1), ("on", 0), ("off", 0), ("centre", 0)],
+    example: "aux at 0 0 dir 1 1   |   aux line 3 [off|centre]   |   aux lines 1,2,5 [off]   |   aux circle 0 [off]   |   aux helper 2 turn 30 about 0 0   |   delete helper 2",
+    names: &[("at", 2), ("dir", 2), ("line", 1), ("lines", REST), ("circle", 1), ("circles", REST), ("helper", 1), ("mode", 1), ("on", 0), ("off", 0), ("centre", 0), ("turn", 1), ("about", 2)],
     repeat: NO,
     text: &["line", "lines", "circle", "circles", "helper", "mode"],
 };
 
 /// `aux at X Y dir DX DY`: an endless helper line. `aux line 3 [off]`, `aux lines 1,2,5 [off]`,
-/// `aux circle 0 [off]`: the auxiliary flag of drawn things. `aux helper 2 off`: takes a helper
-/// line away. (`aux mode on|off` is read by the window before it gets here.)
+/// `aux circle 0 [off]`: the auxiliary flag of drawn things. `aux helper 2 off`: `delete helper 2`
+/// as it was written before. (`aux mode on|off` is read by the window before it gets here.)
 fn aux(args: &[String]) -> Result<Norm, String> {
     let f = &AUX;
     let p = parse(f, args)?;
@@ -478,8 +481,9 @@ fn aux(args: &[String]) -> Result<Norm, String> {
     }
     if let Some(h) = p.one("helper") {
         if !p.has("off") {
-            return Err(refuse(f, "a helper line can only be taken away: aux helper <n> off"));
+            return pairs_pieces::helper_set(&p, h);
         }
+        // (project.rs, helper_off: it is run and kept as delete helper <n>)
         o.put("helper", vec![h.to_string()]);
         o.put("off", vec![]);
         return Ok(o.finish("aux", format!("auxhelper {h}")));
@@ -524,29 +528,6 @@ fn moving(cmd: &'static str, args: &[String]) -> Result<Norm, String> {
     let r = need(f, &p, row, &mut o)?;
     o.put("by", d.to_vec());
     Ok(o.finish(cmd, format!("{cmd} {r} {} {}", d[0], d[1])))
-}
-
-const MOVEPIECE: Form = Form { cmd: "movepiece", example: "movepiece line 1 2 circle 0 by 5 -3   or   movepiece end 3 by 0 10", names: &[("line", REST), ("circle", REST), ("start", REST), ("end", REST), ("by", 2)], repeat: NO, text: NO };
-
-// pieces of the open sketch: lines, circles, single ends of lines (doc_move.rs)
-fn move_piece(args: &[String]) -> Result<Norm, String> {
-    let f = &MOVEPIECE;
-    let p = parse(f, args)?;
-    let mut o = Out::new();
-    for name in ["line", "circle", "start", "end"] {
-        let mut n = p.get(name).cloned().unwrap_or_default().iter().map(|w| w.parse::<usize>().map_err(|_| refuse(f, &format!("{w} is no number of a {}", if name == "circle" { "circle" } else { "line" })))).collect::<Result<Vec<_>, _>>()?;
-        n.sort_unstable();
-        n.dedup();
-        if !n.is_empty() {
-            o.put(name, n.iter().map(|n| n.to_string()).collect());
-        }
-    }
-    if o.items.is_empty() {
-        return Err(refuse(f, "say what moves: line, circle, start or end with numbers"));
-    }
-    o.put("by", p.get("by").cloned().ok_or_else(|| refuse(f, "by is missing"))?);
-    let pos = format!("movepiece {}", o.items.iter().map(|(n, v)| format!("{n} {}", v.join(" "))).collect::<Vec<_>>().join(" "));
-    Ok(o.finish("movepiece", pos))
 }
 
 const MARK: Form = Form { cmd: "mark", example: "mark name A at 15 20   or   mark name A off", names: &[("name", REST), ("at", 2), ("off", 0)], repeat: NO, text: &["name"] };
@@ -1839,7 +1820,7 @@ pub(crate) fn normalize(cmd: &str, c: &Ctx) -> Result<Option<Norm>, String> {
     }
     // faces of a body, not rows of the tree (deleting.rs)
     // lines and circles of the open sketch (doc_pieces.rs)
-    if name == "delpiece" || (name == "delete" && args.first().is_some_and(|a| matches!(a.as_str(), "line" | "circle"))) {
+    if name == "delpiece" || (name == "delete" && args.first().is_some_and(|a| matches!(a.as_str(), "line" | "circle" | "helper"))) {
         let words = args.join(" ");
         return Ok(Some(Norm { canon: format!("delete {words}"), pos: format!("delpiece {words}"), defaults: vec![] }));
     }
@@ -1873,7 +1854,7 @@ pub(crate) fn normalize(cmd: &str, c: &Ctx) -> Result<Option<Norm>, String> {
     if name == "revolve" && args.iter().any(|a| a == "add" || a == "cut") {
         return revolve(args).map(Some);
     }
-    let known = matches!(name.as_str(), "rect" | "line" | "poly" | "chain" | "ngon" | "circle" | "spline" | "ellipse" | "parabola" | "conic" | "aux" | "len" | "dia" | "moveline" | "movecircle" | "movepiece" | "mark" | "sketch" | "extrude" | "helix" | "chamfer" | "conecut" | "make" | "hole" | "fillet" | "edges" | "place" | "turn");
+    let known = matches!(name.as_str(), "rect" | "line" | "poly" | "chain" | "ngon" | "circle" | "spline" | "ellipse" | "parabola" | "conic" | "aux" | "len" | "dia" | "moveline" | "movecircle" | "movepiece" | "mirrorpiece" | "mark" | "sketch" | "extrude" | "helix" | "chamfer" | "conecut" | "make" | "hole" | "fillet" | "edges" | "place" | "turn");
     if !known {
         return Ok(None);
     }
@@ -1894,7 +1875,8 @@ pub(crate) fn normalize(cmd: &str, c: &Ctx) -> Result<Option<Norm>, String> {
         "dia" => size_of("dia", args),
         "moveline" => moving("moveline", args),
         "movecircle" => moving("movecircle", args),
-        "movepiece" => move_piece(args),
+        "movepiece" => pairs_pieces::move_piece(args),
+        "mirrorpiece" => pairs_pieces::mirror_piece(args),
         "mark" => mark(args),
         "sketch" => sketch(args),
         "extrude" => extrude(args, c),

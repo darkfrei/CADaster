@@ -15,13 +15,13 @@ type V3 = [f64; 3];
 const PLANE: &str = "sketch at 10 0 5 direction 1 0 1   or   sketch at 10 0 5 towards 40 0 35   (also: sketch add|cut at ..., origin_lines on|off, name <text>)";
 const ROD: &str = "cylinder from 0 0 0 to 30 0 40 diameter 10   or, a tube:   cylinder from 0 0 0 to 30 0 40 diameter 10 inner 6 name Rail";
 
-fn dot(a: V3, b: V3) -> f64 {
+pub(crate) fn dot(a: V3, b: V3) -> f64 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
-fn cross(a: V3, b: V3) -> V3 {
+pub(crate) fn cross(a: V3, b: V3) -> V3 {
     [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
 }
-fn unit(v: V3) -> Option<V3> {
+pub(crate) fn unit(v: V3) -> Option<V3> {
     let l = dot(v, v).sqrt();
     (l.is_finite() && l > num!(guard.direction.boolean)).then(|| v.map(|x| x / l))
 }
@@ -55,7 +55,7 @@ fn three(w: &[String], i: usize) -> Option<V3> {
     let v: Vec<f64> = w.get(i + 1..i + 4)?.iter().map(|x| x.replace(',', ".").parse::<f64>().ok().filter(|v| v.is_finite())).collect::<Option<_>>()?;
     Some([v[0], v[1], v[2]])
 }
-fn text(v: V3) -> String {
+pub(crate) fn text(v: V3) -> String {
     v.map(num_text).join(" ")
 }
 

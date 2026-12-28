@@ -380,6 +380,9 @@ impl App {
 
     /// the letter of a key that means something only while a shape is drawn (settings keys.line_arc ...)
     pub(crate) fn drawing_action(&self, key: &str) -> Option<char> {
+        if self.mode == Mode::Sketch && self.tool == Tool::Spline && self.set.s("keys.smooth_end").eq_ignore_ascii_case(key) {
+            return Some(crate::curve_tool::SMOOTH_KEY);
+        }
         if self.mode != Mode::Sketch || self.pending.is_empty() {
             return None;
         }

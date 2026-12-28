@@ -1235,3 +1235,23 @@ Calls of a show (`ui:`):
 - `code("line"|"panel"|"off")`: how much of the script is seen.
 
 Changed: `size <w> <h>` sizes the real window and is kept (`window.width`, `window.height`); several commands in one typed line are separated by `;`; `key paste` and `key copy` do what Ctrl+V and Ctrl+C do.
+
+## Added in 0.0.106 (sketch: move by two points, mirror, helper lines as pieces)
+
+Under "Sketch":
+
+| Command | What it does |
+|---|---|
+| `movepiece line <n> <n> circle <n> start <n> end <n> helper <n> from <x> <y> to <x> <y>` | shifts the pieces so that the first point arrives at the second |
+| `movepiece ... helper <n> <n> by <x> <y>` | moves helper lines, each stays parallel to itself |
+| `mirrorpiece line <n> <n> circle <n> helper <n> about line <n>\|helper <n>` | adds mirror images of these pieces; nothing ties them to the originals |
+| `delete helper <n> <n>` | endless helper lines go (also together: `delete line 1 circle 0 helper 2`); the others keep their numbers |
+| `aux helper <n> turn <degrees> about <x> <y>` | turns a helper line about a point, counter-clockwise |
+| `aux helper <n> off` | as before, but the number is the lasting one; it is written down as `delete helper <n>` |
+
+In the form space:verb: `sketch:mirror_pieces { lines = {1, 2}, about = {"helper", id = 1} }`, `sketch:delete_helpers`, `sketch:turn_helper`;
+`from`, `to` and `helpers` in `sketch:move_pieces`; `helpers` in `sketch:delete_lines` and `sketch:delete_circles`.
+
+Script: `key <name>`: enter, tab, esc, back, delete, f1, up, down, left, right; else one letter or digit, or `u+` and the number of a key.
+
+Settings: `keys.smooth_end` (Space), `mouse.no_snap_while_held` (now shift), `colors.helper_over`, `colors.helper_selected`, `colors.point_over`, `colors.size_over` (both themes).

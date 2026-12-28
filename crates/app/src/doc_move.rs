@@ -1,4 +1,4 @@
-// `movepiece line <n> ... circle <n> ... start <n> ... end <n> ... by <u> <v>`: pieces of the open sketch go by a way.
+// `movepiece line <n> ... circle <n> ... start <n> ... end <n> ... helper <n> ... by <u> <v>`: pieces of the open sketch go by a way.
 //
 //   WHAT FOLLOWS   the points of the named pieces move; `start` and `end` name one end of a line, a corner. Every other line that has an
 //                  end on such a point stretches: its other end stays. That counts also for a line drawn by itself whose end lies
@@ -15,17 +15,24 @@ pub(crate) struct Pieces {
     pub circles: Vec<usize>,
     /// (line, its end: else its start)
     pub ends: Vec<(usize, bool)>,
+    /// endless helper lines (doc_helpers.rs)
+    pub helpers: Vec<usize>,
 }
 
 impl Pieces {
     pub(crate) fn empty(&self) -> bool {
+        self.lines.is_empty() && self.circles.is_empty() && self.ends.is_empty() && self.helpers.is_empty()
+    }
+
+    /// helper lines are no part of an outline: nothing hangs on them
+    pub(crate) fn only_helpers(&self) -> bool {
         self.lines.is_empty() && self.circles.is_empty() && self.ends.is_empty()
     }
 
     /// " line 0 2 circle 1 end 3"
     pub(crate) fn words(&self) -> String {
         let pick = |end: bool| self.ends.iter().filter(|e| e.1 == end).map(|e| e.0).collect::<Vec<_>>();
-        [("line", self.lines.clone()), ("circle", self.circles.clone()), ("start", pick(false)), ("end", pick(true))].into_iter().filter(|w| !w.1.is_empty()).map(|(w, l)| format!(" {w}{}", l.iter().map(|n| format!(" {n}")).collect::<String>())).collect()
+        [("line", self.lines.clone()), ("circle", self.circles.clone()), ("start", pick(false)), ("end", pick(true)), ("helper", self.helpers.clone())].into_iter().filter(|w| !w.1.is_empty()).map(|(w, l)| format!(" {w}{}", l.iter().map(|n| format!(" {n}")).collect::<String>())).collect()
     }
 }
 
@@ -34,15 +41,16 @@ fn read(args: &[&str]) -> Result<(Pieces, [f64; 2]), String> {
     let (mut p, mut by, mut word) = (Pieces::default(), vec![], "");
     for w in args {
         match *w {
-            "line" | "circle" | "start" | "end" | "by" => word = w,
+            "line" | "circle" | "start" | "end" | "helper" | "by" => word = w,
             v if word == "by" => by.push(v.parse::<f64>().ok().filter(|v| v.is_finite()).ok_or(format!("movepiece: {v} is no number"))?),
             v => {
                 let n: usize = v.parse().map_err(|_| format!("movepiece: {v} is no number of a line or circle"))?;
                 match word {
                     "line" => p.lines.push(n),
                     "circle" => p.circles.push(n),
+                    "helper" => p.helpers.push(n),
                     "start" | "end" => p.ends.push((n, word == "end")),
-                    _ => return Err(String::from("movepiece: say what moves: movepiece line 1 by 5 0   (line, circle, start, end)")),
+                    _ => return Err(String::from("movepiece: say what moves: movepiece line 1 by 5 0   (line, circle, start, end, helper)")),
                 }
             }
         }
@@ -107,9 +115,10 @@ impl Step {
         Ok(())
     }
 
-    fn move_pieces(&mut self, p: &Pieces, by: [f64; 2]) -> Result<String, String> {
-        let points = self.points_moved(p)?;
-        for &q in &points {
+    /// these points go by a way and no other: a line that leans then is not level or upright any more, a set size takes the new length of
+    /// its line. Those lines, with their length. (`solve` comes after it)
+    fn shift_points(&mut self, points: &[usize], by: [f64; 2]) -> Result<Vec<(usize, f64)>, String> {
+        for &q in points {
             let (x, y) = self.sk.at(q);
             self.sk.move_to(q, x + by[0], y + by[1]);
         }
@@ -134,7 +143,7 @@ impl Step {
                     let now = (p.0 - q.0).hypot(p.1 - q.1);
                     if !same(now, v) {
                         self.sk.set_rule(k, Rule::Dist(a, b, now));
-                        sized.extend(self.lines_there().filter(|&l| self.len_rule[l] == Some(k)).map(|l| format!("line {l} is {} mm now", short(now))));
+                        sized.extend(self.lines_there().filter(|&l| self.len_rule[l] == Some(k)).map(|l| (l, now)));
                     }
                 }
                 _ => {}
@@ -143,6 +152,19 @@ impl Step {
         if !loose.is_empty() {
             self.without_rules(&loose)?;
         }
+        Ok(sized)
+    }
+
+    fn move_pieces(&mut self, p: &Pieces, by: [f64; 2]) -> Result<String, String> {
+        for &n in &p.helpers {
+            self.known_helper(n).map_err(|e| format!("movepiece: {e}"))?;
+        }
+        self.move_helpers(&p.helpers, by);
+        if p.only_helpers() {
+            return Ok(format!("moved by {} {} mm", short(by[0]), short(by[1])));
+        }
+        let points = self.points_moved(p)?;
+        let sized: Vec<String> = self.shift_points(&points, by)?.iter().map(|(l, v)| format!("line {l} is {} mm now", short(*v))).collect();
         let r = self.sk.solve();
         match r.status {
             Status::Solved => {}
@@ -160,6 +182,12 @@ impl Doc {
     pub(super) fn move_pieces(&mut self, args: &[&str]) -> Result<String, String> {
         let (p, by) = read(args)?;
         let said = self.step_mut().move_pieces(&p, by)?;
+        if p.only_helpers() {
+            return Ok(match p.helpers[..] {
+                [n] => format!("{said}: helper line {n} runs {} now", self.helper_words(n)),
+                _ => said,
+            });
+        }
         if self.steps.iter().any(|s| s.height.is_some()) {
             self.sketch_changed(self.step().height.is_some())?;
             return Ok(format!("{said}; {}", self.about()));

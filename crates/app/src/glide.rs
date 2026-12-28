@@ -1,9 +1,10 @@
 // THE VIEW THAT GLIDES. A change of the view may take a time: `app.view` is always what is SHOWN (painting, picking and catching read it)
-// and goes to a GOAL, quick at first with a soft landing. Today only the wheel does this (view.zoom_seconds); another change of the view
-// hands `start` its own path and its own time.
+// and goes to a GOAL, quick at first with a soft landing: the wheel (view.zoom_seconds), and (not handed over yet: `App::later`) what the program itself changes: a sketch
+// that is looked at, a side view, the corner, fit. The second is found by comparing the view before and after a key, a click or a command
+// (`glide_ends`, `glide_from`). A drag of the mouse and the arrow keys are at once.
 //
-//   who glides   the wheel of the mouse in a window, and a script that said `anim window on`. Every other `wheel`, and `shot`, are at
-//                the goal at once
+//   who glides   the hand in a window (the wheel of the mouse), and a script that said `anim window on`. Everything else, and `shot`,
+//                are at the goal at once
 //   clock        the wheel of the mouse: the clock of the machine; a script: only `tick <seconds>`; a show: its own clock (show.rs),
 //                which also pauses and goes at its pace
 //   ends         at its goal before a press of a mouse button or of a key. It is dropped, the view staying as it is, when something else
@@ -172,7 +173,90 @@ pub(crate) fn before_picture(app: &mut App) {
     }
 }
 
+/// how long the way of a view takes that the program itself changes. (It becomes the setting view.glide_seconds when `App::later` goes)
+const SECONDS: f64 = 0.3;
+
+type Turn = [[f64; 3]; 3];
+
+// the part e of the shortest turn from a to b. None: one of them is a mirror image of the other
+fn turned(a: &Turn, b: &Turn, e: f64) -> Option<Turn> {
+    // what takes a to b
+    let r: Turn = [0, 1, 2].map(|i| [0, 1, 2].map(|j| (0..3).map(|k| b[i][k] * a[j][k]).sum()));
+    let det = r[0][0] * (r[1][1] * r[2][2] - r[1][2] * r[2][1]) - r[0][1] * (r[1][0] * r[2][2] - r[1][2] * r[2][0]) + r[0][2] * (r[1][0] * r[2][1] - r[1][1] * r[2][0]);
+    if det < 0.0 {
+        return None;
+    }
+    // as four numbers: one for the angle, three for the axis (the largest of them is found first)
+    let trace = r[0][0] + r[1][1] + r[2][2];
+    let k = (0..3).fold(0, |k, i| if r[i][i] > r[k][k] { i } else { k });
+    let q = if trace > r[k][k] {
+        [1.0 + trace, r[2][1] - r[1][2], r[0][2] - r[2][0], r[1][0] - r[0][1]]
+    } else {
+        let (i, j) = ((k + 1) % 3, (k + 2) % 3);
+        let mut q = [r[j][i] - r[i][j], 0.0, 0.0, 0.0];
+        q[1 + k] = 1.0 + r[k][k] - r[i][i] - r[j][j];
+        q[1 + i] = r[i][k] + r[k][i];
+        q[1 + j] = r[j][k] + r[k][j];
+        q
+    };
+    let q = if q[0] < 0.0 { q.map(|v| 0.0 - v) } else { q };
+    let side = (q[1] * q[1] + q[2] * q[2] + q[3] * q[3]).sqrt();
+    if side <= num!(guard.division.window) * q[0] {
+        return Some(*b);
+    }
+    let n = [q[1] / side, q[2] / side, q[3] / side];
+    let (s, c) = (2.0 * side.atan2(q[0]) * e).sin_cos();
+    let m: Turn = [
+        [c + n[0] * n[0] * (1.0 - c), n[0] * n[1] * (1.0 - c) - n[2] * s, n[0] * n[2] * (1.0 - c) + n[1] * s],
+        [n[1] * n[0] * (1.0 - c) + n[2] * s, c + n[1] * n[1] * (1.0 - c), n[1] * n[2] * (1.0 - c) - n[0] * s],
+        [n[2] * n[0] * (1.0 - c) - n[1] * s, n[2] * n[1] * (1.0 - c) + n[0] * s, c + n[2] * n[2] * (1.0 - c)],
+    ];
+    Some([0, 1, 2].map(|i| [0, 1, 2].map(|j| (0..3).map(|k| m[i][k] * a[k][j]).sum())))
+}
+
+/// the view at the part e (0 to 1) of the way from a to b: the shortest turn, the zoom by equal factors
+pub(crate) fn between(a: &View, b: &View, e: f64) -> View {
+    if e >= 1.0 {
+        return b.clone();
+    }
+    let mix = |p: f64, q: f64| p + (q - p) * e;
+    View {
+        turn: turned(&a.turn, &b.turn, e).unwrap_or(b.turn),
+        zoom: a.zoom * (b.zoom / a.zoom).powf(e),
+        middle: [0, 1, 2].map(|k| mix(a.middle[k], b.middle[k])),
+        shift: [0, 1].map(|k| mix(a.shift[k], b.shift[k])),
+        span: mix(a.span, b.span),
+    }
+}
+
+/// a script that said `anim window on`: the view before a command that may put it elsewhere. The hands of a script on the view (the
+/// wheel, a drag) and what only looks are not among them
+pub(crate) fn before_command(app: &mut App, cmd: &str) -> Option<View> {
+    let word = cmd.split_whitespace().next().unwrap_or("");
+    let looks = matches!(word, "wheel" | "tick" | "anim" | "shot" | "size" | "move" | "drag" | "rdrag" | "mdrag" | "log");
+    (app.later && app.glide.scripted && !looks).then(|| app.glide_ends())
+}
+
 impl App {
+    /// a key, a click or a command begins: a way that runs is at its goal. The view as it is now, for `glide_from`
+    pub(crate) fn glide_ends(&mut self) -> View {
+        finish(self);
+        self.view.clone()
+    }
+
+    /// ... and is done: when it put the view elsewhere, the view goes there from where it was. So nothing that
+    /// changes the view has to know of this. `hand`: in the window, by the clock of the machine; else a script with `anim window on`
+    pub(crate) fn glide_from(&mut self, was: View, hand: bool) {
+        if !self.later || self.glide.run.is_some() || same(&was, &self.view) {
+            return;
+        }
+        let goal = std::mem::replace(&mut self.view, was.clone());
+        let seconds = SECONDS;
+        let before = std::mem::replace(&mut self.glide.hand, hand);
+        start(self, seconds, move |part| between(&was, &goal, part));
+        self.glide.hand = before;
+    }
+
     /// turns the view by degrees (the arrow keys)
     pub fn turn(&mut self, right: f64, down: f64) {
         finish(self);

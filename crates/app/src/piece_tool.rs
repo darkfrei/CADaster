@@ -12,6 +12,9 @@ use crate::app::{dist, App, Mode, Sel, Tool};
 use crate::catching::Caught;
 use crate::doc::{short, Pieces};
 use crate::handle::{Handle, State};
+use crate::helper_tool::MENU_TURN;
+use crate::mirror_tool::MENU_MIRROR;
+use crate::move_points::MENU_POINTS;
 use crate::moving::Over;
 use crate::regions::Piece;
 use crate::view::{Canvas, CHAR_W};
@@ -85,6 +88,7 @@ impl App {
                 Sel::Line(i) => p.lines.push(i),
                 Sel::Circle(i) => p.circles.push(i),
                 Sel::End(i, end) => p.ends.push((i, end)),
+                Sel::Helper(i) => p.helpers.push(i),
                 Sel::Size(_) | Sel::Dia(_) | Sel::None => {}
             }
         }
@@ -99,6 +103,7 @@ impl App {
             Sel::End(i, end) => format!("the {} of line {i}", if end { "end" } else { "start" }),
             Sel::Size(i) => format!("the size of line {i}"),
             Sel::Dia(i) => format!("the size of circle {i}"),
+            Sel::Helper(i) => format!("helper line {i}"),
             Sel::None => String::new(),
         };
         match &self.selected_things()[..] {
@@ -135,7 +140,7 @@ impl App {
         }
     }
 
-    fn pieces_take(&mut self, all: Vec<Sel>) {
+    pub(crate) fn pieces_take(&mut self, all: Vec<Sel>) {
         (self.sel, self.sel_more) = match all.split_first() {
             Some((first, rest)) => (*first, rest.to_vec()),
             None => (Sel::None, vec![]),
@@ -177,14 +182,20 @@ impl App {
         let d = self.sketch_doc();
         let mut v: Vec<&str> = vec![];
         let sizes = all.iter().any(|t| matches!(t, Sel::Size(_) | Sel::Dia(_)));
-        if !p.lines.is_empty() || !p.circles.is_empty() {
+        if !p.lines.is_empty() || !p.circles.is_empty() || !p.helpers.is_empty() {
             v.push(MENU_DELETE);
         }
         if sizes {
             v.push(MENU_SIZE);
         }
         if !p.empty() {
-            v.push(MENU_MOVE);
+            v.extend([MENU_MOVE, MENU_POINTS]);
+        }
+        if !p.lines.is_empty() || !p.circles.is_empty() || !p.helpers.is_empty() {
+            v.push(MENU_MIRROR);
+        }
+        if p.helpers.len() == 1 && all.len() == 1 {
+            v.push(MENU_TURN);
         }
         if p.lines.len() == 1 && all.len() == 1 && d.chain_of(p.lines[0]).len() > 1 {
             v.push(MENU_CHAIN);
@@ -203,6 +214,16 @@ impl App {
                 self.delete_drawn();
             }
             MENU_MOVE => self.key('i'),
+            MENU_POINTS => {
+                self.key('i');
+                self.move_two_set(true);
+            }
+            MENU_MIRROR => self.mirror_start(),
+            MENU_TURN => {
+                if let Some(n) = self.pieces_picked().helpers.first().copied() {
+                    self.helper_turn_start(n);
+                }
+            }
             MENU_AUX | MENU_REAL => self.aux_toggle(),
             MENU_CHAIN => {
                 if let Some(Sel::Line(i)) = self.selected_things().first().copied() {
@@ -239,6 +260,10 @@ impl App {
         };
         let mut found: Vec<Sel> = self.lines_seen().into_iter().filter(|&i| taken(d.line_points(i))).map(Sel::Line).collect();
         found.extend(self.circles_seen().into_iter().filter(|&i| taken(round(i))).map(Sel::Circle));
+        // an endless line never lies wholly in a frame. (Bodies in the frame come before helper lines alone)
+        if touch && (!found.is_empty() || !(0..self.project.nodes.len()).any(|i| self.project.visible(i) && !self.framed(i, a, b, true).is_empty())) {
+            found.extend(self.helpers_framed(lo, hi));
+        }
         if found.is_empty() {
             return false;
         }
@@ -269,7 +294,7 @@ impl App {
         let (a, b) = d.line(line);
         let own = if end { b } else { a };
         let raw = self.on_sketch(self.mouse.0, self.mouse.1)?;
-        if !self.snapping || self.hold {
+        if !self.snapping || self.steps_off() {
             return self.catch(self.mouse.0, self.mouse.1);
         }
         let hangs = |i: usize| {
@@ -316,10 +341,13 @@ impl App {
             let at = if end { b } else { a };
             return Some(([p[0] - at[0], p[1] - at[1]], what));
         }
-        let free = !self.snapping || self.hold;
+        let free = !self.snapping || self.steps_off();
         let round = if free { self.set.n("sketch.free_round_mm").max(num!(length.smallest_size.round)) } else { self.step() };
         let way = [to[0] - from[0], to[1] - from[1]];
         let steps = way.map(|v| (v / round).round() * round);
+        if let (Sel::Helper(n), 1) = (hit, picked.len()) {
+            return self.helper_carried(n, way, round, free);
+        }
         // one line that others hang on: square to itself, while the mouse goes mostly that way
         if let (Sel::Line(i), 1, false) = (hit, picked.len(), free) {
             let (a, b) = d.line(i);
@@ -366,13 +394,16 @@ impl App {
         let d = self.sketch_doc();
         let mut all: Vec<P> = p.lines.iter().filter(|i| d.line_there(**i)).flat_map(|&i| d.line_points(i)).collect();
         all.extend(p.circles.iter().filter(|i| d.circle_there(**i)).map(|&i| d.circle(i).0));
+        // (an endless line has no middle: its own point)
+        all.extend(p.helpers.iter().filter_map(|&n| d.helper(n)).map(|l| l.0));
         all.extend(p.ends.iter().filter(|e| d.line_there(e.0)).map(|&(i, end)| if end { d.line(i).1 } else { d.line(i).0 }));
         [0, 1].map(|k| (all.iter().map(|q| q[k]).fold(f64::MAX, f64::min) + all.iter().map(|q| q[k]).fold(f64::MIN, f64::max)) / 2.0)
     }
 
     /// the two arrows, along U and V of the sketch
     pub(crate) fn piece_arrows(&self) -> Vec<Handle> {
-        let Some(p) = self.move_pieces() else { return vec![] };
+        // (they would lie under the clicks of the way "2 points")
+        let Some(p) = self.move_pieces().filter(|_| !self.move_two()) else { return vec![] };
         let (f, m, by) = (self.sketch_frame(), self.pieces_middle(p), self.piece_way());
         [(f.u, "axis_x"), (f.v, "axis_y")].into_iter().enumerate().map(|(k, (dir, color))| {
             let state = match self.mv.axis == Some(k) {
@@ -386,6 +417,9 @@ impl App {
 
     /// the way of the drag that runs, or of the number that is typed
     pub(crate) fn piece_way(&self) -> P {
+        if self.move_two() {
+            return self.move_two_way().map_or([0.0; 2], |(a, b, _)| [b[0] - a[0], b[1] - a[1]]);
+        }
         let mut by = [0.0; 2];
         let k = self.mv.axis.unwrap_or(0).min(1);
         by[k] = match self.typed.parse::<f64>() {
@@ -418,11 +452,15 @@ impl App {
             let color = self.col("preview");
             lines.iter().for_each(|w| self.chain(c, w, color, true));
             circles.iter().for_each(|(o, r)| self.chain(c, &self.ring(*o, *r), color, true));
+            for (p, d) in pieces.helpers.iter().filter_map(|&n| self.sketch_doc().helper(n)) {
+                self.dash_chain(c, &self.helper_run(&([p[0] + by[0], p[1] + by[1]], d)), color, false, true);
+            }
             if self.carry.is_some() {
                 let said = format!("{} {}  {word}", short(by[0]), short(by[1]));
                 c.text(self.mouse.0 as isize + 14, self.mouse.1 as isize - 24, said.trim_end(), self.col("hover_edge"));
             }
         }
+        self.move_two_paint(c);
         for (k, h) in self.piece_arrows().iter().enumerate() {
             h.paint(c, &self.view);
             let b = h.ends(&self.view, self.size).1;
@@ -453,6 +491,7 @@ impl App {
         // (the size of a line that goes with it needs no line of its own)
         let sizes = list(some(&|t| if let Sel::Size(i) = t { Some(*i).filter(|i| !lines.contains(i)) } else { None }), "line") + &list(some(&|t| if let Sel::Dia(i) = t { Some(*i).filter(|i| !circles.contains(i)) } else { None }), "circle");
         let pieces = list(lines, "line") + &list(circles, "circle");
+        let pieces = pieces + &list(some(&|t| if let Sel::Helper(i) = t { Some(*i) } else { None }), "helper");
         if sizes.is_empty() && pieces.is_empty() {
             self.note = String::from("! a corner cannot be deleted alone: click a line of it, then Delete");
             return true;

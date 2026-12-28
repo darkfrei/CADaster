@@ -23,7 +23,7 @@ use crate::settings::Settings;
 use crate::soft;
 use crate::view::View;
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Mode {
     Sketch,
     Model,
@@ -51,9 +51,13 @@ pub(crate) enum Tool {
     Angle,
     /// a named point of the sketch (`mark`)
     Mark,
+    /// a helper line that is there is turned about a clicked point (helper_tool.rs)
+    TurnLine,
+    /// picked pieces of the sketch are mirrored about a clicked line (mirror_tool.rs)
+    Mirror,
 }
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, PartialEq, Debug)]
 pub(crate) enum Sel {
     None,
     Line(usize),
@@ -63,6 +67,8 @@ pub(crate) enum Sel {
     /// the set size of a line, of a circle
     Size(usize),
     Dia(usize),
+    /// an endless helper line (helper_tool.rs)
+    Helper(usize),
 }
 
 /// what a pressed mouse button is doing
@@ -128,8 +134,15 @@ pub struct App {
     /// drawing mode: what the next drawn lines, rectangles, circles ... are auxiliary
     /// (`aux mode on|off`; a switch of the program, not a step of the model: never logged)
     pub(crate) aux_mode: bool,
-    /// the direction of the line a helper line refers to
-    pub(crate) base: Option<[f64; 2]>,
+    /// the helper line the tool TurnLine turns
+    pub(crate) turning: usize,
+    /// the tool Mirror: the next click is the mirror line (else a piece)
+    pub(crate) mirror_line: bool,
+    /// what is built and not handed over yet is on: the panel New sketch (new_sketch.rs) and the gliding of the view that the program
+    /// changes itself (glide.rs). Only their tests set it
+    pub(crate) later: bool,
+    /// the line a helper line refers to: a point of it and its direction
+    pub(crate) base: Option<crate::doc::HelperLine>,
     /// is the grid shown, does the mouse snap
     pub(crate) grid: bool,
     pub(crate) snapping: bool,
@@ -316,6 +329,9 @@ impl App {
             sel: Sel::None,
             sel_more: vec![],
             aux_mode: false,
+            turning: 0,
+            mirror_line: false,
+            later: false,
             base: None,
             grid: set.n("sketch.show_grid") != 0.0,
             snapping: set.n("sketch.snap") != 0.0,
@@ -614,32 +630,21 @@ impl App {
         }
     }
 
-    // a new sketch: on a plane of the world, on the selected face, or through the axis of the
-    // selected cylinder
+    // a new sketch on a plane of the world (the buttons XY, XZ, YZ; every other way: new_sketch.rs)
     fn new_sketch(&mut self, where_: &str) {
         if let Some(word) = ["xy", "xz", "yz"].into_iter().find(|p| where_.contains(&format!("plane {}", p.to_uppercase()))) {
             if self.run(&self.sketch_line(&format!("sketch {word}"))) {
                 self.sketch_begun(Tool::Rect);
-                let f = self.sketch_frame();
-                self.view.look_at(&f);
                 // the plane that was made is seen whole, also beside bodies
-                let [below, above, margin, part] = self.plane_numbers();
-                let b = self.sketch_doc().plane_box(below, above, margin, part);
-                self.view.fit(f.at((b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0, 0.0), (b[2] - b[0]).hypot(b[3] - b[1]) / 2.0, self.set.n("view.fit_part_of_window"), self.limits());
+                self.sketch_faced(&self.sketch_frame(), true);
             }
-        } else if where_.starts_with("On the selected face") {
-            self.sketch_on_face();
-        } else if where_.starts_with("Add to") {
-            self.step_on_face(Op::Add);
-        } else if where_.starts_with("Cut into") {
-            self.step_on_face(Op::Cut);
-        } else {
-            self.section_on_axis();
+            return;
         }
+        self.new_sketch_listed(where_);
     }
 
     // a sketch was made: it is the selected row, and the tool draws in it
-    fn sketch_begun(&mut self, tool: Tool) {
+    pub(crate) fn sketch_begun(&mut self, tool: Tool) {
         self.forget();
         self.picked = Some(self.project.at());
         self.mode = Mode::Sketch;
@@ -1303,30 +1308,8 @@ impl App {
         self.catch(sx, sy).map(|c| c.0)
     }
 
-    // a point near a helper line goes onto it; near two of them, onto their crossing
-    pub(crate) fn on_helpers(&self, raw: [f64; 2], reach: f64) -> Option<[f64; 2]> {
-        let k = self.view.scale(self.size.0, self.size.1);
-        let off = |(p, d): &([f64; 2], [f64; 2])| (raw[0] - p[0]) * d[1] - (raw[1] - p[1]) * d[0];
-        let all = self.helper_lines();
-        let near: Vec<&([f64; 2], [f64; 2])> = all.iter().filter(|a| off(a).abs() * k <= reach).collect();
-        let (p, d) = *near.first()?;
-        if let Some((q, e)) = near.iter().skip(1).find(|(_, e)| (d[0] * e[1] - d[1] * e[0]).abs() > num!(angle.parallel.boolean)) {
-            let t = ((q[0] - p[0]) * e[1] - (q[1] - p[1]) * e[0]) / (d[0] * e[1] - d[1] * e[0]);
-            return Some([p[0] + d[0] * t, p[1] + d[1] * t]);
-        }
-        // (along a level or upright one the grid counts)
-        let s = self.step();
-        match (d[0] == 0.0, d[1] == 0.0) {
-            (true, _) => return Some([p[0], (raw[1] / s).round() * s]),
-            (_, true) => return Some([(raw[0] / s).round() * s, p[1]]),
-            _ => {}
-        }
-        let t = (raw[0] - p[0]) * d[0] + (raw[1] - p[1]) * d[1];
-        Some([p[0] + d[0] * t, p[1] + d[1] * t])
-    }
-
     /// an empty project: the next drawing begins a sketch on XY, and the two helper lines it will get are shown and caught already
-    fn origin_lines_wait(&self) -> bool {
+    pub(crate) fn origin_lines_wait(&self) -> bool {
         self.project.nodes.is_empty() && self.set.s("sketch.origin_lines") != "off"
     }
 
@@ -1351,36 +1334,12 @@ impl App {
 
     /// the endless helper lines that are seen and caught
     pub(crate) fn helper_lines(&self) -> Vec<([f64; 2], [f64; 2])> {
-        if !self.shows(crate::mends::SHOW_AUX) {
-            return vec![];
-        }
-        let mut v = self.sketch_doc().aux().to_vec();
-        if self.origin_lines_wait() {
-            v.extend(crate::doc::ORIGIN_LINES);
-        }
-        v
-    }
-
-    // the direction of the sketch line or helper line under the mouse
-    fn pick_direction(&self, sx: f64, sy: f64) -> Option<[f64; 2]> {
-        if let Sel::Line(i) = self.pick_sketch(sx, sy) {
-            // an arc has no direction
-            if !self.sketch_doc().is_straight(i) {
-                return None;
-            }
-            let (a, b) = self.sketch_doc().line(i);
-            let l = dist(a, b).max(num!(guard.division.window));
-            return Some([(b[0] - a[0]) / l, (b[1] - a[1]) / l]);
-        }
-        let raw = self.on_sketch(sx, sy)?;
-        let k = self.view.scale(self.size.0, self.size.1);
-        let reach = self.set.n("sketch.pick_pixels");
-        self.helper_lines().iter().find(|(p, d)| ((raw[0] - p[0]) * d[1] - (raw[1] - p[1]) * d[0]).abs() * k <= reach).map(|a| a.1)
+        self.helpers_seen().into_iter().map(|h| h.1).collect()
     }
 
     /// the direction of the helper line the tool would make now
     pub(crate) fn helper_direction(&self, degrees: f64) -> Option<[f64; 2]> {
-        let b = self.base?;
+        let b = self.base?.1;
         let a: f64 = match self.tool {
             Tool::Square => 90.0,
             Tool::Angle => degrees,
@@ -1473,7 +1432,11 @@ impl App {
                 best = (d, Sel::Circle(i));
             }
         }
-        best.1
+        // an endless helper line only where nothing drawn lies
+        match best.1 {
+            Sel::None => self.helper_under(sx, sy).map_or(Sel::None, Sel::Helper),
+            hit => hit,
+        }
     }
 
     // the body under the mouse: its node and the triangle that was hit
@@ -1614,7 +1577,7 @@ impl App {
     // a plane through the axis of the round face that is selected, turned to the one who
     // looks; the picture is cut open there and a new sketch lies on it. The sketch has
     // the axis as its vertical line through the origin, so Revolve turns around that axis.
-    fn section_on_axis(&mut self) {
+    pub(crate) fn section_on_axis(&mut self) {
         let Some((node, tri)) = self.face else { return };
         let axis = self.thread_at(node, tri).and_then(|((sketch, circle), _)| match &self.project.nodes[self.project.owner(node)].kind {
             Kind::Part(d) => d.axis_of(sketch, circle),
@@ -1829,7 +1792,7 @@ impl App {
                     return true;
                 }
                 let changed = was.map(|h| (h.0, self.face_id(h))) != self.hover.map(|h| (h.0, self.face_id(h))) || was_edge != self.hover_edge;
-                return lit || edge || changed || self.hover_edge.is_some() || self.menu.is_some() || self.tools_menu.is_some() || sy < self.ribbon_drawn_h() || (self.mode == Mode::Sketch && self.tool != Tool::Select);
+                return lit || edge || changed || self.new_sketch_way().is_some() || self.move_two() || self.hover_edge.is_some() || self.menu.is_some() || self.tools_menu.is_some() || sy < self.ribbon_drawn_h() || (self.mode == Mode::Sketch && self.tool != Tool::Select);
             }
         }
         true
@@ -2022,6 +1985,10 @@ impl App {
         if self.carry.is_some() {
             return self.piece_drop();
         }
+        // (the point was pressed and the line dragged round it)
+        if self.tool == Tool::TurnLine && self.far {
+            return self.helper_turn_take();
+        }
         let Some((sx, sy)) = click.filter(|_| self.mode == Mode::Model) else { return };
         if self.tool == Tool::MeasureAngle {
             return self.angle_click(sx, sy);
@@ -2035,7 +2002,7 @@ impl App {
             }
             return;
         }
-        if self.move_takes_piece(sx, sy) {
+        if self.move_two_click(sx, sy) || self.move_takes_piece(sx, sy) {
             return;
         }
         if self.move_takes_sketch(sx, sy) {
@@ -2850,7 +2817,7 @@ impl App {
         let (Some(p), Some((base, dir)), Some(arrow)) = (self.pull(), self.pull_arrow(), self.pull_handle()) else { return };
         // the height kept exact while dragging, shown rounded
         let raw = p.h + crate::handle::Handle::new(base, dir, 0).along(&self.view, self.size, dx, dy);
-        let round = if self.hold { 0.0 } else { self.set.n("model.drag_round_mm") };
+        let round = if self.steps_off() { 0.0 } else { self.set.n("model.drag_round_mm") };
         self.pull_raw = Some(self.pull_raw.unwrap_or(p.h) + (raw - p.h));
         let want = self.pull_raw.unwrap_or(raw);
         let want = if round > 0.0 { (want / round).round() * round } else { want };
@@ -2882,7 +2849,7 @@ impl App {
     }
 
     // a sketch on the selected flat face that adds material to its part or cuts into it
-    fn step_on_face(&mut self, op: Op) {
+    pub(crate) fn step_on_face(&mut self, op: Op) {
         let Some((node, f)) = self.face.and_then(|(node, tri)| self.face_frame(node, tri).map(|f| (node, f))) else {
             self.note = String::from("! click a flat face of a body first");
             return;
@@ -2947,7 +2914,7 @@ impl App {
         if self.overlay_press(sx, sy, button) || self.code_press(sx, sy, button) {
             return;
         }
-        if button == "left" && self.draw_mode_press(sx, sy) {
+        if button == "left" && (self.draw_mode_press(sx, sy) || self.mirror_press(sx, sy)) {
             return;
         }
         if button == "left" && self.cline_press(sx, sy) {
@@ -3080,10 +3047,13 @@ impl App {
         if self.tool == Tool::Select {
             return self.piece_press(sx, sy);
         }
+        if self.tool == Tool::Mirror {
+            return self.mirror_click(sx, sy);
+        }
         let helper = matches!(self.tool, Tool::Parallel | Tool::Square | Tool::Angle);
         if helper && self.base.is_none() {
-            self.base = self.pick_direction(sx, sy);
-            self.note = String::from(if self.base.is_some() { "now click the point the helper line goes through" } else { "! click a line of the sketch or a helper line first" });
+            self.base = self.base_under(sx, sy);
+            self.note = String::from(if self.base.is_some() { self.base_says() } else { "! click a line of the sketch or a helper line first" });
             return;
         }
         let Some(p) = self.snap(sx, sy) else {
@@ -3093,6 +3063,9 @@ impl App {
         // (no -0 in a command)
         let p = p.map(|v| v + 0.0);
         if helper {
+            if self.tool == Tool::Parallel && self.draw_click(p) {
+                return;
+            }
             if self.tool == Tool::Angle {
                 self.pending = vec![p];
                 self.note = String::from("type the angle in degrees and press Enter");
@@ -3103,6 +3076,9 @@ impl App {
         }
         if self.tool == Tool::Mark {
             return self.mark_at(p);
+        }
+        if self.tool == Tool::TurnLine {
+            return self.helper_turn_click(p);
         }
         if self.tool == Tool::Spline {
             return self.spline_click(p);
@@ -3115,7 +3091,6 @@ impl App {
         }
         self.pending.push(p);
         let q = &self.pending;
-        let round = self.set.n("sketch.circle_step_mm");
         let cmd = match (self.tool, q.len()) {
             (Tool::Hex, 2) => {
                 let n = self.set.n("sketch.polygon_sides").max(3.0);
@@ -3123,7 +3098,7 @@ impl App {
                 format!("ngon at {} {} sides {n} across {flats} turn {}", q[0][0], q[0][1], (q[1][1] - q[0][1]).atan2(q[1][0] - q[0][0]).to_degrees())
             }
             (Tool::Rect, 2) => format!("rect from {} {} to {} {}", q[0][0], q[0][1], q[1][0], q[1][1]),
-            (Tool::Circle, 2) => format!("circle at {} {} radius {}", q[0][0], q[0][1], (dist(q[0], q[1]) / round).round() * round),
+            (Tool::Circle, 2) => format!("circle at {} {} radius {}", q[0][0], q[0][1], self.draw_radius(q[0], q[1])),
             _ => return,
         };
         self.pending.clear();
@@ -3170,6 +3145,9 @@ impl App {
             self.drawn_run(&format!("ngon at {} {} sides {n} across {v} turn {}", p[0], p[1], 180.0 / n));
             return;
         }
+        if self.tool == Tool::TurnLine {
+            return self.helper_turn_typed(&v);
+        }
         if let (Tool::Angle, Some(p)) = (self.tool, self.pending.first().copied()) {
             if let Some(d) = v.parse::<f64>().ok().and_then(|a| self.helper_direction(a)) {
                 self.run(&format!("aux at {} {} dir {} {}", p[0], p[1], d[0], d[1]));
@@ -3178,41 +3156,14 @@ impl App {
             return;
         }
         match self.sel {
-            // (a line that exists has no length to type: this program knows no sizes that hold, only shifts)
-            Sel::Line(_) | Sel::Size(_) => {
-                self.note = String::from("! a drawn line takes no typed length: drag it, or Move with a typed way; what hangs on it changes its size");
-                false
+            _ if self.helper_among() => {
+                self.helper_shift(&v);
             }
-            Sel::End(..) => {
-                self.note = String::from("! a corner is picked, and it has no size: drag the corner, or Move with a typed way");
-                false
+            Sel::Circle(i) | Sel::Dia(i) => {
+                self.run(&format!("dia circle {i} diameter {v}"));
             }
-            Sel::Circle(i) | Sel::Dia(i) => self.run(&format!("dia circle {i} diameter {v}")),
-            Sel::None => self.typed_height(&v),
-        };
-    }
-
-    // a typed number with no line and no circle selected: the way of a chosen face, else the height of the open sketch
-    fn typed_height(&mut self, v: &str) -> bool {
-        match () {
-            () if self.typed_on_face(v) => true,
-            () if !self.project.sketch_open() => {
-                self.note = String::from("! no sketch is open: click a flat face and type how far it moves, or double click a sketch in the tree to pull it");
-                false
-            }
-            () => self.extrude(v),
+            _ => self.note = String::from("! one number is no point: type the X of the first point, Tab, its Y, Enter. (For the height of a body press Extrude first)"),
         }
-    }
-
-    fn extrude(&mut self, height: &str) -> bool {
-        let ok = self.run(&format!("extrude height {height}"));
-        if ok {
-            self.mode = Mode::Model;
-            self.tool = Tool::Select;
-            self.pending.clear();
-            self.close_pulled();
-        }
-        ok
     }
 
     /// the lines and circles that are selected (the one clicked and those added with Shift)
@@ -3240,6 +3191,10 @@ impl App {
                     Sel::Circle(i) if self.sketch_doc().circle_there(*i) => circles.push(*i),
                     _ => {}
                 }
+            }
+            if lines.is_empty() && circles.is_empty() {
+                self.note = String::from("! this is for drawn lines and circles: an endless helper line is never part of an outline");
+                return;
             }
             let all_aux = lines.iter().all(|i| self.sketch_doc().line_aux(*i)) && circles.iter().all(|i| self.sketch_doc().circle_aux(*i));
             let word = if all_aux { "off" } else { "on" };
@@ -3285,7 +3240,7 @@ impl App {
     }
 
     // a new sketch on the selected flat face; what is pulled from it is a part of its own
-    fn sketch_on_face(&mut self) {
+    pub(crate) fn sketch_on_face(&mut self) {
         let Some(f) = self.face.and_then(|(node, tri)| self.face_frame(node, tri)) else {
             self.note = String::from("! click a flat face of a body first");
             return;
@@ -3383,14 +3338,13 @@ impl App {
         if crate::addons::sheet::unfold_play::key(self, c) {
             return;
         }
-        if self.draw_key(c) || self.spline_key(c) {
+        if self.draw_key(c) || self.spline_key(c) || self.mirror_key(c) {
             return;
         }
         let sketch = self.mode == Mode::Sketch;
         match c {
-            '0'..='9' | '.' => self.typed.push(c),
-            // a face moves either way
-            '-' if self.typed.is_empty() && !self.chosen.faces.is_empty() && self.mode == Mode::Model => self.typed.push(c),
+            // (a number never pulls by itself: typed_number.rs)
+            '0'..='9' | '.' | '-' => self.number_key(c),
             '\x08' => {
                 self.typed.pop();
             }
@@ -3415,6 +3369,7 @@ impl App {
                 self.mode = if sketch { Mode::Model } else { Mode::Sketch };
                 self.tool(Tool::Select);
             }
+            crate::mirror_tool::MIRROR_KEY => self.mirror_start(),
             '\u{e020}' => self.aux_toggle(),
             '\u{e021}' => self.angle_tool(),
             'g' => self.grid = !self.grid,
@@ -3426,6 +3381,7 @@ impl App {
                 self.note = String::from("measure: click an edge (its middle or center is taken), then a face");
             }
             'v' | 'l' | 'r' | 'c' | 'y' | 'q' | 'w' | 't' | crate::drawing::MARK_KEY | crate::curve_tool::SPLINE_KEY => {
+                let first = self.base_picked();
                 self.mode = Mode::Sketch;
                 self.tool(match c {
                     'y' => Tool::Hex,
@@ -3439,6 +3395,7 @@ impl App {
                     crate::curve_tool::SPLINE_KEY => Tool::Spline,
                     _ => Tool::Select,
                 });
+                self.base_take(first);
             }
             'n' => {
                 if self.project.sketch_open() {
@@ -3523,16 +3480,7 @@ impl App {
                 };
             }
             c @ ('\u{e03a}' | '\u{e03b}' | '\u{e03c}') => self.new_sketch(["On plane XY", "On plane XZ", "On plane YZ"][c as usize - 0xe03a]),
-            '+' => {
-                let mut items = vec![String::from("On plane XY (origin)"), String::from("On plane XZ (origin)"), String::from("On plane YZ (origin)")];
-                if self.face.is_some_and(|f| self.face_frame(f.0, f.1).is_some()) {
-                    items.extend([String::from("Add to this part: sketch on the selected face"), String::from("Cut into this part: sketch on the selected face"), String::from("On the selected face (parts of their own)")]);
-                }
-                if self.face.is_some_and(|f| self.thread_at(f.0, f.1).is_some()) {
-                    items.push(String::from("Through the axis of the selected cylinder (with section)"));
-                }
-                self.popup_open("sketch", items);
-            }
+            '+' => self.new_sketch_open(),
             'W' => {
                 let mut items = vec![String::from("(no material)")];
                 items.extend(self.lib.materials.iter().map(|m| m.name.clone()));
@@ -3747,7 +3695,11 @@ impl App {
             return self.script_new(text);
         }
         for cmd in crate::pairs::commands_of(text).into_iter().map(str::trim).filter(|c| !c.is_empty()) {
+            let was = crate::glide::before_command(self, cmd);
             let (done, said) = self.answered(|a| a.script_line(cmd));
+            if let Some(was) = was {
+                self.glide_from(was, false);
+            }
             let said = match &done { Err(e) => format!("! {}", e.trim_start_matches("! ")), _ => said };
             println!("{cmd} -> {said}");
             if said.starts_with('!') {
@@ -3826,27 +3778,19 @@ impl App {
             // anim ...: the unfolding animation (addons/sheet/unfold_play.rs)
             "anim" => crate::glide::anim(self, &w)?,
             // shift on | off: the shift key is held (for clicks with Shift in scripts)
-            "shift" => self.shift = w.get(1) != Some(&"off"),
-            "ctrl" => self.ctrl = w.get(1) != Some(&"off"),
+            "shift" | "ctrl" => {
+                let on = w.get(1) != Some(&"off");
+                *(if w[0] == "shift" { &mut self.shift } else { &mut self.ctrl }) = on;
+                if self.set.s("mouse.no_snap_while_held") == w[0] {
+                    self.hold = on;
+                }
+            }
             "wheel" => self.wheel(n(1)?),
             "tick" => crate::glide::tick(self, n(1)?),
             "type" => self.text(&w[1..].join(" ")),
             "key" => {
                 let k = *w.get(1).ok_or("key: which one")?;
-                self.key(match k {
-                    "enter" => '\n',
-                    "tab" => '\t',
-                    "esc" => '\x1b',
-                    "back" => '\x08',
-                    "f1" => crate::panel_head::HELP_KEY,
-                    "up" => crate::command_line::UP,
-                    "down" => crate::command_line::DOWN,
-                    "left" => crate::command_line::LEFT,
-                    "right" => crate::command_line::RIGHT,
-                    // u+e004: a key by its number (the buttons that have no letter)
-                    _ if k.starts_with("u+") => u32::from_str_radix(&k[2..], 16).ok().and_then(char::from_u32).ok_or("key: u+ needs a hex number")?,
-                    _ => k.chars().next().unwrap_or(' '),
-                });
+                self.key(crate::key_names::key_named(k)?);
             }
             // log: every command of the project so far, one per line (tests)
             "log" => {

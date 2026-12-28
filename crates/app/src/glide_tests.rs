@@ -203,3 +203,94 @@ fn glide_is_dropped_when_something_else_changes_the_view() {
     run(&mut a, "wheel 1");
     assert!(!finish(&mut a));
 }
+
+// ---------------------------------------------------------------- what the program itself changes (not handed over yet: App::later)
+
+fn same(a: &View, b: &View) -> bool {
+    super::same(a, b)
+}
+
+// the rows are square to each other and of length 1
+fn is_turn(t: &[[f64; 3]; 3]) -> bool {
+    (0..3).all(|i| (0..3).all(|j| ((0..3).map(|k| t[i][k] * t[j][k]).sum::<f64>() - if i == j { 1.0 } else { 0.0 }).abs() < 1e-9))
+}
+
+fn block() -> App {
+    let mut a = app();
+    a.later = true;
+    run(&mut a, "rect from 0 0 to 50 40; extrude height 20");
+    a.view.drag(0.3, 0.2);
+    a.view.pan(40.0, 10.0, 1000, 700);
+    a
+}
+
+#[test]
+fn glide_every_change_the_program_makes_goes_there_from_the_view_of_before() {
+    for line in ["view top", "view front", "view corner", "view flip", "view fit", "ui sketch.xz", "ui view.at_sketch"] {
+        // without a window: at once
+        let mut a = block();
+        run(&mut a, line);
+        let goal = a.view.clone();
+        let mut a = block();
+        run(&mut a, "anim window on");
+        let was = a.view.clone();
+        run(&mut a, line);
+        assert!(same(&a.view, &was) && a.glide.run.is_some(), "{line}: it begins where it was");
+        run(&mut a, "tick 0.15");
+        assert!(!same(&a.view, &was) && !same(&a.view, &goal) && is_turn(&a.view.turn), "{line}: on its way");
+        run(&mut a, "tick 0.15");
+        assert!(same(&a.view, &goal) && a.glide.run.is_none(), "{line}: at the goal after 0.3 seconds");
+    }
+}
+
+#[test]
+fn glide_of_the_program_ends_at_its_goal_before_a_key_and_a_click() {
+    for next in ["key g", "click 900 650", "view top"] {
+        let mut a = block();
+        run(&mut a, "view top");
+        let goal = a.view.clone();
+        let mut a = block();
+        run(&mut a, "anim window on; view top; tick 0.1");
+        run(&mut a, next);
+        assert!(same(&a.view, &goal) && a.glide.run.is_none(), "{next}");
+    }
+}
+
+// the window itself: glide_ends before an event, glide_from after it, then the clock of the machine
+#[test]
+fn glide_of_the_program_runs_by_the_clock_in_a_window() {
+    let mut a = block();
+    let was = a.glide_ends();
+    a.key('\u{e03b}');
+    let goal = a.view.clone();
+    a.glide_from(was.clone(), true);
+    assert!(same(&a.view, &was) && !a.glide.hand);
+    let t = Instant::now();
+    assert!(wake(&mut a, t + Duration::from_millis(100)).0 && !same(&a.view, &goal) && !same(&a.view, &was));
+    assert_eq!((wake(&mut a, t + Duration::from_millis(400)), same(&a.view, &goal)), ((true, None), true));
+}
+
+#[test]
+fn glide_half_a_turn_and_a_mirror_image() {
+    let mut a = View::front();
+    let mut b = View::front();
+    b.turn = [[-1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, -1.0]];
+    let m = super::between(&a, &b, 0.5);
+    assert!(is_turn(&m.turn) && (m.turn[1][1] - 1.0).abs() < 1e-9);
+    a.turn[0][0] = -1.0;
+    assert_eq!(super::between(&a, &b, 0.5).turn, b.turn);
+}
+
+#[test]
+fn glide_of_the_program_is_not_handed_over_yet() {
+    let mut a = block();
+    a.later = false;
+    run(&mut a, "anim window on; view top");
+    let was = a.view.clone();
+    run(&mut a, "tick 1");
+    assert!(same(&a.view, &was) && a.glide.run.is_none());
+    let was = a.glide_ends();
+    a.corner();
+    a.glide_from(was, true);
+    assert!(a.glide.run.is_none());
+}

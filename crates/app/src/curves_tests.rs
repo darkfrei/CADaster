@@ -209,17 +209,24 @@ fn the_files_keep_curves() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// the tool Spline of the window: points, closing, a smooth start with Shift
+/// the tool Spline of the window: points, closing, a smooth start by its key
 #[test]
 fn the_tool_spline_draws() {
     let mut a = app();
     a.script("size 1000 700; sketch xy; line from 0 0 to 40 0; view top; ui sketch.spline");
     let at = |a: &App, p: [f64; 2]| a.px(p);
-    let mut click = |a: &mut App, p: [f64; 2], shift: bool| {
+    let click = |a: &mut App, p: [f64; 2], smooth: bool| {
         let q = at(a, p);
-        a.shift = shift;
-        a.script(&format!("click {} {}", q[0], q[1]));
-        a.shift = false;
+        match smooth {
+            true => {
+                a.script(&format!("move {} {}", q[0], q[1]));
+                let key = a.drawing_action("Space").unwrap();
+                a.key(key);
+            }
+            false => {
+                a.script(&format!("click {} {}", q[0], q[1]));
+            }
+        }
     };
     click(&mut a, [40.0, 0.0], true);
     click(&mut a, [50.0, 20.0], false);

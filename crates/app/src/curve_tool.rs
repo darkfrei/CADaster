@@ -1,11 +1,15 @@
 // the tool Spline: a smooth curve through the points that are clicked in the open sketch. A click on the first point closes it, Enter or Esc
-// ends it open. Shift + click on the end of a line or curve, for the first or the last point: the spline goes on from it without a corner.
+// ends it open. The key keys.smooth_end (Space) instead of the click on the end of a line or
+// curve, for the first or the last point: the spline goes on from it without a corner.
 // It sends the command `spline`; the mathematics is in curves.rs. Ellipse, parabola and conic by numbers and clicks: tool.curves in forms_core.rs.
 use crate::app::{dist, App, Mode, Tool};
 use crate::curves::{spline, Spacing};
 
 /// the key of the button (it has no letter)
 pub(crate) const SPLINE_KEY: char = '\u{e045}';
+
+/// the point under the mouse is taken as a smooth end (setting keys.smooth_end)
+pub(crate) const SMOOTH_KEY: char = '\u{e0dd}';
 
 /// how finely the curve is drawn (radians between two points)
 #[allow(dead_code)] const STEP: f64 = cadaster_kernel::numbers::DEFAULT.angle.mesh_step.model_step;
@@ -22,6 +26,10 @@ impl App {
 
     /// a click of the tool at the point p
     pub(crate) fn spline_click(&mut self, p: [f64; 2]) {
+        self.spline_take(p, false);
+    }
+
+    fn spline_take(&mut self, p: [f64; 2], smoothly: bool) {
         if self.pending.len() >= 3 && dist(self.pending[0], p) < num!(length.same_point.model) {
             let cmd = format!("spline points{} closed", self.spline_points());
             return self.spline_done(&cmd);
@@ -29,9 +37,9 @@ impl App {
         if self.pending.last().is_some_and(|l| dist(*l, p) < num!(length.same_point.model)) {
             return;
         }
-        let smooth = self.shift.then(|| self.spline_beside(p, !self.pending.is_empty()).map(|x| x.0)).flatten();
-        if self.shift && smooth.is_none() {
-            self.note = String::from("! Shift + click: here ends no line or curve that the spline could go on from; a click without Shift takes the point");
+        let smooth = smoothly.then(|| self.spline_beside(p, !self.pending.is_empty()).map(|x| x.0)).flatten();
+        if smoothly && smooth.is_none() {
+            self.note = String::from("! here ends no line or curve that the spline could go on from without a corner; a click takes the point");
             return;
         }
         if self.pending.is_empty() {
@@ -76,6 +84,12 @@ impl App {
 
     /// Enter, Esc and Backspace of the tool. true: used
     pub(crate) fn spline_key(&mut self, c: char) -> bool {
+        if self.spline_on() && c == SMOOTH_KEY {
+            if let Some(p) = self.snap(self.mouse.0, self.mouse.1) {
+                self.spline_take(p.map(|v| v + 0.0), true);
+            }
+            return true;
+        }
         if !self.spline_on() || self.pending.is_empty() || !self.typed.is_empty() {
             return false;
         }

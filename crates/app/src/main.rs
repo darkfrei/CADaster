@@ -17,7 +17,18 @@ mod app;
 mod letters;
 #[cfg(test)]
 mod sketch_hand_tests;
+#[cfg(test)]
+mod helper_tests;
+#[cfg(test)]
+mod move_points_tests;
 mod piece_tool;
+mod helper_tool;
+mod key_names;
+mod typed_number;
+mod mirror_tool;
+mod move_points;
+mod lit;
+mod new_sketch;
 mod plates;
 mod about;
 mod answers;
@@ -324,7 +335,7 @@ impl ApplicationHandler for Win {
         let (w0, h0) = (self.app.set.n("window.width"), self.app.set.n("window.height"));
         // the sign of the program (art/make_logo.py draws it)
         let icon = winit::window::Icon::from_rgba(include_bytes!("../../../art/icon-64.rgba").to_vec(), 64, 64).ok();
-        let attrs = Window::default_attributes().with_window_icon(icon).with_title("CADaster 0.0.105").with_theme(title_theme(&self.app)).with_inner_size(LogicalSize::new(w0, h0));
+        let attrs = Window::default_attributes().with_window_icon(icon).with_title("CADaster 0.0.106").with_theme(title_theme(&self.app)).with_inner_size(LogicalSize::new(w0, h0));
         start_log::mark(start_log::Kind::Window, "event loop running", "");
         start_log::doing("making the window");
         let Ok(w) = el.create_window(attrs) else { return el.exit() };
@@ -421,7 +432,24 @@ impl ApplicationHandler for Win {
     fn window_event(&mut self, el: &ActiveEventLoop, _: WindowId, ev: WindowEvent) {
         // only what the person does in this window may open a file window
         self.app.file_windows = cfg!(windows);
+        // (a view that a key or a click of the person changed glides there; the arrow keys turn it step by step, as a drag does)
+        use KeyCode::{ArrowDown, ArrowLeft, ArrowRight, ArrowUp};
+        let was = match &ev {
+            WindowEvent::MouseInput { .. } | WindowEvent::DroppedFile(_) => Some(false),
+            // (a held key repeats: that is no new press)
+            WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed && !event.repeat => Some(matches!(event.physical_key, PhysicalKey::Code(ArrowDown | ArrowLeft | ArrowRight | ArrowUp))),
+            _ => None,
+        };
+        let was = was.and_then(|arrow| {
+            if glide::finish(&mut self.app) {
+                self.redraw();
+            }
+            (!arrow).then(|| self.app.glide_ends())
+        });
         self.event(el, ev);
+        if let Some(was) = was {
+            self.app.glide_from(was, true);
+        }
         self.app.file_windows = false;
     }
 }
@@ -436,8 +464,9 @@ impl Win {
         let Some(asked) = &self.asked else { return };
         let mut any = false;
         while let Ok((line, answer)) = asked.try_recv() {
-            glide::finish(&mut self.app);
+            let was = self.app.glide_ends();
             let reply = mcp::answer(&mut self.app, &line);
+            self.app.glide_from(was, true);
             self.app.record(&format!("mcp: {}", line.chars().take(160).collect::<String>()));
             let _ = answer.send(reply);
             any = true;
@@ -484,7 +513,9 @@ impl Win {
         }
         let Some(what) = self.app.file_window.take() else { return };
         let owner = self.window.as_ref().map_or(std::ptr::null_mut(), |w| filedialog::win::owner(w));
+        let was = self.app.glide_ends();
         filedialog::ask(&mut self.app, what, &mut |a| filedialog::win::pick(owner, a));
+        self.app.glide_from(was, true);
         self.redraw();
     }
 

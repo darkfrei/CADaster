@@ -332,7 +332,7 @@ pub(crate) fn converted(text: &str) -> (String, Vec<(usize, String)>) {
 fn full(cmd: &str) -> Option<String> {
     // (the ways and names of rows, when the line says which)
     const ROWS: [&str; 8] = ["place", "turn", "rename", "delete", "move", "hide", "show", "mirror"];
-    const PLAIN: [&str; 14] = ["rect", "line", "poly", "chain", "ngon", "circle", "moveline", "movecircle", "movepiece", "sketch", "newsketch", "aux", "spline", "ellipse"];
+    const PLAIN: [&str; 15] = ["rect", "line", "poly", "chain", "ngon", "circle", "moveline", "movecircle", "movepiece", "mirrorpiece", "sketch", "newsketch", "aux", "spline", "ellipse"];
     let word = cmd.split_whitespace().next()?;
     (PLAIN.contains(&word) || (ROWS.contains(&word) && crate::pairs::has_word(cmd, "row"))).then_some(())?;
     let c = crate::pairs::Ctx { height: 0.0, part: None, selected: vec![], inside: false, fillet_tolerance: None };

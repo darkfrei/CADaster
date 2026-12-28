@@ -241,7 +241,7 @@ impl App {
             (Some(a), Some(b)) => ([a, b], true),
             _ => ([Side { at: middle, along: f.v, inward: f.u }, Side { at: middle, along: f.u, inward: f.v }], false),
         };
-        let snap = self.snapping && !self.hold;
+        let snap = self.snapping && !self.steps_off();
         let mut far = sides.map(|s| s.far(p));
         if snap {
             far = far.map(|v| (v / 0.5).round() * 0.5);

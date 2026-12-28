@@ -1,12 +1,12 @@
 // typed numbers WHILE a line, rectangle, circle or polygon is drawn. After the first click the values of the shape stand in
 // small fields at the cursor: a typed number goes into the marked field, Tab / Shift+Tab goes to the next / previous one,
 // Enter takes the shape. What is not typed comes from the mouse, so a typed length still follows the direction of the mouse.
-// Typed before the first click, `20 Tab 15 Enter` puts the first point at 20 15 (a number and Enter alone still pulls the
-// sketch, as before). Nothing here changes the model: a finished shape is sent as the same command a click sends.
+// Typed before the first click, `20 Tab 15 Enter` puts the first point at 20 15 (a number and Enter alone
+// does nothing: typed_number.rs. A height is typed in the panel of a pull). Nothing here changes the model: a finished shape is sent as the same command a click sends.
 // The tool Line has a file of its own: chain.rs. The tool Mark (a named point) lives here too.
 use crate::app::{dist, App, Mode, Tool};
 use crate::chain::LINE_WAYS;
-use crate::doc::short;
+use crate::doc::{off_from, short};
 use crate::forms::{mode_tabs, tab_at};
 use crate::panels;
 use crate::view::Canvas;
@@ -26,6 +26,8 @@ pub(crate) enum Value {
     Sides,
     /// an arc that goes on: how many degrees it turns
     Turn,
+    /// a parallel helper line: how far from the line it refers to
+    Distance,
     /// the point itself (its place in the sketch, from the origin of the sketch): the next one of a line, the first one of
     /// the other shapes. Shown as ONE row on top of the fields
     X,
@@ -47,6 +49,7 @@ impl Value {
             Value::Across => "Across",
             Value::Sides => "Sides",
             Value::Turn => "Turn",
+            Value::Distance => "Distance",
             Value::X => "X",
             Value::Y => "Y",
             Value::Dx => "\u{394}X",
@@ -107,7 +110,7 @@ pub(crate) fn clean(v: f64) -> f64 {
 
 impl App {
     fn draw_stage(&self) -> Option<(Tool, usize)> {
-        (self.mode == Mode::Sketch && matches!(self.tool, Tool::Line | Tool::Rect | Tool::Circle | Tool::Hex)).then_some((self.tool, self.pending.len()))
+        (self.mode == Mode::Sketch && (matches!(self.tool, Tool::Line | Tool::Rect | Tool::Circle | Tool::Hex) || (self.tool == Tool::Parallel && self.base.is_some()))).then_some((self.tool, self.pending.len()))
     }
 
     /// the typed values, when they belong to what is drawn now
@@ -119,6 +122,7 @@ impl App {
     pub(crate) fn draw_fields(&self) -> Vec<Value> {
         use Value::*;
         match self.draw_stage() {
+            Some((Tool::Parallel, _)) => vec![Distance],
             // the first point: only after a number was given with Tab
             Some((_, 0)) => if self.draw_now().is_some() { vec![X, Y] } else { vec![] },
             Some((Tool::Line, _)) => self.line_step().fields.to_vec(),
@@ -136,6 +140,11 @@ impl App {
             return self.typed.parse().ok().filter(|x: &f64| x.is_finite() && *x != 0.0 || matches!(v, Value::X | Value::Y | Value::Dx | Value::Dy | Value::Angle));
         }
         self.draw_now()?.typed.iter().find(|t| t.0 == v).map(|t| t.1)
+    }
+
+    /// a number is typed for the piece that is drawn: from now on the mouse gives only what is not typed, as it stands (catching.rs)
+    pub(crate) fn draw_typed(&self) -> bool {
+        !self.draw_fields().is_empty() && (!self.typed.is_empty() || self.draw_now().is_some_and(|d| !d.typed.is_empty()))
     }
 
     fn draw_field_now(&self) -> usize {
@@ -169,6 +178,9 @@ impl App {
     /// the second point of the shape, or the next one of a line: the mouse (its point in the sketch, already snapped),
     /// held to what was typed
     pub(crate) fn draw_target(&self, m: [f64; 2]) -> [f64; 2] {
+        if self.tool == Tool::Parallel {
+            return self.parallel_point(m);
+        }
         let value = |v| self.draw_value(v);
         let Some(first) = self.draw_first() else { return [value(Value::X).unwrap_or(m[0]), value(Value::Y).unwrap_or(m[1])] };
         if self.tool == Tool::Line {
@@ -211,8 +223,10 @@ impl App {
     /// the radius of the circle that is drawn: typed, or the way to the mouse in steps
     pub(crate) fn draw_radius(&self, first: [f64; 2], m: [f64; 2]) -> f64 {
         self.draw_value(Value::Diameter).map(|d| d / 2.0).or(self.draw_value(Value::Radius)).unwrap_or_else(|| {
+            // (a point that was caught lies on the circle: the step is for a free place)
+            let step = self.catch(self.mouse.0, self.mouse.1).is_none_or(|c| c.1 == crate::catching::Caught::Grid || (c.1 == crate::catching::Caught::Free && !self.hold));
             let round = self.set.n("sketch.circle_step_mm");
-            (dist(first, m) / round).round() * round
+            if step { (dist(first, m) / round).round() * round } else { clean(dist(first, m)) }
         })
     }
 
@@ -233,7 +247,7 @@ impl App {
         };
         // (the radius and the turn of an arc may be below 0: it bends the other way)
         let arc = self.tool == Tool::Line && matches!(field, Value::Radius | Value::Turn);
-        let above = !arc && matches!(field, Value::Length | Value::Diameter | Value::Radius | Value::Across);
+        let above = !arc && matches!(field, Value::Length | Value::Distance | Value::Diameter | Value::Radius | Value::Across);
         if field == Value::Turn && v.abs() >= 360.0 {
             self.note = String::from("! Turn: degrees below 360 (a whole circle is the tool Circle)");
             return false;
@@ -271,6 +285,10 @@ impl App {
     /// a key while something is drawn. true: used
     pub(crate) fn draw_key(&mut self, c: char) -> bool {
         let Some(stage) = self.draw_stage() else { return false };
+        // (Undo and Backspace are for what was made before: nothing is drawn yet; Enter alone has nothing to take)
+        if self.tool == Tool::Parallel && self.typed.is_empty() && self.draw_now().is_none_or(|d| d.typed.is_empty()) && !matches!(c, '0'..='9' | '.') {
+            return c == '\t';
+        }
         let fields = self.draw_fields();
         if fields.is_empty() {
             // nothing is drawn yet: a number with Tab is the X of the first point
@@ -337,6 +355,9 @@ impl App {
         // (the mouse may stand over a panel or outside of the plane: then the first point counts for it)
         let m = at.or_else(|| self.snap(self.mouse.0, self.mouse.1)).or(self.pending.last().copied()).unwrap_or([0.0; 2]);
         let p = self.draw_target(m);
+        if tool == Tool::Parallel {
+            return self.parallel_take(p);
+        }
         let Some(first) = self.draw_first() else {
             self.pending.push(p);
             self.note = format!("the first point stands at {} {}", short(p[0]), short(p[1]));
@@ -442,6 +463,7 @@ impl App {
                     _ => 0.0,
                 },
                 Value::Turn => 0.0,
+                Value::Distance => self.base.map_or(0.0, |b| off_from(b, m).abs()),
                 Value::Length => dist(from, m),
                 Value::Angle => (m[1] - from[1]).atan2(m[0] - from[0]).to_degrees() - self.draw_zero(),
                 Value::Width => half * (m[0] - first[0]).abs(),

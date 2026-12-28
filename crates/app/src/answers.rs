@@ -28,7 +28,7 @@ pub(crate) fn read(word: &str) -> Option<Refused> {
 /// the commands of a part and of a sketch that `Doc` runs: only for the words of a refusal, a word that is missing here still works
 const OF_A_PART: &[&str] = &[
     "extrude", "sheet", "tray", "thread", "revolve", "hole", "flange", "sheet.flange", "clashes", "mark", "threadform", "standard", "helix", "chamfer", "conecut", "edit", "fillet", "deface",
-    "shiftface", "clear", "rect", "line", "poly", "polyarc", "chainarc", "ngon", "chain", "circle", "aux", "moveline", "movecircle", "movepiece", "delpiece", "delsize", "len", "dia", "curves", "spline", "ellipse", "parabola", "conic", "regions", "edges", "undo",
+    "shiftface", "clear", "rect", "line", "poly", "polyarc", "chainarc", "ngon", "chain", "circle", "aux", "moveline", "movecircle", "movepiece", "mirrorpiece", "delpiece", "delsize", "auxset", "len", "dia", "curves", "spline", "ellipse", "parabola", "conic", "regions", "edges", "undo",
 ];
 
 /// the refusal of a line by the part it was given to: what it says, or that there is no such command

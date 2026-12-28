@@ -12,7 +12,7 @@ const DEFAULTS: &[(&str, &str, &str)] = &[
     ("window.height", "800", ""),
     ("gpu.wait_for_screen", "0", "1: wait for the screen before every picture (no tearing, but the picture follows the mouse later)"),
     ("gpu.smooth_edges", "4", "samples per pixel: 1 (off) or 4"),
-    ("mouse.no_snap_while_held", "ctrl", "holding this key switches snap off for a moment: ctrl, alt or shift"),
+    ("mouse.no_snap_while_held", "shift", "while this key is held nothing is caught, held or rounded, the point is where the mouse is: ctrl, alt or shift"),
     ("mouse.rotate_degrees_per_pixel", "0.45", ""),
     ("mouse.double_click_ms", "400", ""),
     ("mouse.edge_pixels", "7", "how near the mouse must be to an edge of a body to point at it"),
@@ -247,6 +247,10 @@ const DEFAULTS: &[(&str, &str, &str)] = &[
     ("colors.region_over", "#3d7ba3", "the region of a sketch under the mouse"),
     ("colors.helper_line", "#6f86b3", ""),
     ("colors.helper_axis", "#93a8d2", "a helper line that runs through the origin of its sketch along U or V"),
+    ("colors.helper_over", "#5ff0e0", "an auxiliary, a centre or a helper line under the mouse (it keeps its dashes)"),
+    ("colors.helper_selected", "#17c9b4", "such a line when it is picked"),
+    ("colors.point_over", "#ffffff", "a corner of a sketch under the mouse: a hollow square"),
+    ("colors.size_over", "#c79bff", "a set size under the mouse: a frame round its number"),
     ("colors.grid", "#1c212b", ""),
     ("colors.plane", "#4d5a70", ""),
     ("colors.size_set", "#ffd070", "a size the person has set"),
@@ -336,6 +340,7 @@ const DEFAULTS: &[(&str, &str, &str)] = &[
     ("keys.line_arc", "Space", "while a chain is drawn with the tool Line: from line to arc and back (these three count only while something is drawn, so another action may have the same key)"),
     ("keys.close_chain", "F5", "while a chain is drawn: closes the outline with a line back to its first point"),
     ("keys.take_back_piece", "Backspace", "while something is drawn: takes its last click back"),
+    ("keys.smooth_end", "Space", "tool Spline: takes the end of a line or curve under the mouse, and the spline goes on from it, or ends in it, without a corner (counts only in that tool)"),
 ];
 
 /// the action of keys.<name> as the letter app.rs knows it by
@@ -423,6 +428,10 @@ const LIGHT: &[(&str, &str)] = &[
     ("colors.region_over", "#cde4f1"),
     ("colors.helper_line", "#5a72a8"),
     ("colors.helper_axis", "#3d5489"),
+    ("colors.helper_over", "#00a896"),
+    ("colors.helper_selected", "#006e63"),
+    ("colors.point_over", "#000000"),
+    ("colors.size_over", "#7b3fd1"),
     ("colors.grid", "#d5dae1"),
     ("colors.plane", "#8794aa"),
     ("colors.size_set", "#9a5b00"),
@@ -518,7 +527,7 @@ const FLAT: &[(&str, &str)] = &[
 /// a file holds every starting value it was written with, so a new one would never arrive. This
 /// is a starting value of up to 0.0.62 in a file of that time (it does not have the setting that
 /// came with the new value; one that has it keeps whatever stands there): it is passed over
-fn old_default(key: &str, text: &str, group: &[(String, crate::luaml::Value)]) -> bool {
+fn old_default(key: &str, text: &str, group: &[(String, crate::luaml::Value)], file: &[(String, crate::luaml::Value)]) -> bool {
     let without = |name: &str| !group.iter().any(|n| n.0 == name);
     // the flat look of up to 0.0.99 pre 3 (the colour of the ribbon came with the raised one)
     // (and its lower ribbon: the limits of the pictures came with the higher one)
@@ -530,6 +539,8 @@ fn old_default(key: &str, text: &str, group: &[(String, crate::luaml::Value)]) -
     }
     match key {
         "colors.selected" => text.eq_ignore_ascii_case("#30e070") && without("active"),
+        // (Ctrl up to 0.0.104; the key of the smooth end of a spline came with the new one. It stands in another group of the same file)
+        "mouse.no_snap_while_held" => text == "ctrl" && !file.iter().any(|g| g.0 == "keys" && matches!(&g.1, crate::luaml::Value::Table(t) if t.named.iter().any(|n| n.0 == "smooth_end"))),
         "view.selected_opacity" => text.replace(',', ".").parse::<f64>() == Ok(0.1) && without("active_opacity"),
         _ => false,
     }
@@ -596,7 +607,7 @@ impl Settings {
                 let full = format!("{group}.{key}");
                 // a setting that moved into an add-on: its value goes on under the new name
                 let full = crate::addons::new_setting(&full).map_or(full, String::from);
-                if old_default(&full, &text, &t.named) {
+                if old_default(&full, &text, &t.named, &root.named) {
                     continue;
                 }
                 match self.values.contains_key(&full) {

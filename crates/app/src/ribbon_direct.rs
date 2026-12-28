@@ -36,7 +36,7 @@ pub(crate) fn look() -> SetLook {
         .into_iter()
         .map(|g| GroupList { menu: g.menu.iter().map(|m| Entry { tab: g.tab.clone(), group: g.group.clone(), ..m.clone() }).collect(), ..g })
         .collect();
-    SetLook { captions: Captions::Strip, height: Some(116.0), corners: true, groups }
+    SetLook { captions: Captions::Strip, height: Some(124.0), corners: true, groups }
 }
 
 /// a row that runs one built-in action, with the label of the action

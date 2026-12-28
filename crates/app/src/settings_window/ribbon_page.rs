@@ -10,7 +10,8 @@
 use super::{inside, say, Geo};
 use crate::app::App;
 use crate::ribbon::{self, Entry};
-use crate::view::{Canvas, CHAR_W};
+use crate::letters::{fit, wide};
+use crate::view::Canvas;
 
 /// the width of the list of tabs
 #[allow(dead_code)]
@@ -192,7 +193,7 @@ fn buttons(g: &Geo, confirm: bool) -> Vec<(Btn, (f64, f64, f64, f64))> {
     ] {
         let mut x = x0;
         for b in set {
-            let w = (b.name(confirm).len() * CHAR_W) as f64 + 16.0;
+            let w = wide(b.name(confirm)).ceil() + 16.0;
             out.push((b, (x, g.tool_y + line, w, g.row)));
             x += w + 6.0;
         }
@@ -205,11 +206,11 @@ fn form_buttons(g: &Geo) -> [(f64, f64, f64, f64); 2] {
 }
 
 fn box_x(g: &Geo) -> f64 {
-    g.x + g.pane + 8.0 + 11.0 * CHAR_W as f64
+    g.x + g.pane + 8.0 + 88.0
 }
 
 fn box_w() -> f64 {
-    (40 * CHAR_W) as f64
+    320.0
 }
 
 fn grid_y(g: &Geo) -> f64 {
@@ -631,34 +632,27 @@ pub(super) fn press(app: &mut App, sx: f64, sy: f64) {
 pub(super) fn paint(app: &App, c: &mut Canvas, g: &Geo) {
     let p = &app.swin.ribbon;
     let col = |n: &str| app.set.color(&format!("colors.{n}"));
-    let (text, dim, hidden, strip, button, hi, warn, mark) = (col("text"), col("text_dim"), col("text_hidden"), col("tab_strip"), col("button"), col("highlight"), col("warning"), col("active_mark"));
-    let room = |w: f64| ((w.max(0.0)) as usize) / CHAR_W;
+    let (text, dim, hidden, tree) = (col("text"), col("text_dim"), col("text_hidden"), col("tree"));
     let clip = |s: &str, n: usize| -> String { s.chars().take(n).collect() };
     let (mx, my) = app.mouse;
     let rx = g.x + g.pane + 8.0;
-    let side = |x: f64| room(g.x + g.w - x - 8.0);
+    let side = |x: f64| g.x + g.w - x - 8.0;
     // the form of a new button
     if let Some(f) = &p.form {
         let [ok, cancel] = form_buttons(g);
-        for (r, label) in [(ok, "Add"), (cancel, "Cancel")] {
-            c.rect(r.0, r.1, r.2, r.3, if inside(mx, my, r) { hi } else { button });
-            c.letters(r.0 as isize + 8, r.1 as isize + 2, label, text);
-        }
-        c.letters(rx as isize + 170, g.tool_y as isize + 2, &clip("new button with a command   (* = required)", side(rx + 170.0)), text);
+        app.plate(c, ok, "Add", true, true);
+        app.plate(c, cancel, "Cancel", false, true);
+        c.letters(rx as isize + 170, g.tool_y as isize + 2, fit("new button with a command   (* = required)", side(rx + 170.0)), text);
         for (n, name) in FORM_FIELDS.iter().enumerate() {
             let y = g.area_y + n as f64 * g.row;
             c.letters(rx as isize, y as isize + 2, name, text);
-            c.rect(box_x(g) - 2.0, y, box_w() + 4.0, g.row - 2.0, if n == f.focus { hi } else { button });
-            c.rect(box_x(g), y + 1.0, box_w(), g.row - 4.0, app.set.color("colors.text_box"));
-            let shown = if n == f.focus { format!("{}_", f.values[n]) } else { f.values[n].clone() };
-            let tail = shown.len().saturating_sub(box_w() as usize / CHAR_W - 1);
-            c.letters(box_x(g) as isize + 2, y as isize + 2, &shown[tail..], text);
+            app.field(c, (box_x(g) - 2.0, y, box_w() + 4.0, g.row - 1.0), &f.values[n], n == f.focus, text);
         }
         c.letters(rx as isize, (grid_y(g) - 18.0) as isize, &format!("picture: {}", crate::icons::NAMES[f.icon.min(crate::icons::NAMES.len() - 1)]), text);
         for (k, name) in crate::icons::NAMES.iter().enumerate() {
             let r = icon_cell(g, k);
-            c.rect(r.0, r.1, r.2, r.3, if k == f.icon { hi } else { strip });
-            crate::icons::draw(c, name, r.0 + 2.0, r.1 + 2.0, if k == f.icon { 0xffffff } else { col("icon") });
+            app.plate(c, r, "", k == f.icon, true);
+            crate::icons::draw(c, name, r.0 + 2.0, r.1 + 2.0, if k == f.icon { col("text_on") } else { col("icon") });
         }
         return;
     }
@@ -674,38 +668,37 @@ pub(super) fn paint(app: &App, c: &mut Canvas, g: &Geo) {
             Typing::NewTab => "new tab",
         };
         c.letters(rx as isize, g.tool_y as isize + 2, &format!("{name}:"), text);
-        let bx = rx + 10.0 * CHAR_W as f64;
-        c.rect(bx - 2.0, g.tool_y, box_w() + 4.0, g.row - 2.0, hi);
-        c.rect(bx, g.tool_y + 1.0, box_w(), g.row - 4.0, app.set.color("colors.text_box"));
-        let shown = format!("{typed}_");
-        let tail = shown.len().saturating_sub(box_w() as usize / CHAR_W - 1);
-        c.letters(bx as isize + 2, g.tool_y as isize + 2, &shown[tail..], text);
+        let bx = rx + 80.0;
+        app.field(c, (bx - 2.0, g.tool_y - 1.0, box_w() + 4.0, g.row), typed, true, text);
     } else {
         let all = buttons(g, p.confirm);
         for (b, r) in &all {
             let ask = *b == Btn::Reset && p.confirm;
-            c.rect(r.0, r.1, r.2, r.3, if ask { warn } else if inside(mx, my, *r) { hi } else { button });
-            c.letters(r.0 as isize + 8, r.1 as isize + 2, b.name(p.confirm), text);
+            app.plate(c, *r, b.name(p.confirm), ask, true);
+            if ask {
+                app.frame_mark(c, *r);
+            }
         }
         // the set this page edits
         if let Some((_, r)) = all.iter().find(|b| b.0 == Btn::Height) {
             let x = r.0 + r.2 + 10.0;
             let words = format!("set: {} ({})", app.ribbon.name, crate::ribbon_sets::file_name(&app.ribbon.name));
-            c.letters(x as isize, r.1 as isize + 2, &clip(&words, side(x)), dim);
+            c.letters(x as isize, r.1 as isize + 2, fit(&words, side(x)), dim);
         }
     }
     // the tabs
+    let deep = shown_rows(app, g) as f64 * g.row + 4.0;
+    app.sunk_in(c, (rx - 4.0, g.area_y - 3.0, gn!(window.ribbon_tabs) + 6.0, deep), tree);
+    app.sunk_in(c, (list_x(g) - 4.0, g.area_y - 3.0, g.x + g.w - list_x(g) - 1.0, deep), tree);
     let chosen = tab_name(app);
     let all = tabs(app);
     for (n, t) in all.iter().enumerate().take(shown_rows(app, g)) {
         let y = g.area_y + n as f64 * g.row;
-        if *t == chosen {
-            c.rect(rx - 2.0, y, gn!(window.ribbon_tabs) + 2.0, g.row - 2.0, hi);
-        } else if inside(mx, my, (rx, y, gn!(window.ribbon_tabs), g.row)) {
-            c.rect(rx - 2.0, y, gn!(window.ribbon_tabs) + 2.0, g.row - 2.0, button);
+        if *t == chosen || inside(mx, my, (rx, y, gn!(window.ribbon_tabs), g.row)) {
+            app.row_bar(c, (rx - 2.0, y, gn!(window.ribbon_tabs) + 2.0, g.row - 1.0), *t == chosen, tree);
         }
         let empty = !app.ribbon.entries.iter().any(|e| e.tab == *t);
-        c.letters(rx as isize + 2, y as isize + 2, &clip(t, room(gn!(window.ribbon_tabs) - 4.0)), if empty { hidden } else { text });
+        c.letters(rx as isize + 2, y as isize + 2, fit(t, gn!(window.ribbon_tabs) - 4.0), if empty { hidden } else { text });
     }
     // the rows of the chosen tab
     let lx = list_x(g);
@@ -717,32 +710,24 @@ pub(super) fn paint(app: &App, c: &mut Canvas, g: &Geo) {
         let y = g.area_y + n as f64 * g.row;
         if idx >= list.len() {
             let Some(m) = macs.get(idx - list.len()) else { break };
-            c.letters(lx as isize, y as isize + 2, &clip(m, side(lx)), if idx == list.len() { dim } else { text });
+            c.letters_columns(lx, y as isize + 1, m, side(lx + 8.0), if idx == list.len() { dim } else { text });
             continue;
         }
         let i = list[idx];
         let e = &app.ribbon.entries[i];
-        if p.sel == Some(i) {
-            c.rect(lx - 2.0, y, g.x + g.w - lx - 6.0, g.row - 2.0, hi);
-        } else if inside(mx, my, (lx, y, g.x + g.w - lx - 8.0, g.row)) {
-            c.rect(lx - 2.0, y, g.x + g.w - lx - 6.0, g.row - 2.0, button);
+        if p.sel == Some(i) || inside(mx, my, (lx, y, g.x + g.w - lx - 8.0, g.row)) {
+            app.row_bar(c, (lx - 2.0, y, g.x + g.w - lx - 14.0, g.row - 1.0), p.sel == Some(i), tree);
         }
-        c.rect(lx, y + 2.0, 14.0, 14.0, dim);
-        c.rect(lx + 1.0, y + 3.0, 12.0, 12.0, app.set.color("colors.text_box"));
-        if !e.off {
-            c.rect(lx + 3.0, y + 5.0, 8.0, 8.0, mark);
-        }
+        app.tick(c, lx + 1.0, y + 2.0, !e.off, true);
         let line = format!("{:<14} {:<16} {}", clip(&e.group, 14), clip(&label_of(e), 16), what_of(e));
-        c.letters((lx + 22.0) as isize, y as isize + 2, &clip(&line, side(lx + 22.0)), if e.off { hidden } else { text });
+        c.letters_columns(lx + 22.0, y as isize + 1, &line, side(lx + 30.0), if e.off { hidden } else { text });
     }
     if list.is_empty() {
         c.letters(lx as isize, g.area_y as isize + 2, "no button in this tab yet", hidden);
     }
     // the slider
     if total > shown_rows(app, g) {
-        let all = shown_rows(app, g) as f64 * g.row;
-        let (len, at) = (all * shown_rows(app, g) as f64 / total as f64, all * p.top as f64 / total as f64);
-        c.rect(g.x + g.w - 8.0, g.area_y, 6.0, all, strip);
-        c.rect(g.x + g.w - 8.0, g.area_y + at, 6.0, len.max(12.0), hi);
+        let seen = shown_rows(app, g) as f64;
+        app.scroll_bar(c, (g.x + g.w - 13.0, g.area_y, 7.0, seen * g.row), seen / total as f64, p.top as f64 / total as f64);
     }
 }

@@ -114,9 +114,9 @@ const MATERIALS: FileTable = FileTable {
     identity: &|r| r.text("name").unwrap_or("?").trim().to_string(),
     line: &|r| {
         let name: String = text_cell(r, "name").chars().take(26).collect();
-        format!("{:<26} {:>6} {:>8} {:<8} {} thicknesses", name, cell(r, "density"), cell(r, "elasticity"), text_cell(r, "color"), r.table("thicknesses").map_or(0, |t| t.list.len()))
+        format!("{:<26} {:>6} {:>8}  {:<8}  {} thicknesses", name, cell(r, "density"), cell(r, "elasticity"), text_cell(r, "color"), r.table("thicknesses").map_or(0, |t| t.list.len()))
     },
-    head: "   name                        g/cm3      MPa color    sheet thicknesses",
+    head: "   name                        g/cm3      MPa   color     sheet thicknesses",
     blanks: &[("thicknesses", "{  }")],
     count: Some(|t| Ok((crate::library::read_materials(t)?.len(), None))),
 };

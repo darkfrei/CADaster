@@ -424,9 +424,8 @@ impl App {
         let col = |n: &str| self.set.color(&format!("colors.{n}"));
         let (words, dim, gone) = (col("text"), col("text_dim"), col("text_hidden"));
         let (x, y) = (self.size.0 as f64 - (gn!(panel.width) + 10.0), self.bar_h() + 10.0);
-        let (pw, ph) = (panels::WIDE, PANEL_H);
-        c.rect(x - 1.0, y - 1.0, pw, ph, col("highlight"));
-        c.rect(x, y, pw - 2.0, ph - 2.0, col("panel"));
+        let pw = panels::WIDE;
+        self.panel_box(c, x, y, PANEL_H);
         let rows = self.movers();
         let title = match rows[..] {
             [] => String::from("Move"),
@@ -438,15 +437,12 @@ impl App {
         let now = self.mv.axis.unwrap_or(0);
         for (bx, by, bw, bh, what) in self.move_boxes() {
             let Some(k) = FIELDS.iter().position(|f| *f == what) else { continue };
-            if k == now {
-                self.field_mark(c, bx, by, bw, bh);
-            }
             let label = if k < 3 { format!("Along {} mm", AXES[k]) } else { format!("Around {} deg", AXES[k - 3]) };
             c.letters(x as isize + 10, by as isize + 3, &label, dim);
-            let value = if k == now && !self.typed.is_empty() { format!("{}_", self.typed) } else { short(self.move_total(k)) };
-            c.letters(bx as isize + 7, by as isize + 3, &value, if some { words } else { gone });
+            let value = if k == now && !self.typed.is_empty() { self.typed.clone() } else { short(self.move_total(k)) };
+            self.field(c, (bx, by, bw, bh), &value, k == now, if some { words } else { gone });
         }
-        c.rect(x + 10.0, y + 190.0, 230.0, 1.0, col("tab_strip"));
+        self.groove(c, x + 10.0, y + 190.0, 230.0);
         let step = |k: usize| match self.move_step(k) {
             0.0 => String::from("none"),
             s => short(s),
@@ -466,9 +462,7 @@ impl App {
         }
         let on = !self.mv.free && !self.hold;
         for (bx, by, bw, bh, _) in self.move_boxes().into_iter().filter(|b| b.4 == "snap") {
-            let label = if on { "Snap: on" } else { "Snap: off" };
-            c.rect(bx, by, bw, bh, col(if on { "highlight" } else { "button" }));
-            c.letters((bx + bw / 2.0) as isize - (label.len() * CHAR_W / 2) as isize, by as isize + 3, label, words);
+            self.plate(c, (bx, by, bw, bh), if on { "Snap: on" } else { "Snap: off" }, on, true);
         }
     }
 

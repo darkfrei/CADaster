@@ -648,3 +648,19 @@ and what you did that was not needed.
   and `--commands` does not list it. Say every new word in your report.
 - A code file (.cdc) is run by code.rs through the same door as typed commands; a refusal becomes an error with the line. Texts of refusals are read by
   language models too: say what to write instead (the cold test failed once on "the outline touches an edge of the face" without the word `anywhere`).
+
+## After the look of the window (0.0.100)
+- Draw with the helpers of `plates.rs`, never with colours of your own: `panel_box` + `head_paint` (a tool panel), `window_box`,
+  `plate` (a button with its word), `chooser` (opens a list), `field`, `stepper`, `tick`, `row_bar`, `scroll_bar`, `groove`,
+  `tip_box`, `said_paint` (paint.rs: words over the view).
+- Texts of the window: `Canvas::letters`, `letters_bold`, `letters_mid`, `letters_end`; measure with `letters::wide`, cut with
+  `fit`, `fit_dots`, `tail`, break with `lines`. Never count letters. `Canvas::text` (letters 8 wide on a dark box) is for labels in
+  the 3D view only.
+- Both painters read one atlas (letters.rs): `Canvas::mask` says where a corner of `Canvas::over` lies in it. Quads that use it must
+  stand on whole pixels.
+- Another size or another cut of the font: `python3 tools/letters/bake.py [folder] [size]` writes `letters.bin`; the base line and
+  the line height (16) are in letters.rs.
+- A changed starting value never reaches a settings file that was written before: see `old_default` in settings.rs and `GONE` in
+  gui_numbers.rs.
+- Settings files keep the starting values they were written with. A new starting colour or number reaches nobody without a migration (`old_default`, `GONE`): say in the brief of a work that changes starting values that it must write one.
+- About 40 files drew boxes of their own before this work: draw through plates.rs only, so that the next change of the look is one file.

@@ -35,7 +35,7 @@ fn the_old_ribbon_file_becomes_the_set_default_once_and_keeps_the_edits() {
     assert_eq!(crate::ribbon_sets::write_missing(&dir).unwrap(), ["direct"]);
     assert_eq!(std::fs::read_to_string(&default).unwrap(), mine);
     let direct = std::fs::read_to_string(crate::places::ribbon_set_file(&dir, "direct")).unwrap();
-    assert!(direct.contains("captions = \"strip\"") && direct.contains("height = 116") && direct.contains("soon = true"), "{direct}");
+    assert!(direct.contains("captions = \"strip\"") && direct.contains("height = 124") && direct.contains("soon = true"), "{direct}");
     // a second start moves nothing and writes nothing
     assert!(crate::places::start(&dir).is_empty());
     assert!(crate::ribbon_sets::write_missing(&dir).unwrap().is_empty());
@@ -55,17 +55,17 @@ fn the_sets_are_listed_and_switched_and_nothing_goes_into_the_project_log() {
     let mut a = app();
     assert!(a.run("ribbon"));
     assert_eq!(a.note, "ribbon sets: default (shown), direct; switch with: ribbon set <name>, ribbon next");
-    assert_eq!(a.bar_h(), 104.0);
+    assert_eq!(a.bar_h(), 114.0);
     assert!(a.run("ribbon set direct"), "{}", a.note);
     assert_eq!(a.ribbon.name, "direct");
     assert_eq!(a.set.s("view.ribbon"), "direct");
     // the sheet-metal add-on (on by default) puts its tab right after File
     assert_eq!(a.ribbon.layout.tabs, ["File", "Sheet Metal", "Fasteners", "Modeling", "Structure", "Feature", "3D Geometry", "Analysis", "View", "Applications"]);
     assert!(a.note.starts_with("ribbon set direct is shown: tabs File, Sheet Metal, Fasteners, Modeling,"), "{}", a.note);
-    assert_eq!(a.bar_h(), 116.0);
+    assert_eq!(a.bar_h(), 124.0);
     assert!(a.run("ribbon") && a.note.contains("default, direct (shown)"), "{}", a.note);
     // next goes round
-    assert!(a.run("ribbon next") && a.ribbon.name == "default" && a.bar_h() == 104.0);
+    assert!(a.run("ribbon next") && a.ribbon.name == "default" && a.bar_h() == 114.0);
     assert!(a.run("ribbon next") && a.ribbon.name == "direct");
     assert!(a.project.recipe().is_empty());
     // the open tab stays by its name when the other set has it
@@ -97,7 +97,7 @@ fn an_unknown_set_is_refused_with_the_names() {
 #[test]
 fn small_buttons_stand_three_in_a_column_and_a_large_one_takes_a_column() {
     use Size::{Icon, Large, Row};
-    let g = Geo { tabs: 24.0, bar: 116.0, captions: Captions::Strip, min_w: 58.0, compact: false };
+    let g = Geo { tabs: 27.0, bar: 124.0, captions: Captions::Strip, min_w: 58.0, icons: [100.0, 100.0], compact: false };
     let it = |group: &'static str, label: &'static str, size: Size| Item { group, label, size, menu: false, corner: false };
     let items = [
         it("A", "Big", Large),
@@ -113,7 +113,7 @@ fn small_buttons_stand_three_in_a_column_and_a_large_one_takes_a_column() {
     let (s, spans) = place(&items, &g);
     let (top, bottom) = g.area();
     let rh = g.row_h();
-    assert_eq!((top, bottom, rh), (27.0, 98.0, 23.0));
+    assert_eq!((top, bottom, rh), (30.0, 102.0, 24.0));
     // the large button: the full height
     assert_eq!((s[0].x, s[0].y, s[0].h), (8.0, top, bottom - top));
     // three rows in one column, the same x and width, one under the other
@@ -206,10 +206,9 @@ fn the_set_default_is_the_ribbon_of_before() {
     let text = text_of(&registry().default_entries());
     let text = &text[text.find("]]").unwrap()..];
     assert!(!text.contains("captions =") && !text.contains("show_label"));
-    // the places of the buttons: the formula of 0.0.44 (x from 8, the width by the label and
-    // the corner arrow, at least 58, 2 between buttons, 14 between groups, all 55 high under
-    // the tabs: the labels and captions take less room than before)
-    assert_eq!(a.bar_h(), 104.0);
+    // the places of the buttons: x from 8, the width by the letters of the label and the corner
+    // arrow, at least 58, 2 between buttons, 14 between groups, all 58 high under the tabs
+    assert_eq!(a.bar_h(), 114.0);
     for tab in 0..a.ribbon.layout.tabs.len() {
         a.tab = tab;
         if a.ribbon.shown(&a, tab).iter().any(|s| s.size != Size::Large) {
@@ -222,8 +221,8 @@ fn the_set_default_is_the_ribbon_of_before() {
                 x += 14.0;
             }
             let arrow = if s.menu.is_empty() { 0.0 } else { crate::ribbon_layout::ARROW_W };
-            let w = ((s.label.len() * crate::view::CHAR_W) as f64 + 12.0 + arrow).max(58.0);
-            assert_eq!((b.x, b.w, b.y, b.h), (x, w, 28.0, 55.0), "{}", s.label);
+            let w = (crate::letters::wide(&s.label) + 14.0 + arrow).ceil().max(58.0);
+            assert_eq!((b.x, b.w, b.y, b.h), (x, w, 31.0, 58.0), "{}", s.label);
             x += w + 2.0;
             last = Some(s.group.clone());
         }
@@ -290,7 +289,7 @@ fn a_set_of_its_own_is_listed_shown_and_edited_in_its_file() {
     std::fs::write(&path, text_with(&crate::ribbon_direct::rows(), &crate::ribbon_direct::look())).unwrap();
     assert!(crate::ribbon_sets::names(&a).contains(&name));
     assert!(a.run(&format!("ribbon set {name}")), "{}", a.note);
-    assert_eq!((a.ribbon.name.as_str(), a.bar_h()), (name.as_str(), 116.0));
+    assert_eq!((a.ribbon.name.as_str(), a.bar_h()), (name.as_str(), 124.0));
     // a change (the settings page) is written to the file of the shown set
     let mut rows = a.ribbon.entries.clone();
     rows[0].label = String::from("Fresh");

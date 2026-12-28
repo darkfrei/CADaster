@@ -8,7 +8,7 @@ use crate::app::{App, Sel};
 use crate::doc::short;
 use crate::panels::{self, Panel};
 use crate::project::{self, Kind};
-use crate::view::{Canvas, CHAR_W};
+use crate::view::Canvas;
 
 type V3 = [f64; 3];
 
@@ -468,8 +468,7 @@ impl App {
         let (x, y) = panels::corner(self);
         let fields = h.fields();
         let tall = TOP + fields.len() as f64 * gn!(panel.field_row) + 56.0;
-        c.rect(x - 1.0, y - 1.0, gn!(panel.width), tall, col("highlight"));
-        c.rect(x, y, gn!(panel.width) - 2.0, tall - 2.0, col("panel"));
+        self.panel_box(c, x, y, tall);
         self.head_paint(c, x, y, gn!(panel.width) - 2.0, "Hole");
         let now = if fields.iter().any(|f| f.0 == h.now) { h.now } else { What::Diameter };
         for (bx, by, bw, bh, what) in self.hole_boxes() {
@@ -483,26 +482,18 @@ impl App {
                 Box4::Field(w) => {
                     let name = fields.iter().find(|f| f.0 == w).map_or("", |f| f.1);
                     c.letters(x as isize + 10, by as isize + 4, name, col("text"));
-                    let text = if w == now {
-                        self.field_mark(c, bx, by, bw, bh);
-                        format!("{}_", h.text(w))
-                    } else {
-                        c.rect(bx, by, bw, bh, col("text_box"));
-                        h.text(w).to_string()
-                    };
-                    c.letters(bx as isize + 8, by as isize + 4, &text.chars().take(((bw - 12.0) / CHAR_W as f64) as usize).collect::<String>(), col("text"));
+                    self.field(c, (bx, by, bw, bh), h.text(w), w == now, col("text"));
                     continue;
                 }
             };
-            c.rect(bx, by, bw, bh, col(if lit { "highlight" } else { "button" }));
-            c.letters((bx + bw / 2.0) as isize - (label.len() * CHAR_W / 2) as isize, by as isize + 4, &label, col("text"));
+            self.plate(c, (bx, by, bw, bh), &label, lit, true);
         }
         let text = match (h.carried, &h.spot) {
             (true, _) => format!("cut wherever {} stands", self.project.part_doc().name),
             (false, Some(s)) => format!("in {}", self.project.nodes.get(s.node).map_or("", |n| &n.name)),
             (false, None) => String::from("click its place on a face"),
         };
-        c.letters(x as isize + 10, (y + tall) as isize - 24, &text.chars().take(((gn!(panel.width) - 20.0) / CHAR_W as f64) as usize).collect::<String>(), col("text_dim"));
+        c.letters(x as isize + 10, (y + tall) as isize - 24, &crate::letters::fit_dots(&text, gn!(panel.width) - 20.0), col("text_dim"));
     }
 
     // the circle of the hole and of its mouth on the face, its depth, and the distances from the two edges

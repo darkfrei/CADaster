@@ -6,7 +6,7 @@
 // and the icon above it; without a label the icon fills the button. A button with a corner menu
 // is a little wider: its arrow stands at the bottom right (the right end of a third button).
 use crate::ribbon::{Captions, Size};
-use crate::view::CHAR_W;
+use crate::letters::wide;
 
 /// the measures of the ribbon
 #[derive(Clone, Copy, Debug)]
@@ -18,6 +18,8 @@ pub(crate) struct Geo {
     pub captions: Captions,
     /// the smallest width of a large button
     pub min_w: f64,
+    /// the most a picture of a full button with a label and of a third button may take
+    pub icons: [f64; 2],
     /// the close style of the set direct: smaller gaps between groups, less room around
     /// labels (SetLook::compact)
     pub compact: bool,
@@ -25,7 +27,7 @@ pub(crate) struct Geo {
 
 /// the height of the strip of the group names (Captions::Strip), and of the plain names
 #[allow(dead_code)]
-pub(crate) const CAPTION_H: f64 = crate::gui_numbers::default::ribbon::caption;
+pub(crate) const CAPTION_H: f64 = crate::gui_numbers::default::ribbon::names;
 /// the height of the letters of a label (the glyphs are 16 high, their ink is in rows 1 to 13)
 #[allow(dead_code)]
 pub(crate) const LETTER_H: f64 = crate::gui_numbers::default::ribbon::lettered;
@@ -40,8 +42,8 @@ impl Geo {
     /// the band the buttons stand in: top and bottom
     pub(crate) fn area(&self) -> (f64, f64) {
         match self.captions {
-            Captions::Plain => (self.tabs + 4.0, self.bar - gn!(ribbon.caption) - 6.0),
-            Captions::Strip => (self.tabs + 3.0, self.bar - gn!(ribbon.caption) - 3.0),
+            Captions::Plain => (self.tabs + 4.0, self.bar - gn!(ribbon.names) - 6.0),
+            Captions::Strip => (self.tabs + 3.0, self.bar - gn!(ribbon.names) - 3.0),
             Captions::None => (self.tabs + 4.0, self.bar - 4.0),
         }
     }
@@ -57,19 +59,19 @@ impl Geo {
         let (top, bottom) = self.area();
         let h = bottom - top;
         match label {
-            true => (h - gn!(ribbon.lettered) - 3.0).floor().max(16.0),
+            true => (h - gn!(ribbon.lettered) - 6.0).floor().min(self.icons[0]).max(16.0),
             false => (h - 4.0).floor().max(16.0),
         }
     }
 
     /// the side of the icon of a third button: the row minus a small padding
     pub(crate) fn small_icon(&self) -> f64 {
-        (self.row_h() - 2.0).max(10.0)
+        (self.row_h() - 2.0).min(self.icons[1]).max(10.0)
     }
 
     /// the room between two groups (the line between them stands in its middle)
     pub(crate) fn gap(&self) -> f64 {
-        if self.compact { 4.0 } else { 14.0 }
+        if self.compact { 8.0 } else { 14.0 }
     }
 
     /// the room the corner arrow of a menu takes
@@ -79,7 +81,7 @@ impl Geo {
 
     // the room beside the label of a full button (both sides together)
     fn large_pad(&self) -> f64 {
-        if self.compact { 4.0 } else { 12.0 }
+        if self.compact { 8.0 } else { 14.0 }
     }
 }
 
@@ -116,8 +118,8 @@ pub(crate) struct Span {
 /// the width of a third button with its label (padding, icon, gap, letters, margin)
 pub(crate) fn row_w(label: &str, g: &Geo) -> f64 {
     match g.compact {
-        true => 2.0 + g.small_icon() + 3.0 + (label.len() * CHAR_W) as f64 + 2.0,
-        false => 2.0 + g.small_icon() + 4.0 + (label.len() * CHAR_W) as f64 + 4.0,
+        true => (3.0 + g.small_icon() + 4.0 + wide(label) + 4.0).ceil(),
+        false => (3.0 + g.small_icon() + 5.0 + wide(label) + 6.0).ceil(),
     }
 }
 
@@ -125,7 +127,7 @@ pub(crate) fn row_w(label: &str, g: &Geo) -> f64 {
 /// than the icon): the two lines, split at the space nearest the middle. The icon is smaller then
 pub(crate) fn two_lines<'a>(label: &'a str, g: &Geo, menu: bool) -> Option<(&'a str, &'a str)> {
     let arrow = if menu { g.arrow_w() } else { 0.0 };
-    if !g.compact || (label.len() * CHAR_W) as f64 + g.large_pad() + arrow <= g.big_icon(true) + 8.0 {
+    if !g.compact || wide(label) + g.large_pad() + arrow <= g.big_icon(true) + 8.0 {
         return None;
     }
     let mid = label.len() / 2;
@@ -137,11 +139,11 @@ pub(crate) fn two_lines<'a>(label: &'a str, g: &Geo, menu: bool) -> Option<(&'a 
 fn width(it: &Item, g: &Geo) -> f64 {
     let arrow = if it.menu { g.arrow_w() } else { 0.0 };
     let text = match two_lines(it.label, g, it.menu) {
-        Some((a, b)) => a.len().max(b.len()),
-        None => it.label.len(),
+        Some((a, b)) => wide(a).max(wide(b)),
+        None => wide(it.label),
     };
     match it.size {
-        Size::Large => ((text * CHAR_W) as f64 + g.large_pad() + arrow).max(g.min_w).max(g.big_icon(true) + 8.0),
+        Size::Large => (text + g.large_pad() + arrow).ceil().max(g.min_w).max(g.big_icon(true) + 8.0),
         Size::Tall => g.big_icon(false) + 6.0 + arrow,
         Size::Row => row_w(it.label, g) + arrow,
         Size::Icon => g.row_h().max(20.0) + 2.0 + arrow,
@@ -198,7 +200,7 @@ fn close(spans: &mut [Span], x: f64, g: &Geo) -> f64 {
     let Some(s) = spans.last_mut() else { return x };
     if g.captions == Captions::Strip {
         let corner = if s.corner { gn!(ribbon.corner) } else { 0.0 };
-        let need = (s.name.len() * CHAR_W) as f64 + if s.corner { 2.0 + corner } else { 12.0 };
+        let need = wide(&s.name).ceil() + if s.corner { 2.0 + corner } else { 12.0 };
         if s.to - s.from < need {
             s.to = s.from + need;
         }
@@ -231,8 +233,8 @@ pub(crate) fn corner_box(span: &Span, g: &Geo) -> Option<(f64, f64, f64, f64)> {
     if !span.corner || g.captions == Captions::None {
         return None;
     }
-    let h = gn!(ribbon.caption) - 2.0;
-    Some((span.to - gn!(ribbon.corner) + 2.0, g.bar - gn!(ribbon.caption), gn!(ribbon.corner), h))
+    let h = 13.0;
+    Some((span.to - gn!(ribbon.corner) + 2.0, g.bar - gn!(ribbon.names) + ((gn!(ribbon.names) - h) / 2.0).floor() - 1.0, gn!(ribbon.corner), h))
 }
 
 /// the group whose corner box is under the point
@@ -262,7 +264,9 @@ pub(crate) fn icon_box_of(spot: &Spot, size: Size, g: &Geo, menu: bool, label: &
                 true => g.big_icon(true) - gn!(ribbon.lettered),
                 false => g.big_icon(true),
             };
-            ((spot.x + (spot.w - s) / 2.0).floor(), spot.y + 1.0, s)
+            // (in the middle of the room over the letters)
+            let over = spot.h - gn!(ribbon.lettered) * if two_lines(label, g, menu).is_some() { 2.0 } else { 1.0 } - 1.0;
+            ((spot.x + (spot.w - s) / 2.0).floor(), spot.y + ((over - s) / 2.0).max(1.0).floor(), s)
         }
         Size::Tall => {
             let s = g.big_icon(false);
@@ -270,7 +274,7 @@ pub(crate) fn icon_box_of(spot: &Spot, size: Size, g: &Geo, menu: bool, label: &
         }
         Size::Row => {
             let s = g.small_icon();
-            (spot.x + 2.0, spot.y + ((spot.h - s) / 2.0).floor(), s)
+            (spot.x + 3.0, spot.y + ((spot.h - s) / 2.0).floor(), s)
         }
         Size::Icon => {
             let s = g.small_icon();

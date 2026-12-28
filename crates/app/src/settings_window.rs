@@ -11,7 +11,9 @@ use crate::app::App;
 use crate::library::Library;
 use crate::library_edit::{self as edit, Kind};
 use crate::settings::Settings;
-use crate::view::{Canvas, CHAR_W};
+use crate::letters::{fit, wide};
+use crate::plates::Plate;
+use crate::view::Canvas;
 
 mod look_page;
 mod ribbon_page;
@@ -176,7 +178,7 @@ struct Geo {
     rows: usize,
 }
 
-const TITLE: f64 = 22.0;
+const TITLE: f64 = 24.0;
 
 fn geo(app: &App, s: &SWin) -> Geo {
     let (sw, sh) = (app.size.0 as f64, app.size.1 as f64);
@@ -375,7 +377,7 @@ fn interface_lines(app: &App) -> Vec<Line> {
 // the tree of the magic numbers: a line for a class, one for a meaning with what it is for, one for every number
 fn number_lines(app: &App) -> Vec<Line> {
     let plain = |text: String, head: bool| Line { text, head, check: None, id: Id::None, removable: false, swatch: None };
-    let width = (geo(app, &app.swin).w - geo(app, &app.swin).pane - 40.0).max(240.0) as usize / CHAR_W;
+    let width = (geo(app, &app.swin).w - geo(app, &app.swin).pane - 40.0).max(240.0) - 28.0;
     let mut out = vec![];
     let (mut class, mut meaning) = ("", "");
     for e in cadaster_kernel::numbers::ENTRIES {
@@ -390,7 +392,7 @@ fn number_lines(app: &App) -> Vec<Line> {
             // what the numbers of this meaning are for, broken into lines that fit
             let mut line = String::new();
             for word in e.about.split(' ') {
-                if !line.is_empty() && line.len() + word.len() + 5 > width {
+                if !line.is_empty() && wide(&line) + wide(word) + 4.0 > width {
                     out.push(plain(format!("    {line}"), false));
                     line.clear();
                 }
@@ -1003,6 +1005,21 @@ pub fn press(app: &mut App, sx: f64, sy: f64, button: &str) {
 }
 
 /// the window is drawn over everything
+/// a small field of a colour
+pub(crate) fn swatch(app: &App, c: &mut Canvas, (x, y, w, h): (f64, f64, f64, f64), rgb: u32) {
+    let r = gn!(look.tick_radius);
+    c.round(x, y, w, h, r, crate::icons_paint::mix(app.col("panel"), 0, app.relief().line()));
+    c.round(x + 1.0, y + 1.0, w - 2.0, h - 2.0, r - 1.0, rgb);
+}
+
+/// the corner that sizes a window: three slanted lines
+pub(crate) fn grip(app: &App, c: &mut Canvas, x: f64, y: f64) {
+    for k in 1..4 {
+        let d = 1.0 + 3.5 * k as f64;
+        app.stroke(c, [x - d, y - 2.0], [x - 2.0, y - d], 1.2, app.col("text_dim"));
+    }
+}
+
 pub fn paint(app: &App, c: &mut Canvas) {
     let s = &app.swin;
     if !s.open {
@@ -1010,41 +1027,38 @@ pub fn paint(app: &App, c: &mut Canvas) {
     }
     let g = geo(app, s);
     let col = |n: &str| app.set.color(&format!("colors.{n}"));
-    let (text, dim, hidden, panel, strip, button, hi, warn) = (col("text"), col("text_dim"), col("text_hidden"), col("panel"), col("tab_strip"), col("button"), col("highlight"), col("warning"));
-    let room = |w: f64| ((w.max(0.0)) as usize) / CHAR_W;
+    let (text, dim, hidden, panel, warn) = (col("text"), col("text_dim"), col("text_hidden"), col("panel"), col("warning"));
     let (mx, my) = app.mouse;
     // the frame, the title, the pages
-    c.rect(g.x - 1.0, g.y - 1.0, g.w + 2.0, g.h + 2.0, hi);
-    c.rect(g.x, g.y, g.w, g.h, panel);
-    c.rect(g.x, g.y, g.w, TITLE, strip);
-    c.letters(g.x as isize + 10, g.y as isize + 3, "Settings", text);
-    c.letters(g.x as isize + 100, g.y as isize + 3, "(drag the title to move, the corner to size, Esc closes)", dim);
+    app.window_box(c, (g.x, g.y, g.w, g.h), TITLE);
+    let line = g.y as isize + ((TITLE - 16.0) / 2.0) as isize;
+    c.letters_bold(g.x as isize + 10, line, "Settings", text);
+    c.letters(g.x as isize + 80, line, "(drag the title to move, the corner to size, Esc closes)", dim);
     let cb = close_button(&g);
-    c.rect(cb.0, cb.1, cb.2, cb.3, if inside(mx, my, cb) { hi } else { button });
-    c.letters(cb.0 as isize + 8, cb.1 as isize + 1, "Close", text);
-    c.rect(g.x, g.y + TITLE, g.pane, g.h - TITLE, strip);
-    let (fit, first) = pages_seen(app, &g);
+    app.plate_word(c, cb, "Close", app.plate_of(cb, false, true), col("strip"));
+    app.sunk_in(c, (g.x + 4.0, g.y + TITLE + 3.0, g.pane - 6.0, g.h - TITLE - 7.0), col("tree"));
+    let (shown, first) = pages_seen(app, &g);
     let all = pages(app);
-    if all.len() > first + fit {
-        c.letters((g.x + g.pane - 60.0) as isize, (g.y + 3.0 + g.h - 18.0) as isize, "more v", dim);
+    if all.len() > first + shown {
+        c.letters((g.x + g.pane - 60.0) as isize, (g.y + 3.0 + g.h - 22.0) as isize, "more", dim);
+        app.wedge(c, g.x + g.pane - 16.0, g.y + g.h - 11.0, 3.5, 'v', dim);
     }
-    for (n, p) in all.into_iter().skip(first).take(fit).enumerate() {
+    for (n, p) in all.into_iter().skip(first).take(shown).enumerate() {
         let y = g.y + TITLE + 8.0 + n as f64 * (g.row + 6.0);
-        if p == s.page {
-            c.rect(g.x + 4.0, y - 2.0, g.pane - 8.0, g.row + 4.0, hi);
-        } else if inside(mx, my, (g.x + 4.0, y - 2.0, g.pane - 8.0, g.row + 4.0)) {
-            c.rect(g.x + 4.0, y - 2.0, g.pane - 8.0, g.row + 4.0, button);
+        let bar = (g.x + 5.0, y - 2.0, g.pane - 8.0, g.row + 4.0);
+        if p == s.page || inside(mx, my, bar) {
+            app.row_bar(c, bar, p == s.page, col("tree"));
         }
-        c.letters(g.x as isize + 10, y as isize + 2, &clip(page_name(p), room(g.pane - 16.0)), text);
+        c.letters(g.x as isize + 12, y as isize + 2, fit(page_name(p), g.pane - 20.0), text);
     }
     let rx = g.x + g.pane + 8.0;
-    let width = room(g.x + g.w - rx - 8.0);
+    let width = g.x + g.w - rx - 12.0;
     // the message line
     if !s.msg.is_empty() {
-        c.letters(rx as isize, (g.y + g.h - 18.0) as isize, &clip(&s.msg, width), if s.msg.starts_with('!') { warn } else { dim });
+        c.letters(rx as isize, (g.y + g.h - 19.0) as isize, fit(&s.msg, width - 12.0), if s.msg.starts_with('!') { warn } else { dim });
     }
     // the grip
-    c.rect(g.x + g.w - 14.0, g.y + g.h - 14.0, 14.0, 14.0, hi);
+    grip(app, c, g.x + g.w, g.y + g.h);
     if s.page == Page::Ribbon {
         return ribbon_page::paint(app, c, &g);
     }
@@ -1054,26 +1068,19 @@ pub fn paint(app: &App, c: &mut Canvas) {
     // the form
     if let Some(f) = &s.form {
         let [ok, cancel] = form_buttons(&g);
-        for (r, label) in [(ok, "Add"), (cancel, "Cancel")] {
-            c.rect(r.0, r.1, r.2, r.3, if inside(mx, my, r) { hi } else { button });
-            c.letters(r.0 as isize + 8, r.1 as isize + 2, label, text);
-        }
-        c.letters(rx as isize + 170, g.tool_y as isize + 2, &clip(&format!("new row of {}   (* = required)", f.kind.label()), room(g.x + g.w - rx - 178.0)), text);
-        let box_x = rx + 28.0 * CHAR_W as f64;
-        let box_w = (36 * CHAR_W) as f64;
+        app.plate(c, ok, "Add", true, true);
+        app.plate(c, cancel, "Cancel", false, true);
+        c.letters(rx as isize + 170, g.tool_y as isize + 2, fit(&format!("new row of {}   (* = required)", f.kind.label()), g.x + g.w - rx - 178.0), text);
+        let (box_x, box_w) = (rx + 200.0, 288.0);
         for n in 0..form_rows(app) {
             let Some(fld) = f.kind.fields().get(f.top + n) else { break };
             let y = g.area_y + n as f64 * g.row;
             let at = f.top + n;
             let label = format!("{}{}", fld.name, if fld.required { " *" } else { "" });
-            c.letters(rx as isize, y as isize + 2, &clip(&label, 27), if fld.required { text } else { dim });
-            c.rect(box_x - 2.0, y, box_w + 4.0, g.row - 2.0, if at == f.focus { hi } else { button });
-            c.rect(box_x, y + 1.0, box_w, g.row - 4.0, app.set.color("colors.text_box"));
-            let shown = if at == f.focus { format!("{}_", f.values[at]) } else { f.values[at].clone() };
-            let tail = shown.len().saturating_sub(box_w as usize / CHAR_W - 1);
-            c.letters(box_x as isize + 2, y as isize + 2, &shown[tail..], text);
+            c.letters(rx as isize, y as isize + 2, fit(&label, 194.0), if fld.required { text } else { dim });
+            app.field(c, (box_x - 2.0, y, box_w + 4.0, g.row - 1.0), &f.values[at], at == f.focus, text);
             let hint_x = box_x + box_w + 10.0;
-            c.letters(hint_x as isize, y as isize + 2, &clip(fld.hint, room(g.x + g.w - hint_x - 8.0)), hidden);
+            c.letters(hint_x as isize, y as isize + 2, fit(fld.hint, g.x + g.w - hint_x - 8.0), hidden);
         }
         if f.values.len() > form_rows(app) {
             c.letters((g.x + g.w - 160.0) as isize, g.tool_y as isize + 2, &format!("{}-{} of {}", f.top + 1, (f.top + form_rows(app)).min(f.values.len()), f.values.len()), dim);
@@ -1084,8 +1091,7 @@ pub fn paint(app: &App, c: &mut Canvas) {
     let (head, info) = match s.page {
         Page::Table(k) => {
             let b = add_button(&g);
-            c.rect(b.0, b.1, b.2, b.3, if inside(mx, my, b) { hi } else { button });
-            c.letters(b.0 as isize + 8, b.1 as isize + 2, "Add row", text);
+            app.plate(c, b, "Add row", false, true);
             let (on, off) = (s.lines.iter().filter(|l| l.check == Some(true)).count(), s.lines.iter().filter(|l| l.check == Some(false)).count());
             (k.0.head.to_string(), format!("{on} on, {off} off   ({})", k.place(&app.set)))
         }
@@ -1095,54 +1101,47 @@ pub fn paint(app: &App, c: &mut Canvas) {
         _ => (format!("   {:<30} {:<14} {}", "setting", "value", "what it does"), String::from("click a value, type, Enter writes it, Esc cancels")),
     };
     let info_x = if matches!(s.page, Page::Table(_)) { rx + 112.0 } else { rx };
-    c.letters(info_x as isize, g.tool_y as isize + 2, &clip(&info, room(g.x + g.w - info_x - 8.0)), dim);
-    c.letters(rx as isize, (g.tool_y + g.row + 4.0) as isize, &clip(&head, width), hidden);
+    c.letters(info_x as isize, g.tool_y as isize + 2, fit(&info, g.x + g.w - info_x - 8.0), dim);
+    c.letters_columns(rx, (g.tool_y + g.row + 3.0) as isize, &head, width, dim);
+    app.sunk_in(c, (rx - 4.0, g.area_y - 3.0, g.x + g.w - rx - 1.0, g.rows as f64 * g.row + 5.0), col("tree"));
     // the rows
     for n in 0..g.rows {
         let Some(l) = s.lines.get(s.top + n) else { break };
         let y = g.area_y + n as f64 * g.row;
         if l.head {
-            c.rect(rx - 2.0, y, g.x + g.w - rx - 4.0, g.row - 2.0, strip);
-            c.letters(rx as isize + 2, y as isize + 2, &clip(&l.text, width), col("active_mark"));
+            c.fall(rx - 2.0, y, g.x + g.w - rx - 12.0, g.row - 1.0, [2.0; 4], panel, col("strip"));
+            c.letters_bold(rx as isize + 4, y as isize + 1, fit(&l.text, width - 30.0), text);
             continue;
         }
         if inside(mx, my, (rx, y, g.x + g.w - rx - 8.0, g.row)) && s.drag == 0 && l.id != Id::None {
-            c.rect(rx - 2.0, y, g.x + g.w - rx - 4.0, g.row - 2.0, button);
+            app.row_bar(c, (rx - 2.0, y, g.x + g.w - rx - 12.0, g.row - 1.0), false, col("tree"));
         }
         let editing = matches!((&l.id, &s.edit), (Id::Key(k), Some(e)) if *k == e.0);
         if editing {
-            c.rect(rx - 2.0, y, g.x + g.w - rx - 4.0, g.row - 2.0, hi);
+            app.row_bar(c, (rx - 2.0, y, g.x + g.w - rx - 12.0, g.row - 1.0), true, col("tree"));
         }
         let mut x = rx;
         if let Some(on) = l.check {
-            c.rect(x, y + 2.0, 14.0, 14.0, dim);
-            c.rect(x + 1.0, y + 3.0, 12.0, 12.0, app.set.color("colors.text_box"));
-            if on {
-                c.rect(x + 3.0, y + 5.0, 8.0, 8.0, col("active_mark"));
-            }
+            app.tick(c, x + 2.0, y + 2.0, on, true);
             x += 22.0;
         } else if matches!(l.id, Id::Key(_)) {
             if let Some(rgb) = l.swatch {
-                c.rect(x, y + 2.0, 14.0, 14.0, dim);
-                c.rect(x + 1.0, y + 3.0, 12.0, 12.0, rgb);
+                swatch(app, c, (x + 2.0, y + 2.0, 14.0, 14.0), rgb);
             }
             x += 22.0;
         }
         let used = if l.removable { 90.0 } else { 0.0 };
         let color = if l.check == Some(false) { hidden } else { text };
-        c.letters(x as isize, y as isize + 2, &clip(&l.text, room(g.x + g.w - x - 8.0 - used)), color);
+        c.letters_columns(x + 2.0, y as isize + 1, &l.text, g.x + g.w - x - 14.0 - used, color);
         if l.removable {
             let b = remove_button(&g, y);
-            c.rect(b.0, b.1 + 1.0, b.2, b.3 - 3.0, if inside(mx, my, b) { warn } else { button });
-            c.letters(b.0 as isize + 8, b.1 as isize + 2, "Remove", text);
+            let b = (b.0, b.1, b.2 - 8.0, b.3 - 1.0);
+            app.plate_word(c, b, "Remove", if inside(mx, my, b) { Plate::Over } else { Plate::Plain }, col("tree"));
         }
     }
     // the slider
     if s.lines.len() > g.rows {
-        let all = g.rows as f64 * g.row;
-        let (len, at) = (all * g.rows as f64 / s.lines.len() as f64, all * s.top as f64 / s.lines.len() as f64);
-        c.rect(g.x + g.w - 8.0, g.area_y, 6.0, all, strip);
-        c.rect(g.x + g.w - 8.0, g.area_y + at, 6.0, len.max(12.0), hi);
+        app.scroll_bar(c, (g.x + g.w - 13.0, g.area_y, 7.0, g.rows as f64 * g.row), g.rows as f64 / s.lines.len() as f64, s.top as f64 / s.lines.len() as f64);
     }
 }
 

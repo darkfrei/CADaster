@@ -3,7 +3,8 @@
 //! the text; the lower part shows the end of the output.
 use crate::app::App;
 use crate::code::held;
-use crate::view::{Canvas, CHAR_W};
+use crate::letters::{fit, fit_dots_bold, lines, wide};
+use crate::view::Canvas;
 use std::time::SystemTime;
 
 /// the button Code of the ribbon, and Run again
@@ -130,35 +131,36 @@ impl App {
         let top = self.code_top(rows);
         let untouched = self.code_untouched();
         let code = held(&self.code);
-        let most = ((w - 20.0) / CHAR_W as f64) as usize;
-        c.rect(x - 1.0, y - 1.0, w + 2.0, h + 2.0, self.col("highlight"));
-        c.rect(x, y, w, h, self.col("panel"));
+        let most = w - 22.0;
+        let whole = |t: &str| shown(t, 4000);
+        self.window_box(c, b, HEAD - 1.0);
         let name = code.path.file_name().map_or(String::from("Code"), |n| format!("Code: {}", n.to_string_lossy()));
-        c.letters(x as isize + 10, y as isize + 9, &shown(&name, ((w - 190.0) / CHAR_W as f64).max(4.0) as usize), self.col("text"));
+        c.letters_bold(x as isize + 10, y as isize + 9, &fit_dots_bold(&name, (w - 190.0).max(30.0)), self.col("text"));
         for (r, label) in App::code_buttons(b) {
-            let hover = within(r, self.mouse.0, self.mouse.1);
-            c.rect(r.0, r.1, r.2, r.3, self.col(if hover { "highlight" } else { "button" }));
-            c.letters((r.0 + (r.2 - (label.len() * CHAR_W) as f64) / 2.0) as isize, r.1 as isize + 3, label, self.col("text"));
+            self.plate_word(c, r, label, self.plate_of(r, false, true), self.col("strip"));
         }
         // the text
         let wrong = code.error.as_ref().map_or(0, |e| e.0);
         let digits = code.text.lines().count().max(1).to_string().len();
-        c.rect(x + 4.0, y + HEAD, w - 8.0, rows as f64 * LINE + 6.0, self.col("text_box"));
+        self.sunk_in(c, (x + 4.0, y + HEAD, w - 8.0, rows as f64 * LINE + 6.0), self.col("text_box"));
+        let gutter = wide("0") * digits as f64;
         for (k, l) in code.text.lines().enumerate().skip(top).take(rows) {
             let at = y + HEAD + 3.0 + (k - top) as f64 * LINE;
             if k + 1 == wrong {
-                c.rect(x + 4.0, at, w - 8.0, LINE, self.col("button"));
-                c.rect(x + 4.0, at, 4.0, LINE, self.col("warning"));
+                self.row_bar(c, (x + 5.0, at, w - 10.0, LINE), true, self.col("text_box"));
+                c.rect(x + 5.0, at, 3.0, LINE, self.col("warning"));
             }
-            c.letters(x as isize + 10, at as isize, &format!("{:>digits$}", k + 1), self.col("text_dim"));
+            c.letters_end(x + 10.0 + gutter, at as isize, &(k + 1).to_string(), self.col("text_dim"));
             let note = l.trim_start().starts_with("--") && k + 1 != wrong;
-            c.letters(x as isize + 10 + ((digits + 2) * CHAR_W) as isize, at as isize, &shown(l, most.saturating_sub(digits + 2)), self.col(if k + 1 == wrong { "warning" } else if note { "text_dim" } else { "text" }));
+            // (what stands under each other with blanks stays so)
+            let from = x + 24.0 + gutter;
+            c.letters_columns(from, at as isize, &whole(l), x + w - 8.0 - from, self.col(if k + 1 == wrong { "warning" } else if note { "text_dim" } else { "text" }));
         }
         // what it said
-        let mut out: Vec<(String, bool)> = code.prints.iter().rev().take(BELOW).rev().map(|l| (shown(l, most), false)).collect();
+        let mut out: Vec<(String, bool)> = code.prints.iter().rev().take(BELOW).rev().map(|l| (fit(&whole(l), most).to_string(), false)).collect();
         match &code.error {
-            Some((_, why)) => out.extend(crate::panel_head::wrap(&shown(why, 4000), most).into_iter().map(|l| (l, true))),
-            None if !code.path.as_os_str().is_empty() => out.push((shown(&format!("{} commands in {:.1} s{}", code.commands, code.took.as_secs_f64(), if untouched { "" } else { "; the project was changed since" }), most), false)),
+            Some((_, why)) => out.extend(lines(&whole(why), most).into_iter().map(|l| (l, true))),
+            None if !code.path.as_os_str().is_empty() => out.push((format!("{} commands in {:.1} s{}", code.commands, code.took.as_secs_f64(), if untouched { "" } else { "; the project was changed since" }), false)),
             None => out.push((String::from("File > Open takes a .cdc"), false)),
         }
         let from = y + HEAD + rows as f64 * LINE + 14.0;

@@ -148,11 +148,15 @@ fn icons_take_the_room_of_their_buttons() {
     let mut a = app();
     assert!(a.run("ribbon set direct"));
     let g = a.ribbon_geo();
-    // the big icon of a button with a label: the band minus the label and a small padding
+    // the big icon of a button with a label: the band minus the label and a small padding, up to the setting
     let (top, bottom) = g.area();
-    assert!(g.big_icon(true) >= bottom - top - crate::ribbon_layout::LETTER_H - 4.0);
+    let most = a.set.n("layout.icon_large_most");
+    assert_eq!(g.big_icon(true), (bottom - top - crate::ribbon_layout::LETTER_H - 6.0).min(most));
     assert!(g.big_icon(false) >= bottom - top - 4.0);
-    assert!(g.small_icon() >= g.row_h() - 2.0);
-    // twice the 24 pixels of before for a full button of the set direct
-    assert!(g.big_icon(true) >= 48.0, "{}", g.big_icon(true));
+    assert_eq!(g.small_icon(), (g.row_h() - 2.0).min(a.set.n("layout.icon_small_most")));
+    // without the limits they take all the room there is
+    a.set.put_quiet("layout.icon_large_most", "200");
+    a.set.put_quiet("layout.icon_small_most", "200");
+    let g = a.ribbon_geo();
+    assert!(g.big_icon(true) >= 48.0 && g.small_icon() == g.row_h() - 2.0, "{}", g.big_icon(true));
 }

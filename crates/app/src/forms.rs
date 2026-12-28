@@ -7,7 +7,7 @@ use crate::app::{App, Mode as Side, Sel, Tool as Draw};
 use crate::doc::short;
 use crate::panels::{self, Panel};
 use crate::project;
-use crate::view::{Canvas, CHAR_W};
+use crate::view::Canvas;
 
 /// what a field is and how it goes into the command
 #[derive(Clone, Copy, Debug)]
@@ -136,7 +136,7 @@ pub(crate) fn mode_tabs(x: f64, y: f64, names: &[&str]) -> (Vec<(f64, f64, f64)>
     let (mut at, mut row) = (left, 0.0);
     let mut out = vec![];
     for n in names {
-        let w = (n.len() * CHAR_W) as f64 + 10.0;
+        let w = crate::letters::wide(n).ceil() + 14.0;
         if at > left && at + w > right {
             (at, row) = (left, row + 1.0);
         }
@@ -154,8 +154,7 @@ pub(crate) fn tab_at(x: f64, y: f64, names: &[&str], sx: f64, sy: f64) -> Option
 impl App {
     pub(crate) fn tabs_paint(&self, c: &mut Canvas, x: f64, y: f64, names: &[&str], now: usize) {
         for (k, (b, n)) in mode_tabs(x, y, names).0.iter().zip(names).enumerate() {
-            c.rect(b.0, b.1, b.2, TAB_H, self.col(if k == now { "highlight" } else { "button" }));
-            c.letters(b.0 as isize + 5, b.1 as isize + 3, n, self.col("text"));
+            self.plate(c, (b.0, b.1, b.2, TAB_H), n, k == now, true);
         }
     }
 
@@ -410,7 +409,7 @@ impl App {
     }
 
     fn form_about(&self) -> Vec<String> {
-        self.filling().map_or(vec![], |f| crate::panel_head::wrap(f.tool.modes[f.mode].about, ((gn!(panel.width) - 20.0) / CHAR_W as f64) as usize))
+        self.filling().map_or(vec![], |f| crate::letters::lines(f.tool.modes[f.mode].about, gn!(panel.width) - 22.0))
     }
 
     fn form_tall(&self) -> f64 {
@@ -566,33 +565,36 @@ impl App {
         let Some(f) = self.filling() else { return };
         let (x, y) = panels::corner(self);
         let tall = self.form_tall();
-        c.rect(x - 1.0, y - 1.0, gn!(panel.width), tall, self.col("highlight"));
-        c.rect(x, y, gn!(panel.width) - 2.0, tall - 2.0, self.col("panel"));
+        self.panel_box(c, x, y, tall);
         self.head_paint(c, x, y, gn!(panel.width) - 2.0, f.tool.title);
         self.tabs_paint(c, x, y + TABS_AT, &self.form_tabs(), f.mode);
         let m = &f.tool.modes[f.mode];
         for (k, d) in m.fields.iter().enumerate() {
-            let (bx, by, bw, bh) = self.form_box(k);
-            c.letters(x as isize + 10, by as isize + 4, d.label, self.col("text"));
+            let b = self.form_box(k);
+            c.letters(x as isize + 10, b.1 as isize + 3, crate::letters::fit(d.label, 106.0), self.col("text"));
             let v = &f.values[f.mode][k];
             let marked = k == f.now;
             let stands = self.form_stands_for(m.line, d.word, f.values[f.mode].first().map_or("", |r| r.trim()));
             let (text, color) = match d.kind {
-                Kind::Flag => (String::from(if v == "1" { "[x] yes" } else { "[ ] no" }), "text"),
-                Kind::Pick(list) => (format!("{} v", list[v.parse::<usize>().unwrap_or(0).min(list.len() - 1)].0), "text"),
+                Kind::Flag => {
+                    self.tick(c, b.0 + 2.0, b.1 + 4.0, v == "1", true);
+                    c.letters(b.0 as isize + 23, b.1 as isize + 3, if v == "1" { "yes" } else { "no" }, self.col("text"));
+                    if marked {
+                        self.frame_mark(c, (b.0 - 1.0, b.1 + 1.0, 50.0, 20.0));
+                    }
+                    continue;
+                }
+                Kind::Pick(list) => {
+                    self.chooser(c, b, list[v.parse::<usize>().unwrap_or(0).min(list.len() - 1)].0, marked);
+                    continue;
+                }
                 Kind::Edge | Kind::Face | Kind::Line | Kind::Circle | Kind::OwnFace | Kind::Row(true) if v.is_empty() => (String::from("click it"), "text_dim"),
                 Kind::Row(false) if v.is_empty() => (stands.unwrap_or(String::from("selected")), "text_dim"),
                 Kind::Text(false) if v.is_empty() && stands.is_some() => (stands.unwrap_or_default(), "text_dim"),
                 _ if v.is_empty() && !marked => (String::from("-"), "text_dim"),
-                _ => (if marked { format!("{v}_") } else { v.clone() }, "text"),
+                _ => (v.clone(), "text"),
             };
-            match marked {
-                true => self.field_mark(c, bx, by, bw, bh),
-                false => c.rect(bx, by, bw, bh, self.col(if matches!(d.kind, Kind::Flag | Kind::Pick(_)) { "button" } else { "text_box" })),
-            }
-            // the end of a long text is seen
-            let room = ((bw - 12.0) / CHAR_W as f64) as usize;
-            c.letters(bx as isize + 6, by as isize + 4, &text.chars().skip(text.chars().count().saturating_sub(room)).collect::<String>(), self.col(color));
+            self.field(c, b, &text, marked, self.col(color));
         }
         let below = self.form_top() + m.fields.len() as f64 * gn!(panel.field_row) + 4.0;
         for (k, l) in self.form_about().iter().enumerate() {

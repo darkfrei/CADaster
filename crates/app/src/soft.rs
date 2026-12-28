@@ -33,8 +33,27 @@ fn triangle(px: &mut [u32], depth: &mut [f32], how: Depth, w: usize, h: usize, v
     let x1 = (a[0].max(b[0]).max(c[0]).ceil() as isize).min(w as isize - 1);
     let y0 = a[1].min(b[1]).min(c[1]).floor().max(0.0) as isize;
     let y1 = (a[1].max(b[1]).max(c[1]).ceil() as isize).min(h as isize - 1);
+    // how the three parts change from one pixel to the next
+    let slopes = [(b[1] - c[1]) / area, (c[1] - a[1]) / area, (a[1] - b[1]) / area];
     for y in y0..=y1 {
-        for x in x0..=x1 {
+        // only the pixels of this row that can lie in it, one more at each end (a thin line across the window is long)
+        let (qx, qy) = (x0 as f64 + 0.5, y as f64 + 0.5);
+        let u = ((b[0] - qx) * (c[1] - qy) - (b[1] - qy) * (c[0] - qx)) / area;
+        let s = ((c[0] - qx) * (a[1] - qy) - (c[1] - qy) * (a[0] - qx)) / area;
+        let (mut from, mut to) = (0.0, (x1 - x0) as f64);
+        for (at, k) in [u, s, 1.0 - u - s].into_iter().zip(slopes) {
+            // at + k n >= 0, a little less than nothing allowed
+            let end = (-1e-4 - at) / k;
+            if k > 1e-12 {
+                from = f64::max(from, end - 1.0);
+            } else if k < -1e-12 {
+                to = f64::min(to, end + 1.0);
+            }
+        }
+        if from > to {
+            continue;
+        }
+        for x in x0 + from as isize..=x0 + to as isize {
             let (qx, qy) = (x as f64 + 0.5, y as f64 + 0.5);
             let u = ((b[0] - qx) * (c[1] - qy) - (b[1] - qy) * (c[0] - qx)) / area;
             let s = ((c[0] - qx) * (a[1] - qy) - (c[1] - qy) * (a[0] - qx)) / area;
@@ -58,6 +77,143 @@ fn triangle(px: &mut [u32], depth: &mut [f32], how: Depth, w: usize, h: usize, v
     }
 }
 
+fn blend(under: u32, over: u32, k: u32) -> u32 {
+    // (two channels at once; k 0..=255)
+    let k = k + (k >> 7);
+    let two = |a: u32, b: u32| ((a * (256 - k) + b * k) >> 8) & 0xff00ff;
+    two(under & 0xff00ff, over & 0xff00ff) | two(under >> 8 & 0xff, over >> 8 & 0xff) << 8
+}
+
+/// a level box: its two triangles (Canvas::rect writes them in this order), its corners
+fn level(v: &[f32]) -> Option<[f32; 4]> {
+    let at = |i: usize| (v[6 * i], v[6 * i + 1]);
+    let ((x0, y0), (x1, y1)) = (at(0), at(2));
+    (at(1) == (x0, y1) && at(3) == (x0, y0) && at(4) == (x1, y1) && at(5) == (x1, y0) && x1 >= x0 && y1 >= y0 && v[3..6] == v[27..30]).then_some([x0, y0, x1, y1])
+}
+
+/// the pixels whose middle lies from a to b
+fn middles(a: f32, b: f32, most: usize) -> std::ops::Range<usize> {
+    let from = (a - 0.5 - 1e-3).ceil().max(0.0) as usize;
+    let to = ((b - 0.5 + 1e-3).floor() + 1.0).clamp(0.0, most as f32) as usize;
+    from.min(to)..to
+}
+
+const FINE: usize = 4;
+/// pictures up to so many pixels wide and high are smoothed
+const SMALL: f32 = 96.0;
+
+/// triangles that follow each other in the list and lie close together (an icon, an arrow): painted FINE times larger
+/// over what is there and averaged down, so their edges are as smooth as on the video card
+#[derive(Default)]
+struct Heap {
+    list: Vec<f32>,
+    /// x and y from, x and y to
+    reach: [f32; 4],
+    big: Vec<u32>,
+}
+
+impl Heap {
+    fn add(&mut self, px: &mut [u32], w: usize, h: usize, v: &[f32]) {
+        let ends = |k: usize| v.chunks_exact(6).map(|p| p[k]).fold((f32::MAX, f32::MIN), |m, x| (m.0.min(x), m.1.max(x)));
+        let ((x0, x1), (y0, y1)) = (ends(0), ends(1));
+        let r = self.reach;
+        let both = if self.list.is_empty() { [x0, y0, x1, y1] } else { [r[0].min(x0), r[1].min(y0), r[2].max(x1), r[3].max(y1)] };
+        if both[2] - both[0] > SMALL || both[3] - both[1] > SMALL {
+            self.paint(px, w, h);
+            if x1 - x0 > SMALL || y1 - y0 > SMALL {
+                return v.chunks_exact(18).for_each(|t| triangle(px, &mut [], Depth::Off, w, h, t));
+            }
+            self.reach = [x0, y0, x1, y1];
+        } else {
+            self.reach = both;
+        }
+        self.list.extend_from_slice(v);
+    }
+
+    fn paint(&mut self, px: &mut [u32], w: usize, h: usize) {
+        if self.list.is_empty() {
+            return;
+        }
+        let r = self.reach;
+        let (x0, y0) = (r[0].floor().max(0.0) as usize, r[1].floor().max(0.0) as usize);
+        let (x1, y1) = ((r[2].ceil().max(0.0) as usize).min(w), (r[3].ceil().max(0.0) as usize).min(h));
+        if x1 > x0 && y1 > y0 {
+            let (bw, bh) = ((x1 - x0) * FINE, (y1 - y0) * FINE);
+            self.big.clear();
+            for y in y0..y1 {
+                let line = self.big.len();
+                for p in &px[y * w + x0..y * w + x1] {
+                    self.big.extend_from_slice(&[*p; FINE]);
+                }
+                for _ in 1..FINE {
+                    self.big.extend_from_within(line..line + bw);
+                }
+            }
+            for p in self.list.chunks_exact_mut(6) {
+                (p[0], p[1]) = ((p[0] - x0 as f32) * FINE as f32, (p[1] - y0 as f32) * FINE as f32);
+            }
+            for t in self.list.chunks_exact(18) {
+                triangle(&mut self.big, &mut [], Depth::Off, bw, bh, t);
+            }
+            for y in y0..y1 {
+                for x in x0..x1 {
+                    let (mut rb, mut g) = (0u32, 0u32);
+                    for j in 0..FINE {
+                        let at = ((y - y0) * FINE + j) * bw + (x - x0) * FINE;
+                        for q in &self.big[at..at + FINE] {
+                            rb += q & 0xff00ff;
+                            g += q >> 8 & 0xff;
+                        }
+                    }
+                    let (n, half) = ((FINE * FINE) as u32, (FINE * FINE / 2) as u32);
+                    px[y * w + x] = ((rb >> 16) + half) / n << 16 | (g + half) / n << 8 | ((rb & 0xffff) + half) / n;
+                }
+            }
+        }
+        self.list.clear();
+    }
+}
+
+/// what lies on top of all, in its order: boxes, quads of the atlas (letters.rs), pictures
+fn paint_over(c: &Canvas, px: &mut [u32]) {
+    let (w, h) = (c.w, c.h);
+    let atlas = crate::letters::atlas();
+    let mut heap = Heap::default();
+    let mut at = 0;
+    while at < c.over.len() {
+        let mask = c.mask.get(at / 6).copied().unwrap_or(crate::letters::PLAIN);
+        let quad = c.over.get(at..at + 36);
+        let boxed = quad.and_then(level);
+        if let (Some(q), Some([x0, y0, x1, y1]), true) = (quad, boxed, mask[0] >= 0.0) {
+            heap.paint(px, w, h);
+            let to = c.mask[at / 6 + 2];
+            let (ink, wide, high) = (color(q), x1 - x0, y1 - y0);
+            let (du, dv) = ((to[0] - mask[0]) / wide, (to[1] - mask[1]) / high);
+            for y in middles(y0, y1, h) {
+                let v = (mask[1] + (y as f32 + 0.5 - y0) * dv) as usize * crate::letters::ATLAS_W;
+                for x in middles(x0, x1, w) {
+                    let k = atlas.px[v + (mask[0] + (x as f32 + 0.5 - x0) * du) as usize];
+                    let p = &mut px[y * w + x];
+                    *p = blend(*p, ink, k as u32);
+                }
+            }
+            at += 36;
+        } else if let (Some(q), Some(b), true) = (quad, boxed, boxed.is_some_and(|b| b.iter().all(|v| v.fract() == 0.0))) {
+            heap.paint(px, w, h);
+            let ink = color(q);
+            let across = middles(b[0], b[2], w);
+            for y in middles(b[1], b[3], h) {
+                px[y * w + across.start..y * w + across.end].fill(ink);
+            }
+            at += 36;
+        } else {
+            heap.add(px, w, h, &c.over[at..at + 18]);
+            at += 18;
+        }
+    }
+    heap.paint(px, w, h);
+}
+
 /// px holds 0x00rrggbb, row by row
 pub fn paint(c: &Canvas, px: &mut [u32]) {
     match &c.look.gradient {
@@ -65,9 +221,10 @@ pub fn paint(c: &Canvas, px: &mut [u32]) {
         None => px.fill(c.look.back),
     }
     let mut depth = vec![f32::NEG_INFINITY; c.w * c.h];
-    for (list, how) in [(&c.solid, Depth::Keep), (&c.lines, Depth::Test), (&c.ghost, Depth::Behind), (&c.model, Depth::Keep), (&c.over, Depth::Off)] {
+    for (list, how) in [(&c.solid, Depth::Keep), (&c.lines, Depth::Test), (&c.ghost, Depth::Behind), (&c.model, Depth::Keep)] {
         for v in list.chunks_exact(18) {
             triangle(px, &mut depth, how, c.w, c.h, v);
         }
     }
+    paint_over(c, px);
 }

@@ -8,7 +8,7 @@ use crate::app::{dist, App, Mode, Tool};
 use crate::doc::short;
 use crate::forms::{mode_tabs, tab_at};
 use crate::panels;
-use crate::view::{Canvas, CHAR_W};
+use crate::view::Canvas;
 
 /// one value of the shape that is drawn
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -402,8 +402,7 @@ impl App {
         // beside the mouse, inside of the window
         let x = if at[0] + 20.0 + gn!(panel.drawing_field_width) < self.size.0 as f64 - if panels::shown(self) { gn!(panel.width) + 18.0 } else { 4.0 } { at[0] + 16.0 } else { at[0] - gn!(panel.drawing_field_width) - 16.0 };
         let y = (at[1] + 30.0).min(self.size.1 as f64 - tall - 46.0);
-        c.rect(x - 1.0, y - 1.0, gn!(panel.drawing_field_width) + 2.0, tall + 2.0, self.col("highlight"));
-        c.rect(x, y, gn!(panel.drawing_field_width), tall, self.col("panel"));
+        self.window_box(c, (x, y, gn!(panel.drawing_field_width), tall), 0.0);
         let now = self.draw_field_now();
         for (k, f) in fields.iter().enumerate() {
             let fy = y + 3.0 + k as f64 * gn!(panel.drawing_field_row);
@@ -420,16 +419,12 @@ impl App {
                 Value::Y => if self.tool == Tool::Line || self.pending.is_empty() { m[1] } else { first[1] },
             };
             c.letters(x as isize + 6, fy as isize, f.label(), self.col("text_dim"));
-            if k == now {
-                self.field_mark(c, x + 76.0, fy, gn!(panel.drawing_field_width) - 80.0, gn!(panel.drawing_field_row) - 1.0);
-            }
             let (text, color) = match self.draw_value(*f) {
-                _ if k == now && !self.typed.is_empty() => (format!("{}_", self.typed), "text"),
+                _ if k == now && !self.typed.is_empty() => (self.typed.clone(), "text"),
                 Some(v) => (format!("{} =", short(v)), "text"),
                 None => (two(seen), "text_dim"),
             };
-            let text: String = text.chars().take(((gn!(panel.drawing_field_width) - 86.0) as usize) / CHAR_W).collect();
-            c.letters(x as isize + 81, fy as isize, &text, self.col(color));
+            self.field(c, (x + 76.0, fy, gn!(panel.drawing_field_width) - 80.0, gn!(panel.drawing_field_row) - 1.0), &text, k == now, self.col(color));
         }
     }
 
@@ -450,7 +445,7 @@ impl App {
     /// where the tabs of the drawing tool stand, and how high their panel is
     fn way_box(&self, names: &[&str]) -> (f64, f64, f64) {
         let (x, y) = panels::corner(self);
-        (x, y, 26.0 + mode_tabs(x, y, names).1 + 6.0)
+        (x, y, 27.0 + mode_tabs(x, y, names).1 + 6.0)
     }
 
     /// a click on the small panel of the drawing tool. true: used
@@ -460,7 +455,7 @@ impl App {
         if self.popup.is_some() || self.menu.is_some() || sx < x || sx >= x + panels::WIDE || sy < y || sy >= y + tall {
             return false;
         }
-        if let Some(k) = tab_at(x, y + 26.0, names, sx, sy) {
+        if let Some(k) = tab_at(x, y + 27.0, names, sx, sy) {
             match self.tool {
                 Tool::Line => (self.way.line, self.way.end) = (k, None),
                 Tool::Rect => self.way.rect = k,
@@ -482,10 +477,9 @@ impl App {
     pub(crate) fn draw_mode_paint(&self, c: &mut Canvas) {
         let Some((title, names, now)) = self.ways() else { return };
         let (x, y, tall) = self.way_box(names);
-        c.rect(x - 1.0, y - 1.0, panels::WIDE, tall, self.col("highlight"));
-        c.rect(x, y, panels::WIDE - 2.0, tall - 2.0, self.col("panel"));
-        c.letters(x as isize + 10, y as isize + 6, title, self.col("text"));
-        self.tabs_paint(c, x, y + 26.0, names, now);
+        self.window_box(c, (x, y, panels::WIDE - 2.0, tall - 2.0), 23.0);
+        c.letters_bold(x as isize + 10, y as isize + 4, title, self.col("text"));
+        self.tabs_paint(c, x, y + 27.0, names, now);
     }
 
     /// the corner a rectangle begins in: the first click, or its mirror image when that was the centre

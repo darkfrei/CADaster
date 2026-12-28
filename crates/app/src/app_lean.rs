@@ -162,7 +162,7 @@ impl App {
         if self.pui.lean.side.is_some() {
             v.push((x + 128.0, y + 30.0, 112.0, 18.0, "lnone"));
             for (top, less, more) in [(50.0, "lminus", "lplus"), (78.0, "rminus", "rplus")] {
-                v.extend([(x + 96.0, y + top, 26.0, 22.0, less), (x + 214.0, y + top, 26.0, 22.0, more)]);
+                v.extend(Self::step_boxes(x, y + top, less, more));
             }
         }
         v
@@ -219,38 +219,33 @@ impl App {
         if tall == 0.0 {
             return;
         }
-        let (words, dim, button, hi) = (self.col("text"), self.col("text_dim"), self.col("button"), self.col("highlight"));
+        let (words, dim) = (self.col("text"), self.col("text_dim"));
         let (x, y, u) = (self.size.0 as f64 - (gn!(panel.width) + 10.0), self.lean_top(), &self.pui.lean);
-        c.rect(x - 1.0, y - 2.0, gn!(panel.width), tall + 3.0, hi);
-        c.rect(x, y - 2.0, gn!(panel.width) - 2.0, tall + 2.0, self.col("panel"));
+        self.groove(c, x + 10.0, y - 4.0, gn!(panel.width) - 22.0);
         let now = self.pull_fields_all().get(self.pull_field_now()).map(|f| f.0);
         if let Some(side) = u.side {
             c.letters(x as isize + 10, y as isize + 31, &side_name(side), self.col("selected"));
             let (deg, mm) = self.lean_numbers(side);
             let own = self.lean_of(side);
             for (name, label, top, v, set) in [("lean", "Lean deg", 50.0, deg, own.is_some_and(|l| !l.reach)), ("reach", "Reach mm", 78.0, mm, own.is_some_and(|l| l.reach))] {
-                if now == Some(name) {
-                    self.field_mark(c, x + 123.0, y + top, 90.0, 22.0);
-                }
-                let text = if now == Some(name) && !self.typed.is_empty() { format!("{}_", self.typed) } else { short(v) };
+                let text = if now == Some(name) && !self.typed.is_empty() { self.typed.clone() } else { short(v) };
                 c.letters(x as isize + 10, (y + top) as isize + 3, label, dim);
                 // (the number that was set stands bright, the one that follows from it dim)
-                c.letters(x as isize + 130, (y + top) as isize + 3, &text, if set || own.is_none() { words } else { dim });
+                self.field(c, Self::step_field(x, y + top, 104.0), &text, now == Some(name), if set || own.is_none() { words } else { dim });
             }
         }
         for (bx, by, bw, bh, what) in self.lean_boxes() {
-            let (label, on) = match what {
-                "lpick" => ("Lean of single sides", u.on),
-                "lnone" => ("by the angle", false),
-                "lminus" | "rminus" => ("-", false),
-                _ => ("+", false),
-            };
-            c.rect(bx, by, bw, bh, if on { hi } else { button });
-            c.letters((bx + bw / 2.0) as isize - (label.len() * CHAR_W / 2) as isize, (by + bh / 2.0) as isize - 8, label, words);
+            let b = (bx, by, bw, bh);
+            match what {
+                "lpick" => self.plate(c, b, "Lean of single sides", u.on, true),
+                "lnone" => self.plate(c, b, "by the angle", false, true),
+                "lminus" | "rminus" => self.stepper(c, b, false),
+                _ => self.stepper(c, b, true),
+            }
         }
         let from = y + 30.0 + if u.side.is_some() { 80.0 } else { 0.0 };
         for (k, l) in u.leans.iter().take(gn!(panel.leans_shown, usize)).enumerate() {
-            let text: String = l.words().chars().take(228 / CHAR_W).collect();
+            let text = crate::letters::fit_dots(&l.words(), 230.0);
             c.letters(x as isize + 10, (from + k as f64 * gn!(panel.pull_row)) as isize + 1, &text, if u.side == Some((l.circle, l.n)) { self.col("selected") } else { words });
         }
         if u.leans.len() > gn!(panel.leans_shown, usize) {

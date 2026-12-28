@@ -35,12 +35,12 @@ impl App {
         }
         let wide = gn!(panel.width) - 20.0;
         let at = [0.0, 0.32, 0.78].map(|p| x + 10.0 + p * wide);
-        let room = [0.30, 0.44, 0.22].map(|p| (p * wide / crate::view::CHAR_W as f64) as usize);
+        let room = [0.30, 0.44, 0.22].map(|p| p * wide);
         let table = self.params_table();
         let of_code = self.code_table().is_some_and(|t| !t.is_empty());
         let mut put = |k: usize, cells: [&str; 3], color: &str| {
             for i in 0..3 {
-                c.letters(at[i] as isize, (y + k as f64 * LINE) as isize, &cells[i].chars().take(room[i]).collect::<String>(), self.col(color));
+                c.letters(at[i] as isize, (y + k as f64 * LINE) as isize, &crate::letters::fit_dots(cells[i], room[i]), self.col(color));
             }
         };
         put(0, if of_code { ["name", "value", "in the code"] } else { ["name", "value, formula", "is"] }, "text_dim");

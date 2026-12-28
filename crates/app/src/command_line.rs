@@ -4,7 +4,8 @@
 // line and in cadaster-log.txt; an answer of several lines (`list`) opens the help box. Up and Down go through the lines typed
 // before, Left and Right through the letters, Esc closes. It is open for the keys only: the mouse works on as before.
 use crate::app::App;
-use crate::view::{Canvas, CHAR_W};
+use crate::letters::wide;
+use crate::view::Canvas;
 
 /// the key that opens it, and the arrows (main.rs gives them while it is open; `key up` in a script)
 pub(crate) const KEY: char = '\u{e023}';
@@ -163,7 +164,7 @@ impl App {
     // an answer of several lines in the box of the help: what fits, and how much is left out
     pub(crate) fn answer_box(&mut self, line: &str) {
         let room = ((self.size.1 as f64 - self.bar_h() - 120.0) / 16.0).max(3.0) as usize;
-        let all: Vec<String> = self.note.lines().flat_map(|l| crate::panel_head::wrap(l, crate::panel_head::HELP_COLS)).collect();
+        let all: Vec<String> = self.note.lines().flat_map(|l| crate::letters::lines(l, gn!(menu.help_width) - 20.0)).collect();
         let mut lines: Vec<String> = all.iter().take(room).cloned().collect();
         if all.len() > room {
             lines.push(format!("... {} lines more (cadaster-log.txt has them all)", all.len() - room));
@@ -181,6 +182,15 @@ impl App {
         }
     }
 
+    /// what is seen of the open line: up to the cursor, and all of it (the end that holds the cursor is seen)
+    fn cline_seen(&self) -> (&str, &str) {
+        let room = (self.cline_box().2 - 34.0).max(10.0);
+        let text = &self.cline.text;
+        let at = text.char_indices().nth(self.cline.at).map_or(text.len(), |c| c.0);
+        let before = crate::letters::tail(&text[..at], room);
+        (before, crate::letters::fit(&text[at - before.len()..], room))
+    }
+
     /// a left click on its place opens it, or puts the cursor. true: used
     pub(crate) fn cline_press(&mut self, sx: f64, sy: f64) -> bool {
         let (x, y, w, h) = self.cline_box();
@@ -188,7 +198,14 @@ impl App {
             return false;
         }
         match self.cline.open {
-            true => self.cline.at = (((sx - x - 22.0) / CHAR_W as f64).round().max(0.0) as usize).min(self.cline.text.len()),
+            true => {
+                // the gap between two letters that lies nearest
+                let (before, shown) = self.cline_seen();
+                let first = self.cline.at - before.chars().count();
+                let far = |n: &usize| (shown.chars().take(*n).map(|c| wide(c.encode_utf8(&mut [0; 4]))).sum::<f64>() - (sx - x - 22.0)).abs();
+                let n = (0..=shown.chars().count()).min_by(|a, b| far(a).total_cmp(&far(b))).unwrap_or(0);
+                self.cline.at = first + n;
+            }
             false => self.cline_open(),
         }
         self.click = None;
@@ -202,18 +219,15 @@ impl App {
         }
         if !self.cline.open {
             let key = self.set.key_of(KEY);
-            c.rect(x, y, w, h, self.col("button"));
-            c.rect(x + 1.0, y + 1.0, w - 2.0, h - 2.0, self.col("panel"));
+            self.sunk(c, (x, y, w, h), false);
             c.letters(x as isize + 8, y as isize + 3, &if key.is_empty() { String::from("> command line") } else { format!("> command line [{key}]") }, self.col("text_dim"));
             return;
         }
-        self.field_mark(c, x, y, w, h);
-        c.letters(x as isize + 8, y as isize + 3, ">", self.col("text_dim"));
-        // the end that holds the cursor is seen
-        let room = ((w - 34.0) / CHAR_W as f64).max(1.0) as usize;
-        let from = self.cline.at.saturating_sub(room - 1);
-        let shown: String = self.cline.text.chars().skip(from).take(room).collect();
-        c.letters(x as isize + 22, y as isize + 3, &shown, self.col("text"));
-        c.rect(x + 22.0 + ((self.cline.at - from) * CHAR_W) as f64, y + 3.0, 1.0, h - 6.0, self.col("text"));
+        self.sunk(c, (x, y, w, h), true);
+        let line = Self::line_in((x, y, w, h));
+        c.letters(x as isize + 8, line, ">", self.col("text_dim"));
+        let (before, shown) = self.cline_seen();
+        c.letters(x as isize + 22, line, shown, self.col("text"));
+        c.rect((x + 22.0 + wide(before)).round(), y + 4.0, 1.0, h - 8.0, self.col("text"));
     }
 }

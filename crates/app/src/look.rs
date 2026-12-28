@@ -274,15 +274,15 @@ mod tests {
         let b = a.set.backdrop();
         assert_eq!((b.colors.len(), b.angle, b.middle), (3, 90.0, 0.3));
         a.script("set view.background theme").unwrap();
-        assert_eq!(a.set.backdrop().colors, vec![0x1d2026]);
+        assert_eq!(a.set.backdrop().colors, vec![0x0e1118]);
     }
 
     #[test]
     fn the_background_follows_the_theme_until_it_is_set() {
         let mut s = Settings::defaults();
-        assert_eq!(s.backdrop().single(), Some(0x1d2026));
+        assert_eq!(s.backdrop().single(), Some(0x0e1118));
         s.put_quiet("view.theme", "light");
-        assert_eq!(s.backdrop().single(), Some(0xeef1f4));
+        assert_eq!(s.backdrop().single(), Some(0xe9edf2));
         s.put_quiet("view.background", "#ffffff");
         assert_eq!(s.backdrop().single(), Some(0xffffff));
     }

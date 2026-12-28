@@ -8,7 +8,7 @@ use super::tree::{same, tree, Norm};
 use crate::app::App;
 use crate::doc::short;
 use crate::panels::{self, Panel};
-use crate::view::{Canvas, CHAR_W};
+use crate::view::Canvas;
 
 /// what the open panel has chosen
 #[derive(Clone, Debug, PartialEq)]
@@ -133,7 +133,10 @@ fn boxes(app: &App) -> Vec<(f64, f64, f64, f64, &'static str)> {
     for (k, (what, _)) in ROWS.iter().enumerate() {
         let at = y + 30.0 + 26.0 * k as f64;
         match *what {
-            "length" => v.extend([(x + 84.0, at, 26.0, 22.0, "minus"), (x + 112.0, at, 100.0, 22.0, "length"), (x + 214.0, at, 26.0, 22.0, "plus")]),
+            "length" => {
+                v.extend(App::step_boxes(x, at, "minus", "plus"));
+                v.push((x + 84.0, at, 136.0, 22.0, "length"));
+            }
             w => v.push((x + 84.0, at, 156.0, 22.0, w)),
         }
     }
@@ -170,7 +173,7 @@ fn press(app: &mut App, sx: f64, sy: f64) -> bool {
         }
         "norm" => {
             let list: Vec<String> = sw.norms().iter().filter(|n| n.typ == o.typ).map(|n| format!("{}  {}", n.name, n.title)).collect();
-            let w = list.iter().map(|l| l.len() * CHAR_W).max().unwrap_or(0) as f64 + 30.0;
+            let w = crate::letters::widest(&list).ceil() + 34.0;
             app.popup_open_w("profile_norm", list, Some(w));
         }
         "material" => {
@@ -232,19 +235,15 @@ fn key(app: &mut App, c: char) -> bool {
 fn paint(app: &App, c: &mut Canvas) {
     let Some(o) = app.bars() else { return };
     let col = |n: &str| app.set.color(&format!("colors.{n}"));
-    let (words, dim, button) = (col("text"), col("text_dim"), col("button"));
+    let (words, dim) = (col("text"), col("text_dim"));
     let (x, y) = panels::corner(app);
-    c.rect(x - 1.0, y - 1.0, gn!(panel.width), HEIGHT, col("highlight"));
-    c.rect(x, y, gn!(panel.width) - 2.0, HEIGHT - 2.0, col("panel"));
+    app.panel_box(c, x, y, HEIGHT);
     app.head_paint(c, x, y, gn!(panel.width) - 2.0, "Profiles");
     for (k, (_, label)) in ROWS.iter().enumerate() {
         c.letters(x as isize + 10, (y + 33.0 + 26.0 * k as f64) as isize, label, dim);
     }
-    let fit = |s: &str, w: f64| {
-        let most = ((w - 12.0) / CHAR_W as f64) as usize;
-        if s.len() > most { format!("{}..", &s[..most.saturating_sub(2)]) } else { s.to_string() }
-    };
     for (bx, by, bw, bh, what) in boxes(app) {
+        let b = (bx, by, bw, bh);
         let (label, middle) = match what {
             "type" => (tree().title(&o.typ).to_string(), false),
             "norm" => (o.norm.clone(), false),
@@ -252,24 +251,26 @@ fn paint(app: &App, c: &mut Canvas) {
             "material" => (o.material.clone(), false),
             "origin" => (o.origin.clone(), false),
             "length" => {
-                app.field_mark(c, bx, by, bw, bh);
-                let v = if app.typed.is_empty() { short(o.length) } else { format!("{}_", app.typed) };
-                c.letters(bx as isize + 7, by as isize + 3, &v, words);
+                let v = if app.typed.is_empty() { short(o.length) } else { app.typed.clone() };
+                app.field(c, b, &v, true, words);
                 continue;
             }
-            "minus" => (String::from("-"), true),
-            "plus" => (String::from("+"), true),
+            // (drawn after the field: they lie on its right end)
+            "minus" | "plus" => continue,
             "make" => (String::from("Make, and keep the panel"), true),
             _ => continue,
         };
-        c.rect(bx, by, bw, bh, button);
-        let label = fit(&label, bw);
-        let lx = if middle { bx + bw / 2.0 - (label.len() * CHAR_W) as f64 / 2.0 } else { bx + 7.0 };
-        c.letters(lx as isize, by as isize + 3, &label, words);
+        match middle {
+            true => app.plate(c, b, &label, false, true),
+            false => app.chooser(c, b, &label, false),
+        }
+    }
+    for b in boxes(app).into_iter().filter(|b| matches!(b.4, "minus" | "plus")) {
+        app.stepper(c, (b.0, b.1, b.2, b.3), b.4 == "plus");
     }
     if let Some((n, s)) = norm(o).and_then(|n| n.sizes.iter().find(|s| s.name == o.size).map(|s| (n, s))) {
         if let Some(m) = per_metre(app, n, s) {
-            c.letters(x as isize + 10, y as isize + 193, &fit(&format!("{} kg/m, {} kg", short(m), short(m * o.length / 1000.0)), 240.0), dim);
+            c.letters(x as isize + 10, y as isize + 193, &crate::letters::fit_dots(&format!("{} kg/m, {} kg", short(m), short(m * o.length / 1000.0)), 230.0), dim);
         }
     }
 }

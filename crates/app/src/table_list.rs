@@ -12,7 +12,7 @@
 use crate::app::App;
 use crate::dropdown::{Popup, Table};
 use crate::tables::{self, Field, Row, Rows, TableImpl};
-use crate::view::{Canvas, CHAR_W};
+use crate::view::{Canvas};
 
 pub(crate) struct ListUi {
     pub kind: &'static str,
@@ -305,26 +305,23 @@ impl App {
         let col = |n: &str| self.set.color(&format!("colors.{n}"));
         let (xt, xb) = self.list_extra(p.kind);
         let row_h = self.row_h();
-        c.rect(p.x, top, p.w, xt, col("panel"));
-        c.rect(p.x, bottom, p.w, xb, col("panel"));
-        c.rect(p.x + 4.0, top + xt - 1.0, p.w - 8.0, 1.0, col("tab_strip"));
-        c.rect(p.x + 4.0, bottom, p.w - 8.0, 1.0, col("tab_strip"));
+        if xt > 0.0 {
+            self.groove(c, p.x + 4.0, top + xt - 2.0, p.w - 8.0);
+        }
+        if xb > 0.0 {
+            self.groove(c, p.x + 4.0, bottom, p.w - 8.0);
+        }
         let only = flag(self, "windows.only_preferred", l.table);
         let pinned = flag(self, "windows.pinned", l.table);
         let total = tables::find(l.table).and_then(|(t, _)| t.rows(self).ok()).map_or(0, |r| r.rows.len());
         let shown: usize = p.tables.iter().map(|t| t.rows.len()).sum();
         let selected = self.list_selected(p.kind).is_some();
         for (bx, by, bw, bh, what) in self.list_boxes(p) {
-            let hover = self.mouse.0 >= bx && self.mouse.0 < bx + bw && self.mouse.1 >= by && self.mouse.1 < by + bh;
             match what {
                 "only" => {
                     // a tick box and its words
                     let (cx, cy) = (bx + 4.0, by + (bh - 14.0) / 2.0);
-                    c.rect(cx, cy, 14.0, 14.0, col("text_dim"));
-                    c.rect(cx + 1.0, cy + 1.0, 12.0, 12.0, col("text_box"));
-                    if only {
-                        c.rect(cx + 3.0, cy + 3.0, 8.0, 8.0, col("active_mark"));
-                    }
+                    self.tick(c, cx, cy, only, true);
                     c.letters(cx as isize + 20, cy as isize - 1, "only preferred", col("text"));
                 }
                 _ => {
@@ -339,18 +336,12 @@ impl App {
                     };
                     let on = what == "pin" && pinned;
                     let dim = matches!(what, "edit" | "delete" | "apply") && !selected;
-                    c.rect(bx, by, bw, bh, col(if on || hover { "highlight" } else { "button" }));
-                    if on {
-                        c.rect(bx + 2.0, by + 2.0, bw - 4.0, bh - 4.0, col("button"));
-                    }
-                    let text = if what == "pin" && pinned { "PIN" } else { label };
-                    c.letters((bx + bw / 2.0) as isize - (text.len() * CHAR_W / 2) as isize, (by + bh / 2.0) as isize - 8, text, col(if dim { "text_hidden" } else { "text" }));
+                    self.plate(c, (bx, by, bw, bh), if on { "PIN" } else { label }, on, !dim);
                 }
             }
         }
         let words = filter_words(only, total.saturating_sub(shown), total);
-        let room = ((p.w - 16.0).max(0.0) as usize) / CHAR_W;
-        c.letters(p.x as isize + 8, bottom as isize + 3, &words[..words.len().min(room)], col("text_dim"));
+        c.letters(p.x as isize + 8, bottom as isize + 3, crate::letters::fit(&words, p.w - 16.0), col("text_dim"));
         let _ = row_h;
     }
 
@@ -486,21 +477,18 @@ impl App {
         let col = |n: &str| self.set.color(&format!("colors.{n}"));
         if let Some((table, key)) = &self.pui.confirm {
             let (x, y, w, h) = self.confirm_box();
-            c.rect(x - 1.0, y - 1.0, w + 2.0, h + 2.0, col("warning"));
-            c.rect(x, y, w, h, col("panel"));
+            self.window_framed(c, (x, y, w, h), 0.0, col("warning"));
             let file = tables::find(table).map(|t| t.0.file(self)).unwrap_or_default();
-            c.letters(x as isize + 10, y as isize + 8, &format!("Delete the row {key}?"), col("text"));
-            c.letters(x as isize + 10, y as isize + 28, &format!("from {}", &file[..file.len().min(36)]), col("text_dim"));
+            c.letters_bold(x as isize + 10, y as isize + 8, &format!("Delete the row {key}?"), col("text"));
+            c.letters(x as isize + 10, y as isize + 28, &crate::letters::fit_dots(&format!("from {file}"), w - 20.0), col("text_dim"));
             c.letters(x as isize + 10, y as isize + 46, "It is not used in this project.", col("text_dim"));
             for (bx, by, bw, bh, label) in [(x + 10.0, y + h - 32.0, 140.0, 24.0, "Delete (Enter)"), (x + w - 150.0, y + h - 32.0, 140.0, 24.0, "Keep (Esc)")] {
-                c.rect(bx, by, bw, bh, col("button"));
-                c.letters((bx + bw / 2.0) as isize - (label.len() * CHAR_W / 2) as isize, (by + bh / 2.0) as isize - 8, label, col("text"));
+                self.plate(c, (bx, by, bw, bh), label, false, true);
             }
         }
         let Some(e) = &self.pui.editor else { return };
         let h = Self::editor_height(e);
-        c.rect(e.x - 1.0, e.y - 1.0, gn!(menu.table_editor_width) + 2.0, h + 2.0, col("highlight"));
-        c.rect(e.x, e.y, gn!(menu.table_editor_width), h, col("panel"));
+        self.window_box(c, (e.x, e.y, gn!(menu.table_editor_width), h), 26.0);
         let title = match &e.key {
             Some(k) => format!("Edit row {k}"),
             None => String::from("Insert a row"),
@@ -509,20 +497,11 @@ impl App {
         for (bx, by, bw, bh, i) in Self::editor_boxes(e) {
             let f = &e.fields[i];
             c.letters(e.x as isize + 10, by as isize + 3, &format!("{}{}", f.name, if f.required { " *" } else { "" }), col(if i == e.at { "text" } else { "text_dim" }));
-            if i == e.at {
-                self.field_mark(c, bx - 2.0, by - 2.0, bw + 4.0, bh + 4.0);
-            } else {
-                c.rect(bx, by, bw, bh, col("text_box"));
-            }
-            let v = &e.values[i];
-            let room = ((bw - 10.0) as usize) / CHAR_W;
-            let shown = if i == e.at { format!("{v}_") } else { v.clone() };
-            let shown = if shown.len() > room { shown[shown.len() - room..].to_string() } else { shown };
-            c.letters(bx as isize + 5, by as isize + 3, &shown, col("text"));
+            self.field(c, (bx, by, bw, bh), &e.values[i], i == e.at, col("text"));
         }
         let foot = e.y + 30.0 + 26.0 * e.fields.len() as f64 + 4.0;
         let (line, color) = if e.msg.is_empty() { (e.fields.get(e.at).map_or("", |f| f.hint).to_string(), "text_dim") } else { (e.msg.clone(), "warning") };
-        let lines = crate::panel_head::wrap(&line, ((gn!(menu.table_editor_width) - 20.0) as usize) / CHAR_W);
+        let lines = crate::letters::lines(&line, gn!(menu.table_editor_width) - 20.0);
         for (k, l) in lines.iter().take(2).enumerate() {
             c.letters(e.x as isize + 10, foot as isize + 18 * k as isize, l, col(color));
         }

@@ -8,10 +8,10 @@ use super::{build, vase_of, Ask, Built, Kept, CHANGE_FORM, KEY, KINDS, MAKE};
 use crate::app::App;
 use crate::doc::short;
 use crate::model::{Frame, Part};
-use crate::panel_head::wrap;
+use crate::letters::lines;
 use crate::panels::{self, Panel};
 use crate::project::{apply, Kind, Pose};
-use crate::view::{Canvas, CHAR_W};
+use crate::view::Canvas;
 use cadaster_kernel::Between;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -687,7 +687,6 @@ fn wheel(app: &mut App, notches: f64) -> bool {
 const LINE: f64 = crate::gui_numbers::default::panel::field_row;
 /// the lines under the numbers
 const TAIL: usize = 6;
-const COLS: usize = 29;
 
 /// the top of the table under the top of the panel
 fn table_top(o: &Open) -> f64 {
@@ -786,14 +785,14 @@ fn tail(app: &App, o: &Open) -> Vec<(String, bool)> {
         return v;
     }
     let mut v: Vec<(String, bool)> = match &o.shown {
-        Err(e) => wrap(e.trim_start_matches("vase: "), COLS).into_iter().map(|l| (l, true)).collect(),
+        Err(e) => lines(e.trim_start_matches("vase: "), gn!(panel.width) - 20.0).into_iter().map(|l| (l, true)).collect(),
         Ok(b) => {
             let l = &b.lean;
             let mut v = vec![(format!("volume {:.1} cm3", b.volume / 1000.0), false), (format!("radius {} to {}", short(super::tidy(b.narrow[1])), short(super::tidy(b.wide[1]))), false)];
             v.push((format!("lean {:.1} deg at height {:.0}", l.degrees, l.point[2]), false));
             if let Some(why) = &b.apart {
                 v.insert(0, (String::from("! NOT UNITED: 2 bodies"), true));
-                v.extend(wrap(why, COLS).into_iter().map(|l| (l, true)));
+                v.extend(lines(why, gn!(panel.width) - 20.0).into_iter().map(|l| (l, true)));
             } else if o.counter != Second::None {
                 v.insert(0, (String::from("united: one body"), false));
             }
@@ -814,15 +813,14 @@ fn tail(app: &App, o: &Open) -> Vec<(String, bool)> {
 fn paint(app: &App, c: &mut Canvas) {
     let Some(o) = app.vasing() else { return };
     let col = |n: &str| app.set.color(&format!("colors.{n}"));
-    let (words, dim, button) = (col("text"), col("text_dim"), col("button"));
+    let (words, dim) = (col("text"), col("text_dim"));
     // the new vase stands where it will stand
     if let (None, Some(p)) = (&o.row, &o.picture) {
-        c.part(p, &app.view, col("highlight"), col("edge"), &[], None, false);
+        c.part(p, &app.view, col("hover_face"), col("edge"), &[], None, false);
     }
     let (x, y) = panels::corner(app);
     let ph = height(app, o);
-    c.rect(x - 1.0, y - 1.0, gn!(panel.width), ph, col("highlight"));
-    c.rect(x, y, gn!(panel.width) - 2.0, ph - 2.0, col("panel"));
+    app.panel_box(c, x, y, ph);
     app.head_paint(c, x, y, gn!(panel.width) - 2.0, if o.row.is_some() { "Change vase" } else { "Vase" });
     let mut label = |dx: f64, dy: f64, t: &str| c.letters((x + dx) as isize, (y + dy) as isize + 3, t, dim);
     label(10.0, 32.0, "Section");
@@ -854,7 +852,6 @@ fn paint(app: &App, c: &mut Canvas) {
     for (k, (t, bad)) in tail(app, o).into_iter().enumerate() {
         c.letters(x as isize + 10, (y + low + 3.0 * gn!(panel.field_row) + 6.0 + 16.0 * k as f64) as isize, &t, if bad { col("warning") } else { words });
     }
-    let fit = |s: &str, w: f64| s.chars().take(((w - 8.0) / CHAR_W as f64) as usize).collect::<String>();
     for (bx, by, bw, bh, hit) in boxes(app, o) {
         let (shown, middle) = match hit {
             Hit::Kind => (KINDS[o.kind].to_string(), false),
@@ -870,12 +867,6 @@ fn paint(app: &App, c: &mut Canvas) {
             Hit::Add => (String::from("+ a height"), true),
             Hit::Field(f) => {
                 let now = f == o.now;
-                if now {
-                    app.field_mark(c, bx, by, bw, bh);
-                } else {
-                    c.rect(bx, by, bw, bh, button);
-                    c.rect(bx + 1.0, by + 1.0, bw - 2.0, bh - 2.0, col("text_box"));
-                }
                 let v = match f {
                     Field::Count => &o.count,
                     Field::Shape if o.kind == 0 => &o.depth,
@@ -891,17 +882,19 @@ fn paint(app: &App, c: &mut Canvas) {
                     },
                 };
                 let v = match (&o.typed, now) {
-                    (Some(t), true) => format!("{t}_"),
+                    (Some(t), true) => t.clone(),
                     _ if v.is_empty() => String::from("-"),
-                    _ => fit(v, bw),
+                    _ => v.clone(),
                 };
-                c.letters(bx as isize + 6, by as isize + 3, &v, words);
+                app.field(c, (bx, by, bw, bh), &v, now, words);
                 continue;
             }
         };
-        c.rect(bx, by, bw, bh, button);
-        let lx = if middle { bx + bw / 2.0 - (shown.len() * CHAR_W) as f64 / 2.0 } else { bx + 7.0 };
-        c.letters(lx as isize, by as isize + 3, &fit(&shown, bw), words);
+        // (what is not in the middle opens a list)
+        match middle {
+            true => app.plate(c, (bx, by, bw, bh), &shown, false, true),
+            false => app.chooser(c, (bx, by, bw, bh), &shown, false),
+        }
     }
 }
 

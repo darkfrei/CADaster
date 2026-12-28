@@ -265,9 +265,9 @@ impl App {
         let (mx, my) = self.mouse;
         let over = self.popup.is_none() && mx >= x - 1.0 && mx < x + w + 1.0 && my >= y - 1.0 && my < y + h + 2.0 && s.corner;
         if over {
-            c.rect(x, y, w, h, self.col("highlight"));
+            self.plate_on(c, (x, y, w, h), crate::plates::Plate::Over, self.col("captions"));
         }
-        let ink = self.col("text_dim");
+        let ink = self.col(if over { "text" } else { "text_dim" });
         let (bx, by, side) = ((x + 2.0).floor(), (y + 2.0).floor(), (w - 5.0).min(h - 4.0).floor());
         // two sides of a frame (top and left) and the arrow from the middle to the bottom right
         c.rect(bx, by, side, 1.0, ink);

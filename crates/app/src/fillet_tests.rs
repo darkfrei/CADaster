@@ -456,7 +456,7 @@ fn the_panel_writes_one_command() {
 #[test]
 fn an_edge_is_ticked_with_the_mouse_in_the_view() {
     let mut a = App::new(Settings::defaults());
-    a.script("size 1300 800; rect from 0 0 to 40 30; extrude height 20; place row Part.1 dx 7; turn axis z angle 20 row Part.1; view corner; view fit; ui model.fillet").unwrap();
+    a.script("size 1600 800; rect from 0 0 to 40 30; extrude height 20; place row Part.1 dx 7; turn axis z angle 20 row Part.1; view corner; view fit; ui model.fillet").unwrap();
     let f = a.rounding().cloned().unwrap();
     let (t, s) = a.project.pose_of(f.node);
     let mut hit = 0;
@@ -468,6 +468,7 @@ fn an_edge_is_ticked_with_the_mouse_in_the_view() {
         a.release("left");
         hit += a.rounding().unwrap().on.contains(&r.id) as usize;
     }
+    // (the window is wide enough: no edge lies under the panel)
     // nine edges of a block are in sight; the hidden three are not taken
     assert_eq!(hit, 9);
 }

@@ -456,7 +456,7 @@ fn a_tip_never_covers_the_message_lines_and_goes_with_a_click_or_a_key() {
     let (x, y) = (b.x + b.w / 2.0, b.y + b.h / 2.0);
     let (left, top) = (a.tree_w() as usize, a.bar_h() as usize + 1);
     let lines = |a: &App| cut(&picture(a), left..W, top..top + 56);
-    let tip = |a: &App| cut(&picture(a), left..W, top + 56..top + 84).iter().filter(|c| **c == a.col("highlight")).count() > 100;
+    let tip = |a: &App| cut(&picture(a), left..W, top + 72..top + 84).iter().filter(|c| **c == a.col("strip")).count() > 1000;
     for error in [false, true] {
         a.script("move 990 400").unwrap();
         a.note = String::from(if error { "! this went wrong" } else { "this went well" });

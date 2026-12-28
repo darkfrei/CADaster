@@ -6,7 +6,8 @@
 // falls under a contrast ratio of 4.5 gets its lightness moved until it reaches it.
 //
 // DERIVED by hue and strength (TINTED): colors.background (the start of view.background),
-//   panel, tab_strip, button, text, text_dim, text_hidden, text_box, icon, grid.
+//   panel, tab_strip, button, text, text_dim, text_hidden, text_box, icon, grid, ribbon, captions,
+//   tree, strip, frame, chosen.
 // DERIVED by the accent (only when view.accent is not its starting value): colors.active_mark
 //   (the accent itself), colors.highlight and colors.hover_face (hue and saturation of the
 //   accent, their own lightness).
@@ -22,8 +23,9 @@ pub const ACCENT0: u32 = 0xffb020;
 /// the saturation a colour has at strength 100 (at least; a colour that was more saturated keeps its own)
 const SAT_MAX: f64 = 0.55;
 
-pub const TINTED: [&str; 10] = [
+pub const TINTED: [&str; 16] = [
     "colors.background", "colors.panel", "colors.tab_strip", "colors.button", "colors.text", "colors.text_dim", "colors.text_hidden", "colors.text_box", "colors.icon", "colors.grid",
+    "colors.ribbon", "colors.captions", "colors.tree", "colors.strip", "colors.frame", "colors.chosen",
 ];
 pub const ACCENTED: [&str; 3] = ["colors.active_mark", "colors.highlight", "colors.hover_face"];
 
@@ -173,7 +175,7 @@ pub fn derive(t: &Tint, base: &dyn Fn(&str) -> u32, hand: &dyn Fn(&str) -> Optio
         }
     };
     // text on its backgrounds: the text moves, the background stays
-    let surfaces = ["colors.panel", "colors.tab_strip", "colors.button", "colors.text_box"];
+    let surfaces = ["colors.panel", "colors.tab_strip", "colors.button", "colors.text_box", "colors.ribbon", "colors.captions", "colors.tree", "colors.strip"];
     for fg in ["colors.text", "colors.text_dim", "colors.icon"] {
         if hand(fg).is_some() {
             continue;
@@ -332,8 +334,8 @@ mod tests {
             }
         }
         let s = settings(false, HUE0, STRENGTH0, "#ffb020");
-        assert_eq!(s.color("colors.panel"), 0x15181d);
-        assert_eq!(settings(true, HUE0, STRENGTH0, "#ffb020").color("colors.panel"), 0xf8f9fb);
+        assert_eq!(s.color("colors.panel"), 0x2d313c);
+        assert_eq!(settings(true, HUE0, STRENGTH0, "#ffb020").color("colors.panel"), 0xeceff3);
     }
 
     #[test]

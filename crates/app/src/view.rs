@@ -18,9 +18,9 @@ pub struct View {
 static FONT: &[u8] = include_bytes!("font.bin");
 pub const CHAR_W: usize = 8;
 
-/// the 16 rows of a letter, the highest bit at the left. Bold: every stroke is one pixel wider,
-/// except where that would close a gap of one pixel (writing the letter twice, one pixel apart,
-/// turns an m into a filled square)
+/// the 16 rows of a letter of the one-width font (labels in the 3D view), the highest bit at the left. Bold: every stroke
+/// is one pixel wider, except where that would close a gap of one pixel (writing the letter twice, one pixel apart, turns
+/// an m into a filled square)
 pub(crate) fn glyph(ch: u8, bold: bool) -> [u8; 16] {
     let from = if (32..127).contains(&ch) { (ch as usize - 32) * 16 } else { 0 };
     let mut rows = [0; 16];
@@ -174,6 +174,9 @@ pub struct Canvas {
     pub solid: Vec<f32>,
     pub lines: Vec<f32>,
     pub over: Vec<f32>,
+    /// where the corners of `over` lie in the atlas (letters.rs), one pair per corner; what is missing at the end, or
+    /// letters::PLAIN, is painted without it
+    pub(crate) mask: Vec<[f32; 2]>,
     /// round things like the handle (handle.rs), after the lines: hidden by what is nearer; and the same in dim colours, seen only where a
     /// body hides them
     pub model: Vec<f32>,
@@ -231,7 +234,7 @@ pub(crate) fn corner(list: &mut Vec<f32>, p: [f64; 3], color: u32) {
 
 impl Canvas {
     pub fn new(w: usize, h: usize, look: Look) -> Canvas {
-        Canvas { solid: vec![], lines: vec![], over: vec![], model: vec![], ghost: vec![], on: None, bold: 0.0, glow: vec![], lean: None, moving: None, w, h, look }
+        Canvas { solid: vec![], lines: vec![], over: vec![], mask: vec![], model: vec![], ghost: vec![], on: None, bold: 0.0, glow: vec![], lean: None, moving: None, w, h, look }
     }
 
     /// lift: how far in front of the body the line is drawn; None draws over everything, or on
@@ -284,44 +287,25 @@ impl Canvas {
         }
     }
 
-    /// ascii text, the top left corner of its first letter at x y, on a dark box
+    /// a label in the 3D view, in letters of one width: the top left corner of its first letter at x y, on a dark box.
+    /// (The letters of the window itself: letters.rs)
     pub fn text(&mut self, x: isize, y: isize, text: &str, color: u32) {
-        self.rect(x as f64 - 2.0, y as f64, (text.len() * CHAR_W) as f64 + 4.0, 16.0, self.look.text_box);
-        self.letters(x, y, text, color);
+        self.rect(x as f64 - 2.0, y as f64, (text.chars().count() * CHAR_W) as f64 + 4.0, 16.0, self.look.text_box);
+        self.write(x, y, text, color);
     }
 
-    /// the same without the box
-    pub fn letters(&mut self, x: isize, y: isize, text: &str, color: u32) {
-        self.write(x, y, text, color, false);
-    }
-
-    /// the same in bold
-    pub fn letters_bold(&mut self, x: isize, y: isize, text: &str, color: u32) {
-        self.write(x, y, text, color, true);
-    }
-
-    /// letters that the font of the window does not have (Cyrillic, umlauts): with the strokes of stroke_font.rs, each in one cell
-    fn write_any(&mut self, x: isize, y: isize, text: &str, color: u32, bold: bool) {
-        for (n, c) in text.chars().enumerate() {
-            let at = x + (n * CHAR_W) as isize;
-            if c.is_ascii() {
-                self.write(at, y, c.encode_utf8(&mut [0; 4]), color, bold);
+    fn write(&mut self, x: isize, y: isize, text: &str, color: u32) {
+        for (n, ch) in text.chars().enumerate() {
+            let at = x as f64 + (n * CHAR_W) as f64;
+            // letters that this font does not have (Cyrillic, umlauts): with the strokes of stroke_font.rs, each in one cell
+            if !ch.is_ascii() {
+                for [a, b] in crate::project::sketch_text::in_cell(ch, CHAR_W as f64 - 2.0, 9.0) {
+                    let p = |q: [f64; 2]| [at + 1.0 + q[0], y as f64 + 12.0 - q[1], 0.0];
+                    self.line(p(a), p(b), color, None, false);
+                }
                 continue;
             }
-            for [a, b] in crate::project::sketch_text::in_cell(c, CHAR_W as f64 - 2.0, 9.0) {
-                let p = |q: [f64; 2]| [at as f64 + 1.0 + q[0], y as f64 + 12.0 - q[1], 0.0];
-                self.line(p(a), p(b), color, None, bold);
-            }
-        }
-    }
-
-    fn write(&mut self, x: isize, y: isize, text: &str, color: u32, bold: bool) {
-        if !text.is_ascii() {
-            return self.write_any(x, y, text, color, bold);
-        }
-        let (x, y) = (x as f64, y as f64);
-        for (n, ch) in text.bytes().enumerate() {
-            for (row, bits) in glyph(ch, bold).iter().enumerate() {
+            for (row, bits) in glyph(ch as u8, false).iter().enumerate() {
                 // runs of lit pixels in a row become one box
                 let mut col = 0;
                 while col < CHAR_W {
@@ -333,7 +317,7 @@ impl Canvas {
                     while col < CHAR_W && bits >> (7 - col) & 1 == 1 {
                         col += 1;
                     }
-                    self.rect(x + (n * CHAR_W + from) as f64, y + row as f64, (col - from) as f64, 1.0, color);
+                    self.rect(at + from as f64, y as f64 + row as f64, (col - from) as f64, 1.0, color);
                 }
             }
         }

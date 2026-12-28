@@ -6,10 +6,10 @@ use super::{build_line, changed_line, from_settings, kept_at, Built, Kept, CHANG
 use crate::app::App;
 use crate::doc::short;
 use crate::model::{Frame, Part};
-use crate::panel_head::wrap;
+use crate::letters::lines;
 use crate::panels::{self, Panel};
 use crate::project::{apply, mul, Kind};
-use crate::view::{Canvas, CHAR_W};
+use crate::view::Canvas;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -395,7 +395,7 @@ pub(super) fn spot(app: &App, hit: Hit) -> (f64, f64) {
 /// the lines under the numbers and whether each is a warning
 fn tail(o: &Open) -> Vec<(String, bool)> {
     let mut v: Vec<(String, bool)> = match &o.shown {
-        Err(e) => wrap(e.trim_start_matches("gears: "), 29).into_iter().map(|l| (l, true)).collect(),
+        Err(e) => lines(e.trim_start_matches("gears: "), gn!(panel.width) - 20.0).into_iter().map(|l| (l, true)).collect(),
         Ok(all) => {
             let d = |r: f64| short(super::tidy(2.0 * r));
             let mut v = vec![];
@@ -419,15 +419,14 @@ fn tail(o: &Open) -> Vec<(String, bool)> {
 fn paint(app: &App, c: &mut Canvas) {
     let Some(o) = app.gearing() else { return };
     let col = |n: &str| app.set.color(&format!("colors.{n}"));
-    let (words, dim, button) = (col("text"), col("text_dim"), col("button"));
+    let (words, dim) = (col("text"), col("text_dim"));
     if o.row.is_none() {
         for p in &o.picture {
-            c.part(p, &app.view, col("highlight"), col("edge"), &[], None, false);
+            c.part(p, &app.view, col("hover_face"), col("edge"), &[], None, false);
         }
     }
     let (x, y) = panels::corner(app);
-    c.rect(x - 1.0, y - 1.0, gn!(panel.width), tall(), col("highlight"));
-    c.rect(x, y, gn!(panel.width) - 2.0, tall() - 2.0, col("panel"));
+    app.panel_box(c, x, y, tall());
     app.head_paint(c, x, y, gn!(panel.width) - 2.0, if o.row.is_some() { "Change gear" } else { "Gear" });
     for f in o.fields() {
         let name = match f {
@@ -448,24 +447,17 @@ fn paint(app: &App, c: &mut Canvas) {
             Hit::Off => if o.off { "teeth off" } else { "teeth on" },
             Hit::Field(f) => {
                 let now = f == o.now;
-                if now {
-                    app.field_mark(c, bx, by, bw, bh);
-                } else {
-                    c.rect(bx, by, bw, bh, button);
-                    c.rect(bx + 1.0, by + 1.0, bw - 2.0, bh - 2.0, col("text_box"));
-                }
                 let v = match (&o.typed, now) {
-                    (Some(t), true) => format!("{t}_"),
+                    (Some(t), true) => t.clone(),
                     _ if f == Field::Partner && o.at(f).is_empty() => String::from("none"),
                     _ if f == Field::Hole && o.inner && o.row.is_none() => String::from("by setting"),
                     _ => o.at(f).to_string(),
                 };
-                c.letters(bx as isize + 6, by as isize + 3, &v, words);
+                app.field(c, (bx, by, bw, bh), &v, now, words);
                 continue;
             }
         };
-        c.rect(bx, by, bw, bh, button);
-        c.letters((bx + bw / 2.0 - (shown.len() * CHAR_W) as f64 / 2.0) as isize, by as isize + 3, shown, words);
+        app.plate(c, (bx, by, bw, bh), shown, false, true);
     }
 }
 

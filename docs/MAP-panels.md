@@ -18,7 +18,7 @@ Flange, From block). At most one is open. `crates/app/src/panels.rs` holds it an
 
 Nothing in `App::key`, `press`, `moved`, `wheel`, `frame`. OK, Enter and the middle click call `accept`; Cancel and
 Esc call `cancel`; Help and F1 come from `title`; "is the mouse over it" from `tall`. All panels have the same place
-and width (`panels::corner`, `panels::WIDE`); draw the header with `head_paint`, the active field with `field_mark`.
+and width (`panels::corner`, `panels::WIDE`); draw the ground with `panel_box`, the header with `head_paint`, every field with `field` (plates.rs).
 
 ## A tool that only fills in a command: no new file
 `forms.rs` is ONE panel for all of them, `forms_core.rs` holds the table `TOOLS`: a tool > its modes (tabs) > its fields. A field

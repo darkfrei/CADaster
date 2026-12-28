@@ -2,6 +2,33 @@
 
 All notable changes to CADaster, newest version first. Russian version: [CHANGELOG.ru.md](CHANGELOG.ru.md).
 
+## 0.0.100
+
+The look of the window, as the owner showed it.
+
+### Added
+- The window has smooth letters of true width (the font Inter, SIL Open Font License, see `THIRD-PARTY.md`): Latin, Cyrillic, Greek
+  and the signs of drawings. A text is measured by its letters, so buttons and tabs are narrower and more of the ribbon fits.
+  The labels in the 3D view keep letters of one width.
+- What can be pressed looks as if it can be pressed, also without the mouse on it: tabs, tools of the ribbon, buttons, lists,
+  arrows, tick boxes. What is typed into lies in. The tool that is on is a blue plate. Tabs and rows light up under the mouse.
+- Panels, menus, lists, tool tips and the Settings window have a frame, round corners and a shadow, panels a title strip.
+- The status line and the answer of the program stand in boxes over the view; the hints have a strip of their own at the bottom.
+- The chosen row of the tree is a blue bar over the whole width; `Project` has a head line with the plate `+ new`.
+- The title bar of the window is asked to be dark or light like the theme.
+- The look can be changed: colours `colors.ribbon`, `colors.captions`, `colors.tree`, `colors.chosen`, `colors.strip`, `colors.frame`,
+  `colors.text_on` beside the older ones; radii, edges, fall of brightness and shadow in `numbers.gui.look.*`; the largest pictures of
+  the ribbon in `layout.icon_large_most` and `layout.icon_small_most`.
+### Changed
+- The starting colours of both themes. A settings file that still holds the starting colours of before gets the new ones; a colour
+  you chose yourself stays.
+- The ribbon is a little higher (`layout.tabs_height` 27, `layout.ribbon_height` 114, the set direct 124), its pictures smaller.
+- The - and + beside a number are now two small arrows at the right end of its field.
+- The window that is drawn by the processor paints faster, and small pictures have smooth edges there too.
+### Removed
+- `numbers.gui.ribbon.caption` (now `ribbon.names`), `ribbon.lit_mix`, `ribbon.over_mix`, `ribbon.edge_mix` (now `look.*`).
+- `THIRD-PARTY.md`: the licence of the font Inter, whose letters are baked into the program. It goes with every copy of the program.
+
 ## 0.0.99
 
 - THE LICENCE GATE MOVES: the licence with paid commercial use starts with version 1.0.0, not with 0.0.100. The file is `LICENSE-from-1.0.0.md` now. Every version before 1.0.0 stays open source (MIT or Apache 2.0). Versions are counted on as before: 0.0.99, 0.0.100, 0.0.101, one for every finished work.

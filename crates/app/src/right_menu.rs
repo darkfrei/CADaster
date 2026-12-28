@@ -274,28 +274,26 @@ impl App {
         let Some(m) = self.tools_menu else { return };
         let boxes = self.tool_boxes();
         let tall = gn!(menu.right_head) + boxes.len() as f64 * gn!(menu.right_row);
-        c.rect(m.x - 1.0, m.y - 1.0, gn!(menu.right_width) + 2.0, tall + 2.0, self.col("highlight"));
-        c.rect(m.x, m.y, gn!(menu.right_width), tall, self.col("panel"));
-        let head: String = self.selected_words().chars().take(26).collect();
-        c.text(m.x as isize + 8, m.y as isize + 3, &head, self.col("text_dim"));
+        self.window_box(c, (m.x, m.y, gn!(menu.right_width), tall + 2.0), gn!(menu.right_head) - 1.0);
+        let head = crate::letters::fit_dots(&self.selected_words(), gn!(menu.right_width) - 16.0);
+        c.letters(m.x as isize + 9, m.y as isize + 3, &head, self.col("text_dim"));
         let mut tip = None;
         for (b, r) in boxes {
             let (name, icon, about) = b.words();
-            let under = self.mouse.0 >= r[0] && self.mouse.0 < r[0] + r[2] && self.mouse.1 >= r[1] && self.mouse.1 < r[1] + r[3];
-            c.rect(r[0] + 2.0, r[1] + 1.0, r[2] - 4.0, r[3] - 2.0, self.col("button"));
+            let under = self.under_mouse((r[0], r[1], r[2], r[3]));
+            let kind = if under { crate::plates::Plate::Over } else { crate::plates::Plate::Plain };
+            self.plate_on(c, (r[0] + 3.0, r[1] + 1.0, r[2] - 6.0, r[3] - 2.0), kind, self.col("panel"));
             if under {
-                c.rect(r[0] + 2.0, r[1] + 1.0, 3.0, r[3] - 2.0, self.col("selected"));
                 tip = Some((r[1], about));
             }
-            let pal = self.palette(self.col("button"));
+            let pal = self.palette(self.plate_ground(kind, self.col("panel")));
             crate::icons::draw_in(c, icon, r[0] + 10.0, r[1] + 3.0, 22.0, &pal);
             c.letters(r[0] as isize + 40, r[1] as isize + 6, name, self.col("text"));
         }
         if let Some((top, about)) = tip {
-            let wide = (about.len() * crate::view::CHAR_W) as f64 + 12.0;
-            let x = if m.x + gn!(menu.right_width) + 6.0 + wide < self.size.0 as f64 { m.x + gn!(menu.right_width) + 6.0 } else { (m.x - wide - 6.0).max(2.0) };
-            c.rect(x, top, wide, gn!(menu.right_row) - 6.0, self.col("highlight"));
-            c.text(x as isize + 6, top as isize + 3, about, self.col("text"));
+            let wide = crate::letters::wide(about).ceil() + 16.0;
+            let x = if m.x + gn!(menu.right_width) + 6.0 + wide < self.size.0 as f64 { m.x + gn!(menu.right_width) + 6.0 } else { (m.x - wide - 6.0).max(4.0) };
+            self.tip_box(c, x, top + 1.0, about, self.col("text"));
         }
     }
 }

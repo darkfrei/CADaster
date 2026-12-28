@@ -9,7 +9,7 @@ use super::{App, Pull};
 use crate::doc::{short, Op};
 use crate::model::How;
 use crate::panels::{self, Panel};
-use crate::view::{Canvas, CHAR_W};
+use crate::view::Canvas;
 
 // the buttons of the four tools that share this panel
 fn how_of(c: char) -> Option<How> {
@@ -270,7 +270,7 @@ impl App {
     /// and Help; the dimmed ones stand in the block under the live ones
     pub(crate) fn pull_boxes_now(&self) -> Vec<Box5> {
         let (x, y) = (self.size.0 as f64 - (gn!(panel.width) + 10.0), self.bar_h() + 10.0);
-        let row = |top: f64, less: &'static str, more: &'static str| [(x + 96.0, y + top, 26.0, 22.0, less), (x + 214.0, y + top, 26.0, 22.0, more)];
+        let row = |top: f64, less: &'static str, more: &'static str| Self::step_boxes(x, y + top, less, more);
         let mut v = Self::head_boxes(x, y, gn!(panel.width) - 2.0);
         let Some(p) = self.pull() else { return v };
         match p.how {
@@ -313,15 +313,15 @@ impl App {
     /// the panel of the open pull (extrude, revolve, cone cut) or sheet
     pub(crate) fn pull_panel_paint(&self, c: &mut Canvas, p: Pull) {
         let col = |n: &str| self.set.color(&format!("colors.{n}"));
-        let (words, dim, gone, button, hi) = (col("text"), col("text_dim"), col("text_hidden"), col("button"), col("highlight"));
+        let (words, dim, gone) = (col("text"), col("text_dim"), col("text_hidden"));
         let (x, y) = (self.size.0 as f64 - (gn!(panel.width) + 10.0), self.bar_h() + 10.0);
-        let (pw, ph) = (gn!(panel.width), Self::PULL_PANEL.1);
-        c.rect(x - 1.0, y - 1.0, pw, ph, hi);
-        c.rect(x, y, pw - 2.0, ph - 2.0, col("panel"));
+        let pw = gn!(panel.width);
+        // (the blocks under it, app_lean.rs and app_regions.rs, stand on the same ground)
+        self.panel_box(c, x, y, (PANEL.tall)(self).unwrap_or(Self::PULL_PANEL.1));
         let fields = self.pull_fields();
         let now = self.pull_fields_all().get(self.pull_field_now()).map(|f| f.0);
         // the value of a field: what is typed into it, else its number
-        let value = |name: &str, v: f64| if now == Some(name) && !self.typed.is_empty() { format!("{}_", self.typed) } else { short(v) };
+        let value = |name: &str, v: f64| if now == Some(name) && !self.typed.is_empty() { self.typed.clone() } else { short(v) };
         let first = self.pull_first();
         if p.how == How::Sheet {
             return self.sheet_panel_paint(c, p, &value);
@@ -335,11 +335,12 @@ impl App {
         self.head_paint(c, x, y, pw - 2.0, &format!("{title}: {}", self.doc().name));
         // a number field: the label, the mark when it takes the typing, the value
         let field = |c: &mut Canvas, name: &str, label: &str, top: f64, v: f64| {
-            if now == Some(name) {
-                self.field_mark(c, x + 123.0, y + top, 90.0, 22.0);
-            }
-            c.letters(x as isize + 10, (y + top) as isize + 3, label, dim);
-            c.letters(x as isize + 130, (y + top) as isize + 3, &value(name, v), words);
+            // (the unit after the name is dim)
+            let (what, unit) = label.split_once(' ').unwrap_or((label, ""));
+            let line = (y + top) as isize + 3;
+            c.letters(x as isize + 10, line, what, words);
+            c.letters((x + 10.0 + crate::letters::wide(what) + 4.0) as isize, line, unit, dim);
+            self.field(c, Self::step_field(x, y + top, 104.0), &value(name, v), now == Some(name), words);
         };
         match p.how {
             How::Pull => {
@@ -352,7 +353,7 @@ impl App {
                 }
                 // what is changed
                 let ops = 30.0 + 28.0 * fields.len() as f64;
-                c.letters(x as isize + 10, (y + ops + 52.0) as isize, &self.pull_target_words(p).chars().take(28).collect::<String>(), dim);
+                c.letters(x as isize + 10, (y + ops + 52.0) as isize, &crate::letters::fit_dots(&self.pull_target_words(p), 232.0), dim);
             }
             How::Chamfer => {
                 field(c, "angle", "Angle deg", 30.0, p.angle);
@@ -369,7 +370,7 @@ impl App {
                     (Op::Add, t) => format!("added to {}", t.unwrap_or_default()),
                     (_, t) => format!("cut out of {}", t.unwrap_or_default()),
                 };
-                c.letters(x as isize + 10, y as isize + 116, &into.chars().take(28).collect::<String>(), words);
+                c.letters(x as isize + 10, y as isize + 116, &crate::letters::fit_dots(&into, 232.0), words);
                 c.letters(x as isize + 10, y as isize + 136, "around the vertical line", dim);
                 c.letters(x as isize + 10, y as isize + 152, "of the sketch origin;", dim);
                 c.letters(x as isize + 10, y as isize + 168, "turns 0: one full turn", dim);
@@ -380,8 +381,14 @@ impl App {
         let can = !self.project.pull_wants().is_empty() && open;
         for (bx, by, bw, bh, what) in self.pull_boxes_now() {
             let (label, on, off) = match what {
-                "minus" | "aminus" | "wminus" | "pminus" | "nminus" => ("-", false, false),
-                "plus" | "aplus" | "wplus" | "pplus" | "nplus" => ("+", false, false),
+                "minus" | "aminus" | "wminus" | "pminus" | "nminus" => {
+                    self.stepper(c, (bx, by, bw, bh), false);
+                    continue;
+                }
+                "plus" | "aplus" | "wplus" | "pplus" | "nplus" => {
+                    self.stepper(c, (bx, by, bw, bh), true);
+                    continue;
+                }
                 "new" if p.how == How::Turn => ("New", p.op == Op::New, !first),
                 "add" | "cut" if p.how == How::Turn => (if what == "add" { "Add" } else { "Cut" }, p.op.word() == what, self.pull_onto().is_none() || p.screw[1] != 0.0),
                 "through" => ("Through", self.pui.proposal.through.is_some(), !can && !tied),
@@ -392,27 +399,23 @@ impl App {
             };
             // a switch: a box with a mark in it, and its name
             if p.how == How::Pull && matches!(what, "new" | "through") {
-                c.rect(bx, by + 3.0, 14.0, 14.0, button);
-                if on {
-                    c.rect(bx + 3.0, by + 6.0, 8.0, 8.0, hi);
-                }
-                c.letters(bx as isize + 20, by as isize + 2, label, if off { gone } else { words });
+                self.tick(c, bx, by + 3.0, on, !off);
+                c.letters(bx as isize + 21, by as isize + 2, label, if off { gone } else { words });
                 continue;
             }
+            self.plate(c, (bx, by, bw, bh), label, on, !off);
             // the action that is on has the colour of the arrow under it
-            let main = p.how == How::Pull && matches!(what, "add" | "cut");
-            c.rect(bx, by, bw, bh, if on { hi } else { button });
-            if main && on {
-                c.rect(bx, by + bh - 3.0, bw, 3.0, col(if what == "cut" { "handle_cut" } else { "handle_add" }));
+            if p.how == How::Pull && on && matches!(what, "add" | "cut") {
+                let r = gn!(look.plate_radius);
+                c.rect(bx + r, by + bh - 3.0, bw - 2.0 * r, 2.0, col(if what == "cut" { "handle_cut" } else { "handle_add" }));
             }
-            c.letters((bx + bw / 2.0) as isize - (label.len() * CHAR_W / 2) as isize, (by + bh / 2.0) as isize - 8, label, if off { gone } else { words });
         }
     }
 
     // the sheet panel: material and thickness from the library, length of a profile, side
     fn sheet_panel_paint(&self, c: &mut Canvas, p: Pull, value: &dyn Fn(&str, f64) -> String) {
         let col = |n: &str| self.set.color(&format!("colors.{n}"));
-        let (words, dim, gone, button) = (col("text"), col("text_dim"), col("text_hidden"), col("button"));
+        let (words, dim, gone) = (col("text"), col("text_dim"), col("text_hidden"));
         let (x, y) = (self.size.0 as f64 - (gn!(panel.width) + 10.0), self.bar_h() + 10.0);
         let profile = self.doc().has_profile();
         let Some(s) = p.sheet else { return };
@@ -430,34 +433,25 @@ impl App {
         c.letters(x as isize + 10, (y + below) as isize, &format!("bend r {}  K {}", short(s.r), short(s.k)), dim);
         c.letters(x as isize + 10, (y + below + 16.0) as isize, &flat, dim);
         if profile {
-            if now == Some("length") {
-                self.field_mark(c, x + 123.0, y + 86.0, 90.0, 22.0);
-            }
             c.letters(x as isize + 10, y as isize + 89, "Length mm", dim);
-            c.letters(x as isize + 130, y as isize + 89, &value("length", p.h), words);
+            self.field(c, Self::step_field(x, y + 86.0, 104.0), &value("length", p.h), now == Some("length"), words);
         } else {
             // the length of a flat sheet makes no sense: dimmed under the live rows
-            c.rect(x + 10.0, y + 149.0, 230.0, 1.0, col("tab_strip"));
+            self.groove(c, x + 10.0, y + 148.0, 230.0);
             c.letters(x as isize + 10, y as isize + 152, "not used now:", gone);
             c.letters(x as isize + 10, y as isize + 168, "Length mm (profiles only)", gone);
         }
-        let material = format!("{} v", &self.sheet_material[..self.sheet_material.len().min(26)]);
-        let thickness = format!("{} mm v", value("thickness", s.t));
+        let thickness = format!("{} mm", value("thickness", s.t));
         for (bx, by, bw, bh, what) in self.pull_boxes_now() {
-            let label = match what {
-                "material" => material.as_str(),
-                "thickness" => thickness.as_str(),
-                "minus" => "-",
-                "plus" => "+",
-                "side" => side,
-                _ => continue,
-            };
-            if what == "thickness" && now == Some("thickness") {
-                self.field_mark(c, bx, by, bw, bh);
-            } else {
-                c.rect(bx, by, bw, bh, button);
+            let b = (bx, by, bw, bh);
+            match what {
+                "material" => self.chooser(c, b, &self.sheet_material, false),
+                "thickness" => self.chooser(c, b, &thickness, now == Some("thickness")),
+                "minus" => self.stepper(c, b, false),
+                "plus" => self.stepper(c, b, true),
+                "side" => self.plate(c, b, side, false, true),
+                _ => {}
             }
-            c.letters((bx + bw / 2.0) as isize - (label.len() * CHAR_W / 2) as isize, (by + bh / 2.0) as isize - 8, label, words);
         }
     }
 }

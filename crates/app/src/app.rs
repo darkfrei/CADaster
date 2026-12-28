@@ -2102,7 +2102,7 @@ impl App {
         let rows = self.rows();
         let step = self.row_h() * self.set.n("layout.tree_wheel_rows");
         if self.shift {
-            let longest = rows.iter().map(|r| self.project.nodes[r.row].name.len() + 40 + r.depth * 2).max().unwrap_or(0) as f64 * crate::view::CHAR_W as f64;
+            let longest = rows.iter().map(|r| crate::letters::wide(&self.project.nodes[r.row].name) + 320.0 + r.depth as f64 * 16.0).fold(0.0, f64::max);
             self.tree_scroll.0 = (self.tree_scroll.0 - steps * step).clamp(0.0, (longest - self.tree_w() / 2.0).max(0.0));
         } else {
             let all = (rows.len() + 2) as f64 * self.row_h();

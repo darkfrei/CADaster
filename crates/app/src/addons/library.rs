@@ -20,7 +20,7 @@ use crate::library_edit::{FileTable, Kind};
 use crate::luaml;
 use crate::pairs::{self, Form, Norm, Out, Pairs};
 use crate::tables::{self, Field, Row, Rows, TableImpl};
-use crate::view::{Canvas, CHAR_W};
+use crate::view::{Canvas};
 
 /// the numbers of a part, in the order of `Item::numbers`, and its name when none is given
 pub(crate) type Made = Result<(Vec<f64>, String), String>;
@@ -744,11 +744,10 @@ impl App {
                 Line::Choice(i) => f.lib.choices[*i].boxes,
             };
             let ly = y + 30.0 + 28.0 * k as f64;
-            v.push((x + 96.0, ly, 26.0, 22.0, less));
+            v.extend(Self::step_boxes(x, ly, less, more));
             if !value.is_empty() {
-                v.push((x + 124.0, ly, 88.0, 22.0, value));
+                v.push((x + 104.0, ly, 113.0, 22.0, value));
             }
-            v.push((x + 214.0, ly, 26.0, 22.0, more));
         }
         let under = y + 32.0 + 28.0 * lines.len() as f64;
         let cell = |k: usize| (x + 10.0 + 78.0 * (k % 3) as f64, under + 28.0 * (k / 3) as f64);
@@ -813,11 +812,10 @@ impl App {
         let (Some(f), Some(size)) = (self.fast(), self.fast_size()) else { return };
         let l = f.lib;
         let col = |n: &str| self.set.color(&format!("colors.{n}"));
-        let (words, dim, hi, button) = (col("text"), col("text_dim"), col("highlight"), col("button"));
+        let (words, dim) = (col("text"), col("text_dim"));
         let (x, y) = (self.size.0 as f64 - (gn!(panel.width) + 10.0), self.bar_h() + 10.0);
-        let (pw, ph) = (gn!(panel.width), Self::fast_height(l));
-        c.rect(x - 1.0, y - 1.0, pw, ph, hi);
-        c.rect(x, y, pw - 2.0, ph - 2.0, col("panel"));
+        let pw = gn!(panel.width);
+        self.panel_box(c, x, y, Self::fast_height(l));
         self.head_paint(c, x, y, pw - 2.0, l.title);
         for (k, line) in l.panel_lines().iter().enumerate() {
             let ly = y as isize + 33 + 28 * k as isize;
@@ -825,7 +823,7 @@ impl App {
                 Line::Series => "Series",
                 Line::Size => l.size_text,
                 Line::Length => {
-                    c.letters(x as isize + 130, ly, &short(f.len), words);
+                    self.field(c, Self::step_field(x, ly as f64 - 3.0, 104.0), &short(f.len), false, words);
                     "Length mm"
                 }
                 Line::Choice(i) => l.choices[*i].label,
@@ -833,24 +831,26 @@ impl App {
             c.letters(x as isize + 10, ly, text, dim);
         }
         for (bx, by, bw, bh, what) in self.fast_boxes() {
+            let b = (bx, by, bw, bh);
+            // (the arrows that step are half as high as a button)
+            if bh < 12.0 {
+                self.stepper(c, b, matches!(what, "splus" | "lplus" | "qplus") || l.choices.iter().any(|c| c.boxes[2] == what));
+                continue;
+            }
             let label = match what {
-                "size" => format!("{}{} v", l.prefix, short(size)),
-                "sminus" | "lminus" | "qminus" => String::from("-"),
-                "splus" | "lplus" | "qplus" => String::from("+"),
+                "size" => {
+                    self.chooser(c, b, &format!("{}{}", l.prefix, short(size)), false);
+                    continue;
+                }
                 "series" => l.series.get(f.series).map_or(String::new(), |s| s.name.to_string()),
-                what if l.choices.iter().any(|c| c.boxes.contains(&what)) => l.choices.iter().zip(f.choice).find_map(|(c, at)| match c.boxes.iter().position(|b| *b == what)? {
-                    0 => Some(String::from("-")),
-                    1 => Some(c.words[at.min(c.words.len() - 1)].to_string()),
-                    _ => Some(String::from("+")),
-                }).unwrap_or_default(),
+                what if l.choices.iter().any(|c| c.boxes[1] == what) => l.choices.iter().zip(f.choice).find(|(c, _)| c.boxes[1] == what).map_or(String::new(), |(c, at)| c.words[at.min(c.words.len() - 1)].to_string()),
                 _ => match (l.buttons.iter().find(|k| k.what == what), &l.extra) {
                     (Some(k), _) => k.text.to_string(),
                     (None, Some(e)) if e.what == what => (e.text)(self),
                     _ => continue,
                 },
             };
-            c.rect(bx, by, bw, bh, button);
-            c.letters((bx + bw / 2.0) as isize - (label.len() * CHAR_W / 2) as isize, (by + bh / 2.0) as isize - 8, &label, words);
+            self.plate(c, b, &label, false, true);
         }
     }
 }

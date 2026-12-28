@@ -7,6 +7,7 @@ use crate::model::{Frame, How};
 use crate::project::Kind;
 use crate::handle::{Handle, State};
 use crate::moving::Over;
+use crate::plates::Plate;
 use crate::view::{shade, Canvas, Look, CHAR_W};
 
 /// a button of the ribbon: pressing it is pressing its key
@@ -38,8 +39,8 @@ impl Button {
     }
 }
 
-/// the width of the place before the name of a row where the picture stands (3 letters)
-const ROW_MARK: &str = "   ";
+/// the width of the place before the name of a row where the picture stands
+const ROW_MARK: f64 = 22.0;
 
 /// every picture a row of the tree can show
 pub(crate) const TREE_ICONS: [&str; 9] = ["tree.assembly", "tree.part", "tree.part_sheet", "tree.part_standard", "tree.part_stock", "tree.sketch_free", "tree.flat_blank", TREE_INSTANCE, INSTANCE_MARK];
@@ -153,7 +154,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
 
 /// the measures of the ribbon of the shown set
     pub(crate) fn ribbon_geo(&self) -> crate::ribbon_layout::Geo {
-        crate::ribbon_layout::Geo { tabs: self.set.n("layout.tabs_height"), bar: self.full_bar_h(), captions: self.ribbon.look.captions, min_w: self.set.n("layout.button_min_width"), compact: self.ribbon.look.compact() }
+        crate::ribbon_layout::Geo { tabs: self.set.n("layout.tabs_height"), bar: self.full_bar_h(), captions: self.ribbon.look.captions, min_w: self.set.n("layout.button_min_width"), icons: [self.set.n("layout.icon_large_most"), self.set.n("layout.icon_small_most")], compact: self.ribbon.look.compact() }
     }
 
     /// the buttons of the open tab and its groups: they come from the ribbon set (ribbon.rs),
@@ -405,115 +406,116 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
         use crate::ribbon::Captions;
         let w = self.size.0 as f64;
         let (tabs, bar) = (self.set.n("layout.tabs_height"), self.ribbon_drawn_h());
-        let (panel, words, dim, hi) = (self.col("panel"), self.col("text"), self.col("text_dim"), self.col("highlight"));
+        let (ground, dim) = (self.col("ribbon"), self.col("text_dim"));
         let captions = self.ribbon.look.captions;
         self.strip_paint(c);
         // folded and no tab open over the view: only the strip
         if bar <= tabs {
             return;
         }
-        c.rect(0.0, tabs, w, bar - tabs, panel);
-        let cap_h = gn!(ribbon.caption);
+        self.ribbon_paint(c, tabs, bar - tabs);
+        let cap_h = gn!(ribbon.names);
         if captions == Captions::Strip {
-            c.rect(0.0, bar - cap_h, w, cap_h, self.col("tab_strip"));
-            c.rect(0.0, bar - cap_h, w, 1.0, self.col("button"));
+            c.veil(0.0, bar - cap_h, w, cap_h, self.col("captions"), 0.5);
         }
         let (mx, my) = self.mouse;
         let (buttons, spans) = self.ribbon_now();
         let g = self.ribbon_geo();
-        let pal = self.palette(panel);
-        // lit: a pale fill of the highlight with a frame of it; under the mouse: paler still
-        let lit_fill = crate::icons_paint::mix(hi, panel, gn!(ribbon.lit_mix));
-        let over_fill = crate::icons_paint::mix(hi, panel, gn!(ribbon.over_mix));
+        let (rest, over) = (self.plate_ground(Plate::Rest, ground), self.plate_ground(Plate::Over, ground));
+        let (pal_rest, pal_over, pal_on) = (self.palette(rest), self.palette(over), self.palette(self.col("chosen")));
         let menu_open = self.popup.as_ref().is_some_and(|p| p.kind == "ribbon_menu");
         for b in &buttons {
             let spot = b.spot();
             let under = !menu_open && self.popup.is_none() && crate::ribbon_layout::hit(&spot, b.size, &g, mx, my) && my >= tabs;
-            let (bx, by, bw, bh) = (b.x, b.y, b.w, if b.size.full() { b.h } else { b.h - 1.0 });
             // the button whose corner menu is open is drawn as under the mouse
             let under = under || (menu_open && !b.menu.is_empty() && b.menu == self.ribbon_menu);
-            if b.on || under {
-                c.rect(bx, by, bw, bh, if b.on { hi } else { crate::icons_paint::mix(hi, panel, gn!(ribbon.edge_mix)) });
-                c.rect(bx + 1.0, by + 1.0, bw - 2.0, bh - 2.0, if b.on { lit_fill } else { over_fill });
-                // the part of the arrow is a box of its own under the mouse
-                if under && !b.menu.is_empty() && !b.more {
-                    let (ax, ay, aw, ah) = crate::ribbon_layout::arrow_box(&spot, b.size, &g);
-                    let on_arrow = self.on_arrow(b, mx, my);
-                    c.rect(ax, ay, 1.0, ah, crate::icons_paint::mix(hi, panel, gn!(ribbon.edge_mix)));
-                    if on_arrow {
-                        c.rect(ax + 1.0, ay, aw - 2.0, ah - 1.0, lit_fill);
-                    }
-                }
-            }
-            let ground = if b.on { lit_fill } else if under { over_fill } else { panel };
-            let pal = if ground == panel { pal.clone() } else { self.palette(ground) };
             // not built yet, or no use now: dimmed
-            let (pal, text) = match b.soon || b.why.is_some() {
-                true => (pal.faded(ground, 0.62), self.col("text_hidden")),
-                false => (pal, words),
+            let dead = b.soon || b.why.is_some();
+            let kind = match (b.on, under) {
+                (true, true) => Plate::LitOver,
+                (true, _) => Plate::Lit,
+                (_, true) => if dead { Plate::Rest } else { Plate::Over },
+                _ => Plate::Rest,
+            };
+            let place = (b.x, b.y, b.w, if b.size.full() { b.h } else { b.h - 1.0 });
+            // (what cannot be used now has no edges to press on)
+            if !dead || under || b.on {
+                self.plate_on(c, place, kind, ground);
+            }
+            // the part of the arrow is a box of its own under the mouse
+            if under && !b.menu.is_empty() && !b.more && self.on_arrow(b, mx, my) {
+                let (ax, ay, aw, ah) = crate::ribbon_layout::arrow_box(&spot, b.size, &g);
+                self.plate_on(c, (ax, ay + 1.0, aw - 1.0, ah - 3.0), Plate::Over, over);
+            }
+            let (pal, seen) = match kind {
+                Plate::Lit | Plate::LitOver => (&pal_on, self.col("chosen")),
+                Plate::Over => (&pal_over, over),
+                _ => (&pal_rest, rest),
+            };
+            let faded;
+            let (pal, text) = match dead {
+                true => {
+                    faded = pal.faded(seen, 0.62);
+                    (&faded, self.col("text_hidden"))
+                }
+                false => (pal, self.word_on(kind)),
             };
             let (ix, iy, side) = crate::ribbon_layout::icon_box_of(&spot, b.size, &g, !b.menu.is_empty(), &b.label);
-            icons::draw_in(c, &b.icon, ix, iy, side, &pal);
+            icons::draw_in(c, &b.icon, ix, iy, side, pal);
             let arrow_w = if b.menu.is_empty() { 0.0 } else { g.arrow_w() };
             match b.size {
-                crate::ribbon::Size::Large if crate::ribbon_layout::two_lines(&b.label, &g, !b.menu.is_empty()).is_some() => {
-                    // two lines, each in the middle; the arrow stands after the second
-                    let (one, two) = crate::ribbon_layout::two_lines(&b.label, &g, !b.menu.is_empty()).unwrap_or_default();
-                    for (k, line) in [one, two].into_iter().enumerate() {
-                        let lx = (b.x + (b.w - arrow_w) / 2.0) as isize - (line.len() * CHAR_W / 2) as isize;
-                        let ly = (b.y + b.h - gn!(ribbon.lettered) * (2 - k) as f64) as isize - 1;
-                        c.letters(lx.max(b.x as isize + 2), ly, line, text);
-                    }
-                }
                 crate::ribbon::Size::Large => {
-                    let room = ((b.w - 4.0 - arrow_w) as usize / CHAR_W).max(1);
-                    let label: String = b.label.chars().take(room).collect();
-                    let lx = (b.x + (b.w - arrow_w) / 2.0) as isize - (label.len() * CHAR_W / 2) as isize;
-                    c.letters(lx.max(b.x as isize + 2), (b.y + b.h - gn!(ribbon.lettered)) as isize - 1, &label, text);
+                    // one line, or two, each in the middle; the arrow stands after the last
+                    let two = crate::ribbon_layout::two_lines(&b.label, &g, !b.menu.is_empty());
+                    let lines = two.map_or(vec![b.label.as_str()], |(one, two)| vec![one, two]);
+                    for (k, line) in lines.iter().enumerate() {
+                        let ly = (b.y + b.h - gn!(ribbon.lettered) * (lines.len() - k) as f64) as isize - 2;
+                        c.letters_mid(b.x + (b.w - arrow_w) / 2.0, ly, crate::letters::fit(line, b.w - 2.0 - arrow_w), text);
+                    }
                 }
                 crate::ribbon::Size::Row => {
                     let ty = b.y + ((b.h - 16.0) / 2.0).floor();
-                    c.letters((ix + side + if g.compact { 3.0 } else { 4.0 }) as isize, ty as isize, &b.label, text);
+                    c.letters((ix + side + if g.compact { 4.0 } else { 5.0 }) as isize, ty as isize, &b.label, text);
                 }
                 _ => {}
             }
             if !b.menu.is_empty() {
                 // the corner arrow: a small triangle pointing down
                 let (ax, ay, aw, ah) = crate::ribbon_layout::arrow_box(&spot, b.size, &g);
-                let (cx, cy) = ((ax + aw / 2.0).floor(), (ay + ah / 2.0).floor() - 1.0);
-                let col = if b.soon || b.why.is_some() { self.col("text_hidden") } else { dim };
-                for k in 0..3 {
-                    c.rect(cx - 2.0 + k as f64, cy + k as f64, 5.0 - 2.0 * k as f64, 1.0, col);
-                }
+                let col = if dead { self.col("text_hidden") } else if b.on { text } else { dim };
+                self.wedge(c, (ax + aw / 2.0).floor(), (ay + ah / 2.0).floor(), 2.6, 'v', col);
             }
         }
-        // the names of the groups under their buttons, a thin line after each group
+        // the names of the groups under their buttons, an engraved line after each group
         for s in &spans {
-            let mid = (s.from + s.to) / 2.0;
+            let cap_y = (bar - cap_h / 2.0) as isize - 8;
             match captions {
-                Captions::Plain => c.letters(mid as isize - (s.name.len() * CHAR_W / 2) as isize, (bar - cap_h) as isize, &s.name, dim),
+                Captions::Plain => c.letters_mid((s.from + s.to) / 2.0, cap_y, &s.name, dim),
                 Captions::Strip => {
                     // the corner box takes the right end of the caption
                     let corner = crate::ribbon_layout::corner_box(s, &g);
                     let right = corner.map_or(s.to, |b| b.0 - 2.0);
-                    let room = ((right - s.from) as usize / CHAR_W).max(1);
-                    let name: String = s.name.chars().take(room).collect();
-                    let mid = (s.from + right) / 2.0;
-                    c.letters(mid as isize - (name.len() * CHAR_W / 2) as isize, (bar - cap_h) as isize, &name, dim);
+                    c.letters_mid((s.from + right) / 2.0, cap_y, crate::letters::fit(&s.name, right - s.from), dim);
                     if let Some(b) = corner {
                         self.corner_paint(c, b, s);
                     }
+                    self.groove(c, s.from + 2.0, bar - cap_h - 1.0, s.to - s.from - 4.0);
                 }
                 Captions::None => {}
             }
             // the line between two groups stands in the middle of the gap
-            let line_x = if g.compact { s.to + 2.0 + g.gap() / 2.0 - 1.0 } else { s.to + 7.0 };
+            let line_x = if g.compact { (s.to + g.gap() / 2.0).floor() } else { s.to + 7.0 };
             match captions {
-                Captions::Strip => c.rect(line_x, tabs + 3.0, 1.0, bar - tabs - 4.0, self.col("button")),
-                _ => c.rect(line_x, tabs + 6.0, 1.0, bar - tabs - 12.0, self.col("button")),
+                Captions::Strip => self.groove_down(c, line_x, tabs + 3.0, bar - tabs - 6.0),
+                _ => self.groove_down(c, line_x, tabs + 6.0, bar - tabs - 12.0),
             }
         }
-        c.rect(0.0, bar - 1.0, w, 1.0, self.col("button"));
+        // the lower edge of the ribbon: a dark line, and its shadow on what is under it
+        let dark = crate::icons_paint::mix(self.col("captions"), 0, self.relief().line());
+        c.rect(0.0, bar - 1.0, w, 1.0, dark);
+        for k in 0..3 {
+            c.veil(0.0, bar + k as f64, w, 1.0, 0, gn!(look.shadow_dark) * [0.5, 0.25, 0.1][k]);
+        }
     }
 
     /// the button or the group corner of the ribbon under the mouse, as a place; None: neither
@@ -534,7 +536,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
         if self.tip_off.is_some() {
             return;
         }
-        let y = self.ribbon_drawn_h().max(self.bar_h() + 58.0);
+        let y = self.ribbon_drawn_h().max(self.bar_h() + 68.0);
         let (mx, my) = self.mouse;
         if my < self.set.n("layout.tabs_height") || my >= self.ribbon_drawn_h() {
             return;
@@ -542,9 +544,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
         // the group corner under the mouse says so
         if let Some(name) = self.corner_at(mx, my) {
             let text = format!("{name}: all tools of the group");
-            let x = (mx as isize - 40).min(self.size.0 as isize - (text.len() * CHAR_W) as isize - 8).max(4);
-            c.rect(x as f64 - 5.0, y + 3.0, (text.len() * CHAR_W) as f64 + 10.0, 22.0, self.col("highlight"));
-            c.text(x, y as isize + 6, &text, self.col("text"));
+            self.tip_box(c, mx - 40.0, y + 4.0, &text, self.col("text"));
             return;
         }
         let Some(b) = self.button_at(mx, my) else { return };
@@ -558,27 +558,26 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
             (false, None) if key.is_empty() => format!("{}: {}", b.label, b.about),
             (false, None) => format!("{} [{}]: {}", b.label, key, b.about),
         };
-        let x = (b.x as isize).min(self.size.0 as isize - (text.len() * CHAR_W) as isize - 8).max(4);
-        c.rect(x as f64 - 5.0, y + 3.0, (text.len() * CHAR_W) as f64 + 10.0, 22.0, self.col("highlight"));
-        c.text(x, y as isize + 6, &text, self.col("text"));
+        self.tip_box(c, b.x, y + 4.0, &text, self.col("text"));
     }
 
-    // an eye: open (the row is shown) or closed
+    // an eye: open (the row is shown) or closed; 14 wide, y: its middle
     fn eye(&self, c: &mut Canvas, x: f64, y: f64, open: bool) {
-        let color = if open { self.col("icon") } else { self.col("text_hidden") };
-        let p = |dx: f64, dy: f64| [x + dx, y + dy, 0.0];
-        match open {
-            true => {
-                for (a, b) in [((0.0, 0.0), (4.0, -4.0)), ((4.0, -4.0), (10.0, -4.0)), ((10.0, -4.0), (14.0, 0.0)), ((14.0, 0.0), (10.0, 4.0)), ((10.0, 4.0), (4.0, 4.0)), ((4.0, 4.0), (0.0, 0.0))] {
-                    c.line(p(a.0, a.1), p(b.0, b.1), color, None, false);
-                }
-                c.rect(x + 5.0, y - 2.0, 4.0, 4.0, color);
+        let color = if open { crate::icons_paint::mix(self.col("text"), self.col("text_dim"), 0.4) } else { self.col("text_hidden") };
+        // the lids: two arcs that meet in the corners
+        let lid = |c: &mut Canvas, high: f64| {
+            let at = |i: usize| {
+                let t = i as f64 / 6.0;
+                [x + 14.0 * t, y + high * 4.0 * t * (1.0 - t)]
+            };
+            for i in 0..6 {
+                self.stroke(c, at(i), at(i + 1), 1.3, color);
             }
-            false => {
-                c.line(p(0.0, 0.0), p(4.0, 3.0), color, None, false);
-                c.line(p(4.0, 3.0), p(10.0, 3.0), color, None, false);
-                c.line(p(10.0, 3.0), p(14.0, 0.0), color, None, false);
-            }
+        };
+        lid(c, 4.6);
+        if open {
+            lid(c, -4.6);
+            crate::panel_head::disc(c, x + 7.0, y, 2.3, color);
         }
     }
 
@@ -587,52 +586,70 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
     fn tree(&self, c: &mut Canvas) {
         let (bar, tree, row_h, indent) = (self.bar_h(), self.tree_w(), self.row_h(), self.set.n("layout.tree_indent"));
         let (words, hi) = (self.col("text"), self.col("highlight"));
-        c.rect(0.0, bar, tree, self.size.1 as f64 - bar, self.col("panel"));
-        // the border can be dragged: it lights up under the mouse
-        let hot = self.tree_drag.is_some() || self.click.is_none() && self.on_tree_edge(self.mouse.0, self.mouse.1);
-        let (wide, color) = if hot { (4.0, self.col("highlight")) } else { (1.0, self.col("button")) };
-        c.rect(tree - wide, bar, wide, self.size.1 as f64 - bar, color);
+        let (ground, inner) = (self.col("panel"), self.col("tree"));
+        c.rect(0.0, bar, tree, self.size.1 as f64 - bar, ground);
         let (slide_x, slide_y) = self.tree_scroll;
         let y_of = |n: usize| bar + 8.0 + n as f64 * row_h - slide_y;
         let bottom = self.size.1 as f64;
+        // the rows lie in a box that lies in
+        let (left, end) = (4.0, tree - 5.0);
+        let first = (y_of(1) - 2.0).max(bar - 6.0);
+        self.sunk_in(c, (left, first, end - left, bottom - first - 5.0), inner);
+        // the border can be dragged: it lights up under the mouse
+        let hot = self.tree_drag.is_some() || self.click.is_none() && self.on_tree_edge(self.mouse.0, self.mouse.1);
+        match hot {
+            true => c.rect(tree - 3.0, bar, 3.0, bottom - bar, hi),
+            false => c.rect(tree - 1.0, bar, 1.0, bottom - bar, crate::icons_paint::mix(ground, 0, self.relief().line())),
+        }
         // a row is drawn when it lies under the ribbon; its text is cut at the edges of the tree
-        let write = |c: &mut Canvas, right: f64, x: isize, y: f64, text: &str, color, bold: bool| {
+        let write = |c: &mut Canvas, right: f64, x: f64, y: f64, text: &str, color, bold: bool| {
             if y < bar || y >= bottom {
                 return;
             }
-            let x = x - slide_x as isize;
-            let skip = if x < 4 { ((4 - x) as usize).div_ceil(CHAR_W) } else { 0 };
-            let start = x + (skip * CHAR_W) as isize;
-            let room = ((right as isize - start).max(0) as usize) / CHAR_W;
-            if skip < text.len() {
-                let shown = &text[skip..text.len().min(skip + room)];
-                match bold {
-                    true => c.letters_bold(start, y as isize + 1, shown, color),
-                    false => c.letters(start, y as isize + 1, shown, color),
-                }
+            let (mut x, mut text) = (x - slide_x, text);
+            while let Some(l) = text.chars().next().filter(|_| x < left + 2.0) {
+                x += crate::letters::wide(l.encode_utf8(&mut [0; 4]));
+                text = &text[l.len_utf8()..];
+            }
+            let shown = crate::letters::fit(text, right - x);
+            match bold {
+                true => c.letters_bold(x.round() as isize, y as isize + 1, shown, color),
+                false => c.letters(x.round() as isize, y as isize + 1, shown, color),
             }
         };
-        let put = |c: &mut Canvas, x: isize, y: f64, text: &str, color, bold: bool| write(c, tree - 6.0, x, y, text, color, bold);
-        put(c, 10, y_of(0), if self.project.home.is_none() { "Project  <- new" } else { "Project" }, words, false);
+        let put = |c: &mut Canvas, x: f64, y: f64, text: &str, color, bold: bool| write(c, end - 2.0, x, y, text, color, bold);
+        // the head: a click on it makes the project the place where new things go
+        let head = y_of(0);
+        if head > bar - row_h {
+            c.letters_bold(10, head as isize + 1, "Project", words);
+            let b = (tree - 63.0, head - 2.0, 56.0, row_h);
+            let here = self.project.home.is_none();
+            self.plate_on(c, b, if self.under_mouse(b) { Plate::Over } else { Plate::Plain }, ground);
+            c.letters_mid(b.0 + b.2 / 2.0, Self::line_in(b), "+ new", if here { words } else { self.col("text_dim") });
+        }
+        // the bar of a row: chosen, or under the mouse
+        let row_bar = |c: &mut Canvas, y: f64, chosen: bool| {
+            let b = (left + 1.0, y - 1.0, end - left - 2.0, row_h);
+            if chosen || self.under_mouse(b) && self.menu.is_none() && self.popup.is_none() {
+                self.row_bar(c, b, chosen, inner);
+            }
+        };
         for (n, l) in self.rows().into_iter().enumerate() {
             let (depth, i) = (l.depth, l.row);
             let node = &self.project.nodes[i];
             let y = y_of(n + 1);
             let fold = |c: &mut Canvas| {
                 if y >= bar && y < bottom && self.foldable(&l) {
-                    c.letters(tree as isize - 18, y as isize + 1, if self.is_unfolded(&l) { "-" } else { "+" }, self.col("text_dim"));
+                    self.wedge(c, tree - 15.0, y + row_h / 2.0 - 1.0, 4.0, if self.is_unfolded(&l) { 'v' } else { '>' }, self.col("text_dim"));
                 }
             };
             if matches!(l.what, What::Folder(_) | What::Body) {
                 // equal parts laid together, and the body of a part: views, no rows (tree_view.rs)
                 let rows = self.rows_of_line(&l);
                 let on = rows.iter().any(|&r| self.project.visible(r));
-                let x = (28.0 + (depth + 1) as f64 * indent) as isize;
+                let x = 28.0 + (depth + 1) as f64 * indent;
                 if y >= bar && y < bottom {
-                    if matches!(l.what, What::Folder(_)) && rows.iter().all(|r| self.picks.contains(r) || self.picked == Some(*r)) {
-                        c.rect(4.0, y, tree - 9.0, row_h - 2.0, hi);
-                        c.rect(5.0, y + 1.0, tree - 11.0, row_h - 4.0, self.col("button"));
-                    }
+                    row_bar(c, y, matches!(l.what, What::Folder(_)) && rows.iter().all(|r| self.picks.contains(r) || self.picked == Some(*r)));
                     self.eye(c, 10.0, y + row_h / 2.0 - 1.0, on);
                 }
                 let color = match l.what {
@@ -640,18 +657,19 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
                     What::Body => "text_dim",
                     _ => "text",
                 };
-                write(c, tree - 22.0, x - 12, y, &self.line_text(&l), self.col(color), false);
+                write(c, tree - 22.0, x - 12.0, y, &self.line_text(&l), self.col(color), false);
                 fold(c);
                 continue;
             }
-            fold(c);
             if l.what == What::Sketches {
                 // the folder "Sketches" of a part or an assembly: its eye hides or shows them all
                 let on = node.folder && self.project.visible(i);
-                let x = (28.0 + (depth + 1) as f64 * indent) as isize;
+                let x = 28.0 + (depth + 1) as f64 * indent;
                 if y >= bar && y < bottom {
+                    row_bar(c, y, false);
                     self.eye(c, 10.0, y + row_h / 2.0 - 1.0, on);
                 }
+                fold(c);
                 put(c, x, y, &format!("Sketches ({})", self.project.sketches_in(i).len()), self.col(if on { "text_dim" } else { "text_hidden" }), false);
                 continue;
             }
@@ -668,69 +686,68 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
             // dots, and its number stays (slid to the left the tree shows the whole name)
             let right = if self.project.is_sketch(i) { tree - 28.0 } else if y >= bar && y < bottom && self.foldable(&l) { tree - 22.0 } else { tree - 6.0 };
             if self.project.is_sketch(i) && naming.is_none() && slide_x == 0.0 {
-                let room = ((right - 28.0 - (depth + 1) as f64 * indent).max(0.0) as usize / CHAR_W).saturating_sub(ROW_MARK.len() + numbers.len());
-                if name.chars().count() > room {
-                    name = format!("{}..", name.chars().take(room.saturating_sub(2)).collect::<String>());
-                }
+                let room = right - 28.0 - (depth + 1) as f64 * indent - ROW_MARK - crate::letters::wide(&numbers);
+                name = crate::letters::fit_dots(&name, room);
             }
             // the active part, and the open sketch: what is drawn goes into it
             let (part, open) = (i == self.project.part, i == self.project.open);
             let active = part || open;
-            let (mut text, mut color) = match &node.kind {
-                Kind::Assembly => (format!("{ROW_MARK}{name}{numbers}{}", if self.project.home == Some(i) { "  <- new" } else { "" }), words),
-                Kind::Part(_) | Kind::Sharer(_) => {
-                    let tail = if part { "  active" } else if open { "  open" } else { "" };
-                    (format!("{ROW_MARK}{name}{numbers}{tail}"), words)
-                }
-                Kind::Array(a) => (format!("{ROW_MARK}{name}{numbers}  {} x", a.members()), words),
-                Kind::Mesh(u) => (format!("{ROW_MARK}{name}{numbers}  {}", if u.read.is_ok() { "reference" } else { "! no file" }), words),
-                Kind::Instance(s) => {
-                    (format!("{ROW_MARK}{name}{numbers} -> {}{}", self.project.nodes[*s].name, if part { "  active" } else { "" }), words)
-                }
+            // the name, and what is said after it (dim)
+            let mut color = words;
+            let mut tail = match &node.kind {
+                Kind::Assembly => String::from(if self.project.home == Some(i) { "  + new" } else { "" }),
+                Kind::Part(_) | Kind::Sharer(_) => String::from(if part { "  active" } else if open { "  open" } else { "" }),
+                Kind::Array(a) => format!("  {} x", a.members()),
+                Kind::Mesh(u) => String::from(if u.read.is_ok() { "  reference" } else { "  ! no file" }),
+                Kind::Instance(s) => format!(" -> {}{}", self.project.nodes[*s].name, if part { "  active" } else { "" }),
             };
             if !self.project.visible(i) {
                 color = self.col("text_hidden");
             }
             // the whole proof refused its body (behind.rs)
             if !self.behind.bad.is_empty() && self.behind.bad.contains(&self.project.nodes[self.project.owner(i)].name) {
-                text += "  ! not sound";
+                tail += "  ! not sound";
                 color = self.col("warning");
             }
+            let seen = y >= bar && y < bottom;
+            let chosen = self.picked == Some(i) || self.picks.contains(&i) || naming.is_some();
+            if seen {
+                row_bar(c, y, chosen);
+            }
+            fold(c);
             // the color of the part as a small square before its name
-            if matches!(node.kind, Kind::Part(_) | Kind::Instance(_) | Kind::Sharer(_)) && y >= bar && y < bottom && self.part_of(i).is_some() {
+            if matches!(node.kind, Kind::Part(_) | Kind::Instance(_) | Kind::Sharer(_)) && seen && self.part_of(i).is_some() {
                 let sx = 28.0 + (depth + 1) as f64 * indent - slide_x - 12.0;
                 if sx > 24.0 {
-                    c.rect(sx, y + 4.0, 8.0, row_h - 10.0, self.color_of(i));
+                    let square = self.color_of(i);
+                    c.round(sx, y + 4.0, 9.0, 9.0, 2.0, crate::icons_paint::mix(square, 0, 0.45));
+                    c.round(sx + 1.0, y + 5.0, 7.0, 7.0, 1.0, square);
                 }
             }
-            let _ = &mut text;
-            let seen = y >= bar && y < bottom;
-            if seen && (self.picked == Some(i) || self.picks.contains(&i) || naming.is_some()) {
-                c.rect(4.0, y, tree - 9.0, row_h - 2.0, hi);
-                c.rect(5.0, y + 1.0, tree - 11.0, row_h - 4.0, self.col("button"));
-            }
             if active && seen {
-                c.rect(4.0, y, 4.0, row_h - 2.0, self.col("active_mark"));
+                c.rect(left + 1.0, y - 1.0, 3.0, row_h, self.col("active_mark"));
             }
             let grabbed = self.grab.is_some_and(|g| g.0 == i && g.2);
-            let x = (28.0 + (depth + 1) as f64 * indent) as isize;
+            let x = 28.0 + (depth + 1) as f64 * indent;
             if seen {
                 self.eye(c, 10.0, y + row_h / 2.0 - 1.0, self.project.visible(i));
             }
             if seen && matches!(&node.kind, Kind::Part(d) if d.free) {
                 // a sketch has a section switch at the right edge
                 let lit = self.section_node() == Some(i);
-                c.rect(tree - 24.0, y + 1.0, 18.0, row_h - 4.0, if lit { hi } else { self.col("button") });
-                icons::draw_small(c, "section", tree - 23.0, y + 1.0, if lit { 0xffffff } else { self.col("icon") });
+                let b = (tree - 26.0, y, 19.0, row_h - 2.0);
+                let kind = self.plate_of(b, lit, true);
+                self.plate_on(c, b, kind, inner);
+                icons::draw_small(c, "section", tree - 24.0, y + 1.0, if lit { self.word_on(kind) } else { self.col("icon") });
             }
             if seen {
                 // the kind of the row as a picture in the place of the old text mark
                 let (icon, marked) = row_icon(&self.project, i);
-                let ix = (x - slide_x as isize) as f64;
+                let ix = x - slide_x;
                 if ix >= 24.0 && ix + 16.0 < tree - 4.0 {
                     // in the colours of the pictures; a hidden row in its dim text colour
                     let pal = match self.project.visible(i) {
-                        true => self.palette(if self.picked == Some(i) || self.picks.contains(&i) { self.col("button") } else { self.col("panel") }),
+                        true => self.palette(if chosen { self.col("chosen") } else { inner }),
                         false => crate::icons_paint::Palette::single(color),
                     };
                     let iy = y + (row_h - 2.0 - 16.0) / 2.0;
@@ -743,16 +760,19 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
                     }
                 }
             }
-            // the active part is bold
-            write(c, right, x, y, &text, if grabbed { self.col("preview") } else { color }, active);
-            if !numbers.is_empty() && !grabbed && self.project.visible(i) {
-                let at = x + ((ROW_MARK.len() + name.chars().count()) * CHAR_W) as isize;
-                write(c, right, at, y, &numbers, self.col("text_dim"), false);
-            }
+            // the active part is in strong letters; its numbers and what is said after them are dim
+            let ink = if grabbed { self.col("preview") } else { color };
+            let wide = |t: &str| if active { crate::letters::wide_bold(t) } else { crate::letters::wide(t) };
+            let soft = if chosen { crate::icons_paint::mix(words, self.col("chosen"), 0.25) } else { self.col("text_dim") };
+            let plain = !grabbed && color == words;
+            write(c, right, x + ROW_MARK, y, &name, ink, active);
+            let at = x + ROW_MARK + wide(&name);
+            write(c, right, at, y, &numbers, if plain { crate::icons_paint::mix(words, soft, 0.5) } else { ink }, active);
+            write(c, right, at + wide(&numbers), y, &tail, if plain { soft } else { ink }, false);
         }
         if let Some((node, _, true)) = self.grab {
             let name = format!("-> {}", self.project.nodes[node].name);
-            c.text(self.mouse.0 as isize + 12, self.mouse.1 as isize, &name, self.col("preview"));
+            self.tip_box(c, self.mouse.0 + 12.0, self.mouse.1, &name, self.col("preview"));
         }
     }
 
@@ -760,30 +780,29 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
         let Some((on, x, y)) = self.menu else { return };
         let (w, row_h) = (self.set.n("layout.menu_width") * 0.62, self.row_h());
         let items = self.menu_shown(on);
-        c.rect(x - 1.0, y - 1.0, w + 2.0, items.len() as f64 * row_h + 2.0, self.col("highlight"));
-        c.rect(x, y, w, items.len() as f64 * row_h, self.col("panel"));
+        self.window_box(c, (x, y - 3.0, w, items.len() as f64 * row_h + 6.0), 0.0);
         let mut tip = None;
         for (n, text) in items.iter().enumerate() {
             let top = y + n as f64 * row_h;
             let (label, about) = Self::menu_words(text);
-            if self.mouse.0 >= x && self.mouse.0 < x + w && self.mouse.1 >= top && self.mouse.1 < top + row_h {
-                c.rect(x, top, w, row_h, self.col("button"));
+            let b = (x, top, w, row_h);
+            if self.under_mouse(b) {
+                self.row_bar(c, (x + 2.0, top, w - 4.0, row_h), true, self.col("panel"));
                 tip = Some((top, about));
             }
-            c.letters(x as isize + 10, top as isize + 2, &label, self.col("text"));
+            c.letters(x as isize + 10, Self::line_in(b), crate::letters::fit(&label, w - 14.0), self.col("text"));
         }
         // what the row under the mouse does, beside the menu
         if let Some((top, about)) = tip {
-            let wide = (about.len() * CHAR_W) as f64 + 12.0;
-            let tx = if x + w + 6.0 + wide < self.size.0 as f64 { x + w + 6.0 } else { (x - wide - 6.0).max(2.0) };
-            c.rect(tx, top, wide, row_h, self.col("highlight"));
-            c.text(tx as isize + 6, top as isize + 2, &about, self.col("text"));
+            let wide = crate::letters::wide(&about).ceil() + 16.0;
+            let tx = if x + w + 6.0 + wide < self.size.0 as f64 { x + w + 6.0 } else { (x - wide - 6.0).max(4.0) };
+            self.tip_box(c, tx, top - 2.0, &about, self.col("text"));
         }
     }
 
     fn words(&self, c: &mut Canvas) {
         let sketch = self.mode == Mode::Sketch;
-        let (top, left) = (self.bar_h() as isize + 6, self.tree_w() as isize + 8);
+        let (top, left) = (self.bar_h() + 8.0, self.tree_w() + 8.0);
         let (words, dim) = (self.col("text"), self.col("text_dim"));
         let chosen = match (self.picked, self.face) {
             _ if (self.picks.len() > 1 || self.chosen.faces.len() > 1) && self.picks.iter().all(|i| *i < self.project.nodes.len()) => self.selected_words(),
@@ -818,22 +837,16 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
             m => format!("{m}  |  {text}"),
         };
         // both lines end before a panel that is open at the right
-        let room = self.size.0 as isize - left - if crate::panels::shown(self) { 270 } else { 8 };
-        // (a line that is too long goes on below: status_lines.rs)
-        let letters = (room.max(0) as usize) / CHAR_W;
-        let mut top = top;
-        for line in crate::status_lines::wrap(&text, letters, 2) {
-            c.text(left, top, &line, words);
-            top += 18;
-        }
+        let room = self.size.0 as f64 - left - if crate::panels::shown(self) { gn!(panel.width) + 18.0 } else { 8.0 };
+        // (a line that is too long goes on below)
+        let mut top = top + self.said_paint(c, left, top, room, &text, 2, words);
         // the answer of the program
         match &self.asking {
-            Some((what, typed)) => self.asking_paint(c, left, top, room, what, typed),
-            None => {
-                for (k, line) in crate::status_lines::wrap(&self.note, letters, 4).iter().enumerate() {
-                    c.text(left, top + 18 * k as isize, line, if self.note.starts_with('!') { self.col("warning") } else { words });
-                }
+            Some((what, typed)) => top += self.asking_paint(c, left, top, room, what, typed),
+            None if !self.note.is_empty() => {
+                top += self.said_paint(c, left, top, room, &self.note, 4, if self.note.starts_with('!') { self.col("warning") } else { words });
             }
+            None => {}
         }
         let hint = match (sketch, self.tool, self.sel) {
             (true, Tool::Line, _) if !self.pending.is_empty() => "click the next point, or type its length (Tab: angle, X, Y) and press Enter; Enter alone closes the outline, Esc ends it open",
@@ -859,12 +872,19 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
             _ => "",
         };
         let mouse = format!("{}-drag: turn   {}-drag: move   wheel: zoom", self.view_buttons().0, self.view_buttons().1);
-        c.text(left, self.size.1 as isize - 40, hint, dim);
+        // the strip of the hints under the view
+        let (w, h) = (self.size.0 as f64, self.size.1 as f64);
+        let strip = (self.tree_w(), h - gn!(window.hints), w - self.tree_w(), gn!(window.hints));
+        let ground = self.col("strip");
+        c.rect(strip.0, strip.1, strip.2, strip.3, ground);
+        c.rect(strip.0, strip.1, strip.2, 1.0, crate::icons_paint::mix(ground, 0, self.relief().line()));
+        c.veil(strip.0, strip.1 + 1.0, strip.2, 1.0, 0xffffff, self.relief().under_light());
+        c.letters(left as isize + 4, h as isize - 42, crate::letters::fit(hint, w - left - 8.0), dim);
         // the face or edge of a STEP file under the mouse, with its number there
         if let Some(words) = self.step_words() {
-            c.text(left, self.size.1 as isize - 60, &words, self.col("text"));
+            self.said_paint(c, left, strip.1 - 28.0, room, &words, 1, self.col("text"));
         }
-        c.text(left, self.size.1 as isize - 22, &mouse, dim);
+        c.letters(left as isize + 4, h as isize - 21, &mouse, dim);
         // (some panels show it in their field)
         if !self.typed.is_empty() && self.hand.hold.is_none() && self.draw_fields().is_empty() && !crate::panels::now(self).is_some_and(|p| p.shows_typed) {
             let what = match self.sel {
@@ -874,8 +894,31 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
                 Sel::Circle(i) if sketch => format!("diameter of circle {i}"),
                 _ => String::from("height of the body"),
             };
-            c.text(left, top + 36, &format!("{what}: {}_", self.typed), self.col("preview"));
+            self.said_paint(c, left, top, room, &format!("{what}: {}_", self.typed), 1, self.col("preview"));
         }
+    }
+
+    /// words over the view in a box of their own, in at most so many lines. The height it takes with the gap under it
+    pub(crate) fn said_paint(&self, c: &mut Canvas, x: f64, y: f64, room: f64, text: &str, most: usize, color: u32) -> f64 {
+        const BAR: &str = "  |  ";
+        let lines: Vec<String> = text.split('\n').flat_map(|t| crate::letters::lines(t, (room - 18.0).max(60.0))).collect();
+        let whole = lines.len() <= most;
+        let lines = if whole { lines } else { crate::letters::lines_most(&lines.join(" "), (room - 18.0).max(60.0), most) };
+        let tall = 16.0 * lines.len() as f64 + 8.0;
+        self.note_box(c, (x, y, crate::letters::widest(&lines).ceil() + 18.0, tall));
+        for (k, l) in lines.iter().enumerate() {
+            let (mut at, line) = (x + 9.0, y as isize + 4 + 16 * k as isize);
+            for (n, piece) in l.split(BAR).enumerate() {
+                if n > 0 {
+                    let gap = crate::letters::wide(BAR);
+                    self.divider(c, at + gap / 2.0, line as f64 + 2.0, 12.0);
+                    at += gap;
+                }
+                c.letters(at.round() as isize, line, piece, color);
+                at += crate::letters::wide(piece);
+            }
+        }
+        tall + 5.0
     }
 
     // the edge under the mouse with its length, and the measure

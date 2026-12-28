@@ -36,6 +36,9 @@ here is in our own words). "Have" was checked in the code and the lists of 0.0.9
 - A catch can be switched off for a moment by holding a key, locked, or skipped for the next one behind it.
 - The last point can be taken back without leaving the tool.
 - What is picked can be removed by Delete and moved by the one Move tool; a dragged frame picks what lies in it.
+- Pick first, then the tool, works as well as tool first, then pick: a tool that starts takes what is picked and
+  fits it (owner, 2026-12-28).
+- No hatching, neither in a sketch nor in a pull: a taken region is a plain fill (owner, 2026-12-28).
 - A pull shows ONE arrow with one head, along the positive normal of the plane (U cross V; on a face: out of the
   body). It never turns round with the view. A positive number goes along it, a negative one against it (owner,
   2026-12-28). Part of S1.

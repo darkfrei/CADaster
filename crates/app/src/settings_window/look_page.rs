@@ -9,7 +9,7 @@ use crate::app::App;
 use crate::backdrop;
 use crate::look::{self, Preset};
 use crate::tint::{self, from_hsl, hex, hsl, parse_hex};
-use crate::view::{Canvas, CHAR_W};
+use crate::view::Canvas;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Field {
@@ -67,7 +67,7 @@ pub struct Page {
     typing: Option<(Field, String)>,
 }
 
-const LABEL: f64 = 17.0 * CHAR_W as f64;
+const LABEL: f64 = 136.0;
 
 /// the places of every label (text, x, y) and widget
 struct Layout {
@@ -411,8 +411,7 @@ pub(super) fn press(app: &mut App, sx: f64, sy: f64) {
 
 pub(super) fn paint(app: &App, c: &mut Canvas, g: &Geo) {
     let col = |n: &str| app.set.color(&format!("colors.{n}"));
-    let (text, dim, hidden, strip, button, hi, mark) = (col("text"), col("text_dim"), col("text_hidden"), col("tab_strip"), col("button"), col("highlight"), col("active_mark"));
-    let boxc = col("text_box");
+    let (text, hidden, strip) = (col("text"), col("text_hidden"), col("strip"));
     let (mx, my) = app.mouse;
     let lay = layout(app, g);
     let typing = app.swin.look.typing.clone();
@@ -422,8 +421,8 @@ pub(super) fn paint(app: &App, c: &mut Canvas, g: &Geo) {
     for (t, x, y, head) in &lay.labels {
         if t == "Interface" || t == "Presets" || t == "Background of the 3D view" {
             let w = if t == "Presets" { 240.0 } else { ((g.x + g.w - rx) / if g.x + g.w - rx - 8.0 >= 700.0 { 2.0 } else { 1.0 } - 16.0).max(200.0) };
-            c.rect(*x - 2.0, *y, w, g.row - 2.0, strip);
-            c.letters(*x as isize + 2, *y as isize + 2, t, mark);
+            c.letters_bold(*x as isize, *y as isize + 1, t, text);
+            app.groove(c, *x, *y + g.row - 2.0, w);
         } else {
             c.letters(*x as isize, *y as isize + 2, t, if *head { hidden } else { text });
         }
@@ -436,53 +435,44 @@ pub(super) fn paint(app: &App, c: &mut Canvas, g: &Geo) {
             Btn::Kind(n) => *n == kind,
             _ => false,
         };
-        let (fill, label): (u32, String) = match b {
-            Btn::Theme(l) => (if lit { hi } else { button }, String::from(if *l { "Light" } else { "Dark" })),
-            Btn::Seams(on) => (if lit { hi } else { button }, String::from(if *on { "Shown" } else { "Hidden" })),
-            Btn::Minus(_) => (button, String::from("-")),
-            Btn::Plus(_) => (button, String::from("+")),
-            Btn::AccentList => (button, String::from("List")),
-            Btn::Kind(n) => (if lit { hi } else { button }, String::from(["One color", "Two", "Three"][n - 1])),
-            Btn::Presets => (button, String::from("Presets...")),
-            Btn::SaveAs => (button, String::from("Save as preset...")),
+        let label = match b {
+            Btn::Theme(l) => String::from(if *l { "Light" } else { "Dark" }),
+            Btn::Seams(on) => String::from(if *on { "Shown" } else { "Hidden" }),
+            Btn::Minus(_) => String::from("-"),
+            Btn::Plus(_) => String::from("+"),
+            Btn::AccentList => String::from("List"),
+            Btn::Kind(n) => String::from(["One color", "Two", "Three"][n - 1]),
+            Btn::Presets => String::from("Presets..."),
+            Btn::SaveAs => String::from("Save as preset..."),
             Btn::HueSwatch(i) => {
-                c.rect(r.0, r.1, r.2, r.3, if over { text } else { strip });
-                c.rect(r.0 + 1.0, r.1 + 1.0, r.2 - 2.0, r.3 - 2.0, from_hsl(*i as f64 * 30.0, 0.65, 0.5));
+                super::swatch(app, c, *r, from_hsl(*i as f64 * 30.0, 0.65, if over { 0.65 } else { 0.5 }));
                 continue;
             }
             Btn::Box(f) => {
                 let editing = typing.as_ref().is_some_and(|t| t.0 == *f);
-                c.rect(r.0 - 1.0, r.1 - 1.0, r.2 + 2.0, r.3 + 2.0, if editing { hi } else { button });
-                c.rect(r.0, r.1, r.2, r.3, boxc);
                 let value = match &typing {
-                    Some((tf, t)) if tf == f => format!("{t}_"),
+                    Some((tf, t)) if tf == f => t.clone(),
                     _ => shown(app, *f),
                 };
-                let n = (r.2 as usize / CHAR_W).saturating_sub(1);
-                let tail = value.len().saturating_sub(n);
-                c.letters(r.0 as isize + 4, r.1 as isize + 1, &value[tail..], text);
+                app.field(c, *r, &value, editing, text);
                 // the swatch of a color box
                 if let (Field::Accent | Field::Lines | Field::Color(_), Some(rgb)) = (f, parse_hex(&shown(app, *f))) {
-                    c.rect(r.0 + r.2 + 6.0, r.1, 14.0, r.3, dim);
-                    c.rect(r.0 + r.2 + 7.0, r.1 + 1.0, 12.0, r.3 - 2.0, rgb);
+                    super::swatch(app, c, (r.0 + r.2 + 6.0, r.1 + 1.0, 15.0, r.3 - 2.0), rgb);
                 }
                 continue;
             }
         };
-        c.rect(r.0, r.1, r.2, r.3, if over && !lit { hi } else { fill });
-        c.letters(r.0 as isize + (r.2 as isize - (label.len() * CHAR_W) as isize) / 2, r.1 as isize + 1, &label, text);
+        app.plate(c, *r, &label, lit, true);
     }
     // the name of a preset that is being typed
     if let Some((Field::PresetName, t)) = &typing {
         let (x, y) = (rx, lay.widgets.iter().find(|w| w.0 == Btn::SaveAs).map_or(g.tool_y, |w| w.1 .1) + g.row + 2.0);
         c.letters(x as isize, y as isize + 2, "Name:", text);
-        c.rect(x + 48.0, y, 220.0, g.row - 2.0, hi);
-        c.rect(x + 49.0, y + 1.0, 218.0, g.row - 4.0, boxc);
-        c.letters(x as isize + 52, y as isize + 1, &format!("{t}_"), text);
+        app.field(c, (x + 48.0, y, 220.0, g.row - 1.0), t, true, text);
     }
     // the picture of the gradient
     let (px, py, pw, ph) = lay.preview;
-    c.rect(px - 1.0, py - 1.0, pw + 2.0, ph + 2.0, dim);
+    c.rect(px - 1.0, py - 1.0, pw + 2.0, ph + 2.0, crate::icons_paint::mix(strip, 0, app.relief().line()));
     let b = app.set.backdrop();
     match b.single() {
         Some(flat) => c.rect(px, py, pw, ph, flat),

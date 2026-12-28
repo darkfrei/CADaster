@@ -1167,3 +1167,7 @@ tools of the group; since 0.0.45) and `groups = { { tab = "Modeling", group = "D
 { group = "Utilities", corner = false } }` (extra lines of the list of a corner, or no corner). Built-in sets: `default`, `direct`. File > Settings > Ribbon edits the set
 that is shown. Files no longer lie beside the program: settings\, library\, macros\, work\ (the
 working project), projects\, parts\, logs\, exports\.
+
+## The look of the window (0.0.100)
+No new command. New names for `set`: `colors.ribbon|captions|tree|chosen|strip|frame|text_on`, `layout.icon_large_most`,
+`layout.icon_small_most`, `numbers.gui.look.*`, `numbers.gui.window.hints`, `numbers.gui.ribbon.names`.

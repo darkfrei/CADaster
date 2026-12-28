@@ -1,4 +1,4 @@
-CADaster 0.0.99   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.100   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
@@ -33,10 +33,21 @@ I WANT TO ...                          -> READ
   make a part of an STL file           -> New in 0.0.99 pre 1
   model over an STL file, compare      -> New in 0.0.97 (mesh)
   make the lines thicker or calmer     -> New in 0.0.91 ; Settings
-  change keys, colours, the look       -> New in 0.0.41 ; File > Settings
+  change keys, colours, the look       -> New in 0.0.100 (look) ; New in 0.0.41 ; File > Settings
   work by typed commands or scripts    -> docs\commands.md
   write a project as code, parameters  -> New in 0.0.99 (CADaster Code)
   pictures of parts, an atlas          -> guides\pictures.md ; New in 0.0.96 (pictures)
+
+New in 0.0.100: the look of the window
+  The look of the window. Everything that can be pressed stands out of its ground, everything you type into lies in. The field that
+  takes the next number has an amber frame. Blue is what is on.
+
+  To change the look, use Settings, page Look (theme, tint, accent), or set a colour by hand: `set colors.chosen #3a5a30`. How strongly
+  things stand out are numbers: `set numbers.gui.look.plate_radius 2` (rounder or squarer corners), `look.light_edge` and
+  `look.dark_edge` (the edges), `look.fall` (how much a plate goes from light to dark), `look.rest` (how much a tool of the ribbon
+  that is not on stands out), `look.shadow` (0 = no shadows). The names that begin with `day_` are for the light theme. They all stand
+  on the page Interface numbers of Settings.
+  The letters are the font Inter (its licence: THIRD-PARTY.md).
 
 New in 0.0.99: CADaster Code (.cdc), a project written as a program
   What    A file .cdc is code in Lua. You write it in your own editor, CADaster runs it and shows the result:

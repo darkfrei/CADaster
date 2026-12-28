@@ -223,7 +223,7 @@ fn sixteen_tabs_scroll_and_the_shown_tab_is_in_view() {
     assert!(a.tab_in_view(0) && !a.tab_in_view(15));
     // tabs are as wide as their names
     let spans = a.tab_spans();
-    assert!((spans[0].1 - (12.0 * 8.0 + 20.0)).abs() < 0.01);
+    assert!((spans[0].1 - (crate::letters::wide("Assistant 00").ceil() + 18.0)).abs() < 0.01);
     // the shown tab is scrolled into view
     a.show_tab(15);
     assert!(a.tab_in_view(15) && !a.tab_in_view(0));
@@ -395,7 +395,7 @@ fn every_tab_of_both_sets_fits_without_overlaps_at_1600_and_1000() {
                             // the label fits in its button
                             let (ix, _, side) = crate::ribbon_layout::icon_box(&p.spot(), p.size, &g, !p.menu.is_empty());
                             let arrow = if p.menu.is_empty() { 0.0 } else { g.arrow_w() };
-                            assert!(ix + side + 3.0 + (p.label.len() * crate::view::CHAR_W) as f64 <= p.x + p.w - arrow + 0.01, "{set} / {name}: label of {} is cut", p.label);
+                            assert!(ix + side + 3.0 + crate::letters::wide(&p.label) <= p.x + p.w - arrow + 0.01, "{set} / {name}: label of {} is cut", p.label);
                         }
                     }
                     // groups do not overlap, a caption fits its group

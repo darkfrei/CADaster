@@ -7,7 +7,7 @@ use crate::app::{App, Mode, Tool};
 use crate::doc::short;
 use crate::panels::{self, Panel};
 use crate::project::{Kind, Way};
-use crate::view::{Canvas, CHAR_W};
+use crate::view::Canvas;
 
 /// the key of the button (it has no letter)
 pub(crate) const KEY: char = '\u{e009}';
@@ -514,11 +514,9 @@ impl App {
         let col = |name: &str| self.set.color(&format!("colors.{name}"));
         let (x, y) = panels::corner(self);
         let (vis, ph) = self.array_size();
-        c.rect(x - 1.0, y - 1.0, gn!(panel.width), ph, col("highlight"));
-        c.rect(x, y, gn!(panel.width) - 2.0, ph - 2.0, col("panel"));
+        self.panel_box(c, x, y, ph);
         self.head_paint(c, x, y, gn!(panel.width) - 2.0, if s.change { "Array: change" } else { "Array" });
-        let most = |room: f64| (room / CHAR_W as f64) as usize;
-        let cut = |t: &str, room: f64| t.chars().take(most(room)).collect::<String>();
+        let cut = crate::letters::fit_dots;
         match s.change {
             true => c.letters(x as isize + 10, y as isize + 34, &cut(&format!("{}: {}", s.row, KINDS[s.kind]), gn!(panel.width) - 20.0), col("text_dim")),
             false => self.tabs_paint(c, x, y + 30.0, &NAMES, s.tab()),
@@ -526,32 +524,19 @@ impl App {
         for (k, f) in s.shown().iter().enumerate() {
             let ry = y + s.top() + k as f64 * gn!(panel.field_row);
             c.letters(x as isize + 10, ry as isize + 4, f.label, col("text"));
-            let typed = if s.now == k {
-                self.field_mark(c, x + 130.0, ry, 108.0, 22.0);
-                format!("{}_", f.value)
-            } else {
-                c.rect(x + 130.0, ry, 108.0, 22.0, col("text_box"));
-                f.value.clone()
-            };
-            c.letters(x as isize + 138, ry as isize + 4, &cut(&typed, 98.0), col("text"));
+            self.field(c, (x + 130.0, ry, 110.0, 22.0), &f.value, s.now == k, col("text"));
         }
         if matches!(s.kind, 1 | 2) {
             let ry = y + s.top() + s.shown().len() as f64 * gn!(panel.field_row);
             c.letters(x as isize + 10, ry as isize + 4, "Axis", col("text"));
             for (k, name) in ["X", "Y", "Z"].iter().enumerate() {
                 let bx = x + 130.0 + k as f64 * 34.0;
-                if s.axis == k {
-                    self.field_mark(c, bx, ry, 30.0, 22.0);
-                } else {
-                    c.rect(bx, ry, 30.0, 22.0, col("button"));
-                }
-                c.letters(bx as isize + 11, ry as isize + 4, name, col("text"));
+                self.plate(c, (bx, ry, 30.0, 22.0), name, s.axis == k, true);
             }
         }
         if matches!(s.kind, 0 | 1) {
             let ry = y + s.top() + (s.shown().len() + s.kind) as f64 * gn!(panel.field_row);
-            c.rect(x + 8.0, ry, gn!(panel.width) - 18.0, 22.0, col("button"));
-            c.letters(x as isize + 16, ry as isize + 4, if s.whole { "numbers: all together" } else { "numbers: from one to next" }, col("text"));
+            self.plate(c, (x + 8.0, ry, gn!(panel.width) - 18.0, 22.0), if s.whole { "numbers: all together" } else { "numbers: from one to next" }, false, true);
         }
         if s.kind == 3 {
             let ry = y + s.top() + s.fields[3].len() as f64 * gn!(panel.field_row);
@@ -562,8 +547,7 @@ impl App {
             };
             c.letters(x as isize + 10, ry as isize + 4, &cut(&text, gn!(panel.width) - 20.0), col("text"));
             if !s.change {
-                c.rect(x + 8.0, ry + gn!(panel.field_row), gn!(panel.width) - 18.0, 22.0, col("button"));
-                c.letters(x as isize + 16, (ry + gn!(panel.field_row)) as isize + 4, if s.turned { "turned: out of the face" } else { "as the first one stands" }, col("text"));
+                self.plate(c, (x + 8.0, ry + gn!(panel.field_row), gn!(panel.width) - 18.0, 22.0), if s.turned { "turned: out of the face" } else { "as the first one stands" }, false, true);
             }
         }
         let head = y + s.head();
@@ -578,19 +562,14 @@ impl App {
             }
             let ry = head + i as f64 * gn!(panel.list_row);
             if self.array_spot(self.mouse.0, self.mouse.1) == Some(Spot::Member(n)) {
-                c.rect(x + 2.0, ry - 1.0, gn!(panel.width) - 6.0, gn!(panel.list_row), col("button"));
+                self.row_bar(c, (x + 2.0, ry - 1.0, gn!(panel.width) - 6.0, gn!(panel.list_row)), false, col("panel"));
             }
-            c.rect(x + 8.0, ry + 2.0, 12.0, 12.0, col("text_dim"));
-            c.rect(x + 9.0, ry + 3.0, 10.0, 10.0, col("text_box"));
-            if !s.skip.contains(&n) {
-                c.rect(x + 11.0, ry + 5.0, 6.0, 6.0, col("selected"));
-            }
+            self.tick(c, x + 8.0, ry + 1.0, !s.skip.contains(&n), true);
             c.letters(x as isize + 26, ry as isize, &format!("member {n}"), col("text"));
         }
         if places - 1 > vis {
             let (len, all) = (gn!(panel.list_row) * vis as f64, (places - 1) as f64);
-            c.rect(x + gn!(panel.width) - 10.0, head, 5.0, len, col("tab_strip"));
-            c.rect(x + gn!(panel.width) - 10.0, head + len * s.scroll as f64 / all, 5.0, (len * vis as f64 / all).max(8.0), col("highlight"));
+            self.scroll_bar(c, (x + gn!(panel.width) - 12.0, head, 7.0, len), vis as f64 / all, s.scroll as f64 / all);
         }
     }
 }

@@ -424,14 +424,12 @@ fn paint(app: &App, c: &mut Canvas) {
     let col = |n: &str| app.col(n);
     let (x, y) = panels::corner(app);
     let h = tall(app);
-    c.rect(x - 1.0, y - 1.0, gn!(panel.width), h, col("highlight"));
-    c.rect(x, y, gn!(panel.width) - 2.0, h - 2.0, col("panel"));
+    app.panel_box(c, x, y, h);
     app.head_paint(c, x, y, gn!(panel.width) - 2.0, "Save picture");
     for (k, (name, key, _)) in lines(app).into_iter().enumerate() {
         let b = value_box(app, k);
         c.letters(x as isize + 10, b[1] as isize + 2, name, col("text_dim"));
-        c.rect(b[0], b[1], b[2], b[3], col("button"));
-        c.letters(b[0] as isize + 6, b[1] as isize + 2, app.set.s(key), col("text"));
+        app.chooser(c, (b[0], b[1], b[2], b[3]), app.set.s(key), false);
     }
     let n = app.selected_labels().len();
     let which = if n == 0 { String::from("all shown parts") } else { format!("{} selected", count(n, "row")) };
@@ -499,8 +497,7 @@ impl App {
         }
         let (w, h) = (160.0, 160.0);
         let left = if x.1 + 12.0 + w <= self.size.0 as f64 { x.1 + 10.0 } else { x.0 - 10.0 - w };
-        c.rect(left - 1.0, y - 1.0, w + 2.0, h + 2.0, self.col("highlight"));
-        c.rect(left, y, w, h, self.col("panel"));
+        self.window_box(c, (left, y, w, h), 0.0);
         // a sheet of paper with a folded corner and some lines on it
         let (px, py) = (left + 52.0, y + 28.0);
         let (ink, ground) = (self.col("text_dim"), self.col("text_box"));
@@ -511,8 +508,7 @@ impl App {
         for k in 0..4 {
             c.rect(px + 10.0, py + 28.0 + 11.0 * k as f64, 36.0, 3.0, ink);
         }
-        let shown = if name.len() > 19 { format!("{}..", &name[..(0..=17).rev().find(|&i| name.is_char_boundary(i)).unwrap_or(0)]) } else { name.to_string() };
-        c.letters((left + w / 2.0) as isize - 4 * shown.len() as isize, (y + 122.0) as isize, &shown, self.col("text"));
-        c.letters(left as isize + 36, (y + 140.0) as isize, "no picture", ink);
+        c.letters_mid(left + w / 2.0, (y + 120.0) as isize, &crate::letters::fit_dots(name, w - 12.0), self.col("text"));
+        c.letters_mid(left + w / 2.0, (y + 138.0) as isize, "no picture", ink);
     }
 }

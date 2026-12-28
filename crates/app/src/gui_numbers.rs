@@ -127,6 +127,7 @@ table! {
     window "the parts of the window" {
         tree_least = 80.0, "px", 40 .. 240, "the narrowest the tree can be dragged";
         command_line = 22.0, "px", 18 .. 60, "the height of the command line";
+        hints = 46.0, "px", 44 .. 100, "the height of the strip with the hints under the view";
         command_kept = 200, "count", 1 .. 100000, "how many typed commands are kept for the arrow keys";
         command_longest = 2000, "count", 80 .. 100000, "the most letters a typed command takes";
         settings_pages = 170.0, "px", 120 .. 400, "the width of the list of pages of the settings window";
@@ -134,15 +135,35 @@ table! {
         ribbon_icons = 12, "count", 1 .. 40, "how many icons stand in a row on that page";
     }
     ribbon "the bar of buttons" {
-        caption = 15.0, "px", 12 .. 40, "the height of the names of the groups";
+        names = 19.0, "px", 12 .. 40, "the height of the strip with the names of the groups";
         lettered = 14.0, "px", 12 .. 40, "the height of the word under a large icon";
         arrow = 10.0, "px", 6 .. 30, "the width of the arrow of a button that opens a list";
         corner = 12.0, "px", 8 .. 40, "the width of the small button in the corner of a group";
         strip_arrow = 14.0, "px", 8 .. 40, "the width of the arrows that scroll tabs that do not fit";
         scroll_step = 60.0, "px", 5 .. 600, "how far one notch of the wheel or one click of an arrow scrolls the tabs";
-        lit_mix = 0.55, "part", 0 .. 1, "how much of the panel colour is in the fill of a chosen mode";
-        over_mix = 0.78, "part", 0 .. 1, "the same for a button under the mouse";
-        edge_mix = 0.45, "part", 0 .. 1, "the same for the edge round it";
+    }
+    look "how the window looks: plates that stand out, fields that lie in (colours: settings colors.*)" {
+        plate_radius = 4, "px", 0 .. 16, "the round corners of buttons and fields";
+        tab_radius = 5, "px", 0 .. 16, "the round upper corners of the tabs";
+        window_radius = 6, "px", 0 .. 16, "the round corners of panels, menus and lists";
+        tick_radius = 3, "px", 0 .. 16, "the round corners of tick boxes and small boxes";
+        fall = 0.09, "part", 0 .. 1, "how much lighter a plate is at its top than in its middle, and darker at its bottom (dark theme)";
+        ribbon_fall = 0.04, "part", 0 .. 1, "the same for the ground of the ribbon and of title strips";
+        light_edge = 0.13, "part", 0 .. 1, "how much white is in the upper edge of what stands out";
+        dark_edge = 0.5, "part", 0 .. 1, "how much black is in the line round it";
+        under_light = 0.06, "part", 0 .. 1, "how strong the light line under a field and beside an engraved line is";
+        rest = 0.05, "part", 0 .. 1, "how much lighter than the ribbon a tool at rest is";
+        rest_edge = 0.28, "part", 0 .. 1, "how strong its edges are, as a part of those of a button";
+        over = 0.1, "part", 0 .. 1, "how much lighter a thing becomes under the mouse";
+        day_fall = 0.05, "part", 0 .. 1, "fall in the light theme";
+        day_light_edge = 0.9, "part", 0 .. 1, "light_edge in the light theme";
+        day_dark_edge = 0.3, "part", 0 .. 1, "dark_edge in the light theme";
+        day_under_light = 0.7, "part", 0 .. 1, "under_light in the light theme";
+        day_over = 0.55, "part", 0 .. 1, "over in the light theme";
+        shadow = 12, "px", 0 .. 40, "how far the shadow of a panel, menu or list reaches";
+        shadow_dark = 0.4, "part", 0 .. 1, "how dark it is at the edge";
+        glow = 0.3, "part", 0 .. 1, "how strong the light round the field with the cursor is";
+        off_fade = 0.55, "part", 0 .. 1, "how far a button that cannot be used now fades into its ground";
     }
     display "how the model is drawn" {
         small_mesh = 600, "count", 0 .. 10000000, "a body of fewer triangles is not thinned when it is far away";
@@ -159,6 +180,9 @@ pub(crate) fn find(name: &str) -> Option<&'static Entry> {
 pub(crate) const FILE: &str = "settings-numbers-gui.lua";
 /// what stands before area.name in the name of a number
 pub(crate) const PREFIX: &str = "numbers.gui.";
+
+/// numbers of the flat ribbon of up to 0.0.99 pre 3 (its look now: numbers.gui.look.*)
+const GONE: [&str; 4] = ["ribbon.caption", "ribbon.lit_mix", "ribbon.over_mix", "ribbon.edge_mix"];
 
 /// a number as it is written
 pub(crate) fn shown(e: &Entry, v: f64) -> String {
@@ -224,6 +248,10 @@ pub(crate) fn load(dir: &Path) -> Option<String> {
             };
             for (name, v) in &inner.named {
                 let key = format!("{area}.{name}");
+                // numbers of earlier versions that are gone: dropped without a word
+                if GONE.contains(&key.as_str()) {
+                    continue;
+                }
                 match (find(&key), v) {
                     (Some(e), Value::Num(n)) if check(e, &key, *n).is_ok() => e.put(*n),
                     _ => wrong.push(key),

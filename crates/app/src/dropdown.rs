@@ -14,7 +14,11 @@
 // list (there is no sideways scrolling).
 // Used by the material and thickness lists, the file lists and the lists of the flange panel.
 use crate::app::App;
-use crate::view::{Canvas, CHAR_W};
+use crate::letters::{fit, wide, widest};
+use crate::view::Canvas;
+
+/// the room of the sort mark after the name of a column
+const MARK: f64 = 12.0;
 
 /// a list to choose from, with a slider when it is long
 pub(crate) struct Popup {
@@ -78,10 +82,9 @@ impl Table {
         o
     }
 
-    /// the width of every column in characters (name, cells, and a place for the sort mark),
-    /// with a gap of one character after it
-    pub fn widths(&self) -> Vec<usize> {
-        (0..self.columns.len()).map(|c| self.rows.iter().filter_map(|r| r.get(c)).map(String::len).chain(Some(self.columns[c].len())).max().unwrap_or(0) + 3).collect()
+    /// the width of every column in pixels (name with a place for the sort mark, cells), with the gap after it
+    pub fn widths(&self) -> Vec<f64> {
+        (0..self.columns.len()).map(|c| self.rows.iter().filter_map(|r| r.get(c)).map(|t| wide(t)).fold(wide(&self.columns[c]) + MARK, f64::max).ceil() + 14.0).collect()
     }
 
     /// the whole row as (column name, cell) pairs
@@ -175,7 +178,7 @@ impl App {
     pub(crate) fn popup_open_tables(&mut self, kind: &'static str, tables: Vec<(String, Table)>, first: usize) {
         let kept = self.set.s(&format!("windows.{kind}_page")).trim().parse::<usize>().ok();
         let page = kept.unwrap_or(first).min(tables.len().saturating_sub(1));
-        let width = tables.iter().map(|t| t.1.widths().iter().sum::<usize>() * CHAR_W + 30).max().map(|w| w as f64);
+        let width = tables.iter().map(|t| t.1.widths().iter().sum::<f64>() + 30.0).reduce(f64::max);
         let pages: Vec<(String, Vec<String>)> = tables.iter().map(|t| (t.0.clone(), vec![])).collect();
         let keys: Vec<String> = tables.get(page).map(|t| t.1.rows.iter().map(|r| r.first().cloned().unwrap_or_default()).collect()).unwrap_or_default();
         // an empty table still opens (it shows its header)
@@ -204,7 +207,7 @@ impl App {
             _ => (self.mouse.0, if self.mouse.1 < self.bar_h() { self.bar_h() + 2.0 } else { self.mouse.1 }),
         };
         // the tabs must fit
-        let w = w.max(pages.iter().map(|g| (g.0.len() * CHAR_W) as f64 + 16.0).sum::<f64>() + 4.0);
+        let w = w.max(pages.iter().map(|g| Self::page_wide(&g.0)).sum::<f64>() + 4.0);
         let x = x.min(self.size.0 as f64 - w - 4.0).max(4.0);
         let y = y.min(self.size.1 as f64 - rows as f64 * self.row_h() - 14.0).max(self.bar_h() + 2.0);
         self.popup = Some(Popup { kind, items, x, y, w, rows, top: 0, drag: 0, pages, page, tables: vec![], order: vec![], sort: None, icons: vec![] });
@@ -225,7 +228,7 @@ impl App {
         }
         let items: Vec<String> = lines.iter().map(crate::ribbon::menu_item).collect();
         let icons: Vec<(String, bool)> = lines.iter().map(|l| (l.icon.clone(), l.soon || crate::ribbon::line_why(self, l).is_some())).collect();
-        let w = items.iter().map(|t| t.len() * CHAR_W).max().unwrap_or(0) as f64 + self.row_h() + 30.0;
+        let w = widest(&items).ceil() + self.row_h() + 36.0;
         let w = w.clamp(140.0, (self.size.0 as f64 - 8.0).max(140.0));
         // as many rows as fit under the ribbon (the list scrolls when it has more)
         let room = ((self.size.1 as f64 - y - 8.0) / self.row_h()).floor().max(3.0) as usize;
@@ -324,12 +327,12 @@ impl App {
                 self.popup = Some(p);
             } else if button == "left" && hdr > 0.0 && sx >= p.x && sx < p.x + p.w && sy >= p.y + tabs + xt && sy < p.y + head {
                 // the header of a table: a click on a column name sorts by it, a second one turns it round
-                let at = ((sx - p.x - 10.0) / CHAR_W as f64).floor();
+                let at = sx - p.x - 10.0;
                 let col = p.tables.get(p.page).and_then(|t| {
-                    let mut from = 0usize;
+                    let mut from = 0.0;
                     t.widths().iter().position(|w| {
                         from += w;
-                        at < from as f64
+                        at < from
                     })
                 });
                 if let Some(c) = col.filter(|_| at >= 0.0) {
@@ -404,11 +407,16 @@ impl App {
         }
     }
 
+    /// the width of the tab of a page
+    pub(crate) fn page_wide(name: &str) -> f64 {
+        wide(name).ceil() + 18.0
+    }
+
     // the tab under an x of the tab bar
     fn popup_tab_at(p: &Popup, sx: f64) -> Option<usize> {
         let mut x = p.x;
         for (k, (name, _)) in p.pages.iter().enumerate() {
-            let w = (name.len() * CHAR_W) as f64 + 16.0;
+            let w = Self::page_wide(name);
             if sx >= x && sx < x + w {
                 return Some(k);
             }
@@ -439,95 +447,107 @@ impl App {
         let selected = self.list_selected(p.kind);
         let head = tabs + xt + hdr;
         let all = head + rows as f64 * row_h;
-        let hi = self.col("highlight");
-        c.rect(p.x - 1.0, p.y - 1.0, w + 2.0, all + xb + 2.0, hi);
-        c.rect(p.x, p.y, w, all + xb, self.col("panel"));
+        let (panel, text, dim) = (self.col("panel"), self.col("text"), self.col("text_dim"));
+        // the grips stick out of the frame at two corners (a corner menu of the ribbon belongs to its button: no grips)
+        if p.kind != "ribbon_menu" {
+            for b in [(p.x - 4.0, p.y - 10.0, 18.0, 16.0), (p.x + w - 14.0, p.y + all + xb - 6.0, 18.0, 16.0)] {
+                self.plate_on(c, b, self.plate_of(b, false, true), panel);
+            }
+        }
+        self.window_box(c, (p.x, p.y, w, all + xb), 0.0);
+        if p.kind != "ribbon_menu" {
+            for k in 0..3 {
+                let d = 4.0 * k as f64;
+                c.rect(p.x + d, p.y - 7.0, 2.0, 2.0, dim);
+                c.rect(p.x + w - 10.0 + d, p.y + all + xb + 5.0, 2.0, 2.0, dim);
+            }
+        }
         // the bar of the tabs
+        if tabs > 0.0 {
+            c.rect(p.x + 1.0, p.y + 1.0, w - 2.0, tabs - 1.0, self.col("tab_strip"));
+        }
         let mut tx = p.x;
         for (k, (name, _)) in p.pages.iter().enumerate().filter(|_| tabs > 0.0) {
-            let tw = (name.len() * CHAR_W) as f64 + 16.0;
-            c.rect(tx, p.y, tw, head - xt, if k == p.page { hi } else { self.col("tab_strip") });
-            c.rect(tx + 1.0, p.y + 1.0, tw - 2.0, head - xt - 1.0, if k == p.page { self.col("panel") } else { self.col("button") });
-            c.letters(tx as isize + 8, p.y as isize + 2, name, if k == p.page { self.col("text") } else { self.col("text_dim") });
+            let tw = Self::page_wide(name);
+            let b = (tx + 1.0, p.y + 1.0, tw - 2.0, tabs - 1.0);
+            self.tab_plate(c, b, k == p.page, self.col("tab_strip"), panel);
+            c.letters_mid(tx + tw / 2.0, p.y as isize + 3, name, if k == p.page { text } else { dim });
             tx += tw;
         }
-        let room = ((w - 26.0).max(0.0) as usize) / CHAR_W;
+        let bar = p.items.len() > rows;
+        // what a line may take: from 10 pixels on, up to the slider
+        let room = w - if bar { 26.0 } else { 16.0 };
         let table = p.tables.get(p.page);
         if let Some(t) = table {
-            // the header: names (numbers' names right-aligned), the sort mark in the last place of the column
-            let mut from = 0usize;
+            // the header: names (numbers' names at the right of their column), the sort mark after the name
+            let y = p.y + tabs + xt;
+            c.fall(p.x + 1.0, y, w - 2.0, hdr, [0.0; 4], self.col("strip"), panel);
+            self.groove(c, p.x + 1.0, y + hdr - 2.0, w - 2.0);
+            let mut from = 0.0;
             for (ci, wd) in t.widths().into_iter().enumerate() {
                 let name = &t.columns[ci];
-                let at = if t.numeric(ci) { from + wd - 2 - name.len() } else { from };
-                let mark = match p.sort {
-                    Some((o, down)) if o == ci => Some(if down { "v" } else { "^" }),
-                    _ => None,
-                };
-                if at < room {
-                    c.letters(p.x as isize + 10 + (at * CHAR_W) as isize, (p.y + tabs + xt) as isize + 2, &name[..name.len().min(room - at)], self.col("text_dim"));
+                let at = if t.numeric(ci) { from + wd - 14.0 - MARK - wide(name) } else { from };
+                if from > 0.0 && from < room {
+                    self.groove_down(c, (p.x + 10.0 + from - 8.0).round(), y + 2.0, hdr - 5.0);
                 }
-                if let Some(m) = mark.filter(|_| from + wd - 1 < room) {
-                    c.letters(p.x as isize + 10 + ((from + wd - 1) * CHAR_W) as isize, (p.y + tabs + xt) as isize + 2, m, self.col("text"));
+                if at < room {
+                    c.letters((p.x + 10.0 + at) as isize, y as isize + 1, fit(name, room - at), dim);
+                }
+                if let Some((_, down)) = p.sort.filter(|s| s.0 == ci && at + wide(name) + MARK < room) {
+                    self.wedge(c, p.x + 10.0 + at + wide(name) + 7.0, y + hdr / 2.0 - 0.5, 3.5, if down { 'v' } else { '^' }, text);
                 }
                 from += wd;
             }
         }
         for n in 0..rows {
             let top = p.y + head + n as f64 * row_h;
-            if p.drag == 0 && self.mouse.0 >= p.x && self.mouse.0 < p.x + w && self.mouse.1 >= top && self.mouse.1 < top + row_h {
-                c.rect(p.x, top, w, row_h, self.col("button"));
-            }
-            let Some(text) = p.items.get(p.top + n) else { continue };
+            let bar = (p.x + 1.0, top, w - 2.0, row_h);
+            let under = p.drag == 0 && self.under_mouse((p.x, top, w, row_h));
+            let Some(item) = p.items.get(p.top + n) else { continue };
             // the selected row of a table list
-            if selected.as_deref().is_some_and(|s| crate::tables::same_key(s, text)) {
-                c.rect(p.x, top, w, row_h, hi);
+            let chosen = selected.as_deref().is_some_and(|s| crate::tables::same_key(s, item));
+            if chosen || under {
+                self.row_bar(c, bar, chosen, panel);
             }
+            let line = Self::line_in(bar);
             match table.zip(p.order.get(p.top + n)) {
                 Some((t, &i)) => {
-                    let mut from = 0usize;
+                    let mut from = 0.0;
                     for (col, wd) in t.widths().into_iter().enumerate() {
                         let cell = t.rows[i].get(col).map(String::as_str).unwrap_or("");
-                        let at = if t.numeric(col) { from + wd - 2 - cell.len().min(wd - 2) } else { from };
+                        let at = if t.numeric(col) { from + wd - 14.0 - MARK - wide(cell) } else { from };
                         // a cell that does not fit is cut at the right edge of the list
                         if at < room {
-                            c.letters(p.x as isize + 10 + (at * CHAR_W) as isize, top as isize + 2, &cell[..cell.len().min(room - at)], self.col("text"));
+                            c.letters((p.x + 10.0 + at).round() as isize, line, fit(cell, room - at), text);
                         }
                         from += wd;
                     }
                 }
                 None => match p.icons.get(p.top + n) {
-                    Some((icon, dim)) => {
+                    Some((icon, faded)) => {
                         let side = (row_h - 3.0).max(10.0);
-                        let ground = if p.drag == 0 && self.mouse.0 >= p.x && self.mouse.0 < p.x + w && self.mouse.1 >= top && self.mouse.1 < top + row_h { self.col("button") } else { self.col("panel") };
+                        let ground = if under { self.row_ground(panel) } else { panel };
                         let pal = self.palette(ground);
-                        let pal = if *dim { pal.faded(ground, 0.62) } else { pal };
+                        let pal = if *faded { pal.faded(ground, 0.62) } else { pal };
                         crate::icons::draw_in(c, icon, p.x + 4.0, top + 1.0, side, &pal);
-                        let room = room.saturating_sub(((side as usize) + 4) / CHAR_W);
-                        let color = if *dim { self.col("text_hidden") } else { self.col("text") };
-                        c.letters((p.x + 10.0 + side) as isize, top as isize + 2, &text[..text.len().min(room)], color);
+                        let color = if *faded { self.col("text_hidden") } else { text };
+                        c.letters((p.x + 12.0 + side) as isize, line, fit(item, room - side), color);
                     }
-                    None => c.letters(p.x as isize + 10, top as isize + 2, &text[..text.len().min(room)], self.col("text")),
+                    None => c.letters(p.x as isize + 10, line, fit(item, room), text),
                 },
             }
         }
         if table.is_some() && p.items.is_empty() {
-            c.letters(p.x as isize + 10, p.y as isize + head as isize + 2, "(no rows yet)", self.col("text_dim"));
+            c.letters(p.x as isize + 10, p.y as isize + head as isize + 2, "(no rows yet)", dim);
         }
         if p.items.len() > rows {
-            let (len, at) = ((all - head) * rows as f64 / p.items.len() as f64, (all - head) * p.top as f64 / p.items.len() as f64);
-            c.rect(p.x + w - 7.0, p.y + head, 6.0, all - head, self.col("tab_strip"));
-            c.rect(p.x + w - 7.0, p.y + head + at, 6.0, len.max(12.0), hi);
+            self.scroll_bar(c, (p.x + w - 11.0, p.y + head + 2.0, 7.0, all - head - 4.0), rows as f64 / p.items.len() as f64, p.top as f64 / p.items.len() as f64);
         }
         self.list_tools_paint(c, p, p.y + tabs, p.y + all);
         if p.kind == "open" {
             let row = ((self.mouse.1 - p.y - head) / row_h).floor();
             let on = self.mouse.0 >= p.x && self.mouse.0 < p.x + w && row >= 0.0 && row < rows as f64;
             self.list_picture_or_sign(c, on.then(|| p.items.get(p.top + row as usize)).flatten().map(String::as_str), (p.x, p.x + w), p.y);
-        }
-        // the grips (a corner menu of the ribbon belongs to its button: no grips)
-        if p.kind != "ribbon_menu" {
-            c.rect(p.x - 4.0, p.y - 10.0, 16.0, 10.0, hi);
-            c.rect(p.x + w - 12.0, p.y + all + xb, 16.0, 10.0, hi);
         }
     }
 
@@ -572,7 +592,7 @@ mod tests {
         let p = a.popup.as_ref().unwrap();
         assert_eq!((p.page, p.items.clone()), (0, vec![String::from("a1"), String::from("a2")]));
         // a click on the second tab (the bar is the first row of the list)
-        let (x, y) = (p.x + 8.0 + 3.0 * crate::view::CHAR_W as f64 + 16.0 + 10.0, p.y + 4.0);
+        let (x, y) = (p.x + App::page_wide("One") + 10.0, p.y + 4.0);
         a.script(&format!("click {x} {y}")).unwrap();
         let p = a.popup.as_ref().expect("the list stays open");
         assert_eq!((p.page, p.items.clone()), (1, vec![String::from("b1")]));
@@ -616,11 +636,10 @@ mod tests {
         let mut a = app();
         a.popup_open_tables("probe_t", two_tables(), 0);
         let (x0, y0, row_h) = (a.popup.as_ref().unwrap().x, a.popup.as_ref().unwrap().y, a.row_h());
-        let cw = crate::view::CHAR_W as f64;
         assert_eq!(a.popup.as_ref().unwrap().items, vec!["beta", "alpha", "gamma"]);
         // the header is the second line (the tab bar is the first); the column "size" starts after "alpha" + 2
         let widths = a.popup.as_ref().unwrap().tables[0].widths();
-        let size_x = x0 + 10.0 + widths[0] as f64 * cw + 6.0;
+        let size_x = x0 + 10.0 + widths[0] + 6.0;
         let head_y = y0 + row_h + row_h / 2.0;
         a.script(&format!("click {size_x} {head_y}")).unwrap();
         assert_eq!(a.popup.as_ref().unwrap().items, vec!["gamma", "beta", "alpha"], "numbers sort as numbers, smallest first");
@@ -636,7 +655,7 @@ mod tests {
         assert_eq!(a.popup.as_ref().unwrap().items, vec!["beta", "alpha", "gamma"]);
         // a text column sorts by the text
         let (x1, y1) = (a.popup.as_ref().unwrap().x, a.popup.as_ref().unwrap().y);
-        let note_x = x1 + 10.0 + (widths[0] + widths[1]) as f64 * cw + 6.0;
+        let note_x = x1 + 10.0 + widths[0] + widths[1] + 6.0;
         a.script(&format!("click {} {}", note_x, y1 + row_h + row_h / 2.0)).unwrap();
         assert_eq!(a.popup.as_ref().unwrap().items, vec!["beta", "gamma", "alpha"], "x, z and the empty cell last");
         let _ = a.frame();
@@ -649,7 +668,7 @@ mod tests {
         let p = a.popup.as_ref().unwrap();
         assert_eq!(p.pages.iter().map(|g| g.0.as_str()).collect::<Vec<_>>(), vec!["Mine", "Standard"]);
         // the second tab
-        let (x, y) = (p.x + 8.0 + 4.0 * crate::view::CHAR_W as f64 + 16.0 + 10.0, p.y + 4.0);
+        let (x, y) = (p.x + App::page_wide("Mine") + 10.0, p.y + 4.0);
         a.script(&format!("click {x} {y}")).unwrap();
         assert_eq!(a.popup.as_ref().unwrap().items, vec!["std"]);
         let _ = a.frame();

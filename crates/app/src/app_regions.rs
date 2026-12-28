@@ -396,36 +396,35 @@ impl App {
         if rows.is_empty() {
             return;
         }
-        let (words, dim, button, hi) = (self.col("text"), self.col("text_dim"), self.col("button"), self.col("highlight"));
+        let (words, dim) = (self.col("text"), self.col("text_dim"));
         let (top, fit, y) = self.take_place(rows.len());
         let (x, head) = (self.size.0 as f64 - (gn!(panel.width) + 10.0), y - 20.0);
-        c.rect(x - 1.0, head - 2.0, gn!(panel.width), 24.0 + fit as f64 * gn!(panel.pull_row), hi);
-        c.rect(x, head - 2.0, gn!(panel.width) - 2.0, 23.0 + fit as f64 * gn!(panel.pull_row), self.col("panel"));
+        self.groove(c, x + 10.0, head - 3.0, gn!(panel.width) - 22.0);
         let more = if fit < rows.len() { format!(" {}-{} of {}", top + 1, top + fit, rows.len()) } else { String::new() };
         c.letters(x as isize + 10, head as isize, &format!("taken:{more}"), dim);
         if more.is_empty() {
             let inner = if self.take_inner() { "inner: holes" } else { "inner: ignored" };
-            c.letters(x as isize + 242 - (inner.len() * crate::view::CHAR_W) as isize, head as isize, inner, words);
+            // (a click on it changes it)
+            let wide = crate::letters::wide(inner).ceil() + 14.0;
+            self.plate(c, (x + 242.0 - wide, head - 1.0, wide, 18.0), inner, false, true);
         }
         let out = self.doc().out_picks();
         for (k, r) in rows[top..top + fit].iter().enumerate() {
             let at = y + k as f64 * gn!(panel.pull_row);
             let on = self.take_on(r);
-            c.rect(x + 10.0, at + 2.0, 14.0, 14.0, if on { hi } else { button });
-            if on {
-                c.letters(x as isize + 13, at as isize + 1, "x", words);
-            }
-            if matches!(r, TakeRow::Outline(_, n, _) if out.contains(n)) {
-                c.letters(x as isize + 13, at as isize + 1, "o", words);
+            let out = matches!(r, TakeRow::Outline(_, n, _) if out.contains(n));
+            self.tick(c, x + 10.0, at + 2.0, on, true);
+            if out {
+                // left out by hand
+                self.cross(c, x + 17.0, at + 9.0, 3.0, words);
             }
             let area = match r {
                 TakeRow::Outline(_, _, a) | TakeRow::Cell(_, a) => format!("{a:.1}"),
                 TakeRow::Run(_) => String::new(),
             };
-            let room = (212 / crate::view::CHAR_W).saturating_sub(area.len() + 1);
-            let name: String = self.take_name(r).chars().take(room).collect();
+            let name = crate::letters::fit_dots(&self.take_name(r), 204.0 - crate::letters::wide(&area));
             c.letters(x as isize + 32, at as isize + 1, &name, if on { words } else { dim });
-            c.letters(x as isize + 242 - (area.len() * crate::view::CHAR_W) as isize, at as isize + 1, &area, dim);
+            c.letters_end(x + 242.0, at as isize + 1, &area, dim);
         }
     }
 

@@ -633,7 +633,7 @@ impl App {
             (p.2[k] as u32) << 16 | (p.2[k + 1] as u32) << 8 | p.2[k + 2] as u32
         };
         let left = if x.1 + 12.0 + w as f64 <= self.size.0 as f64 { x.1 + 10.0 } else { x.0 - 10.0 - w as f64 };
-        c.rect(left - 1.0, y - 1.0, w as f64 + 2.0, h as f64 + 2.0, self.col("highlight"));
+        self.window_box(c, (left, y, w as f64, h as f64), 0.0);
         for j in 0..h {
             let mut i = 0;
             while i < w {

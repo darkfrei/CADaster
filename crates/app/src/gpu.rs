@@ -33,6 +33,26 @@ struct B { @builtin(position) pos: vec4<f32> };
     return vec4<f32>(c.rgb, 1.0);
 }
 ";
+// what lies on top of all: a corner carries a place in the atlas too (letters.rs), a picture of cover values; -1: none,
+// the colour is painted whole. The quads that use it stand on whole pixels, so every pixel reads one value and nothing
+// is mixed: the processor painter (soft.rs) reads the same one.
+pub(crate) const OVER: &str = "
+@group(0) @binding(0) var atlas: texture_2d<f32>;
+struct O { @builtin(position) pos: vec4<f32>, @location(0) color: vec3<f32>, @location(1) place: vec2<f32> };
+@vertex fn vs_over(@location(0) p: vec3<f32>, @location(1) c: vec3<f32>, @location(2) place: vec2<f32>) -> O {
+    var o: O;
+    o.pos = vec4<f32>(p, 1.0);
+    o.color = c;
+    o.place = place;
+    return o;
+}
+@fragment fn fs_over(o: O) -> @location(0) vec4<f32> {
+    if (o.place.x < 0.0) {
+        return vec4<f32>(o.color, 1.0);
+    }
+    return vec4<f32>(o.color, textureLoad(atlas, vec2<i32>(o.place), 0).r);
+}
+";
 const DEPTH: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 // depth in pixels that fits between the near and the far end
 pub(crate) const DEEP: f32 = 200_000.0;
@@ -46,6 +66,8 @@ pub struct Gpu {
     solid: wgpu::RenderPipeline,
     lines: wgpu::RenderPipeline,
     over: wgpu::RenderPipeline,
+    /// the letters and round corners as a texture (letters.rs)
+    atlas: wgpu::BindGroup,
     /// what is seen dimmed through the bodies that hide it
     ghost: wgpu::RenderPipeline,
     back: wgpu::RenderPipeline,
@@ -114,6 +136,78 @@ fn back_pipeline(device: &wgpu::Device, format: wgpu::TextureFormat, samples: u3
     })
 }
 
+fn over_pipeline(device: &wgpu::Device, format: wgpu::TextureFormat, samples: u32) -> wgpu::RenderPipeline {
+    let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: None, source: wgpu::ShaderSource::Wgsl(OVER.into()) });
+    let attributes = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x2];
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: None,
+        layout: None,
+        vertex: wgpu::VertexState {
+            module: &shader,
+            entry_point: Some("vs_over"),
+            compilation_options: Default::default(),
+            buffers: &[Some(wgpu::VertexBufferLayout { array_stride: 32, step_mode: wgpu::VertexStepMode::Vertex, attributes: &attributes })],
+        },
+        fragment: Some(wgpu::FragmentState {
+            module: &shader,
+            entry_point: Some("fs_over"),
+            compilation_options: Default::default(),
+            targets: &[Some(wgpu::ColorTargetState { format, blend: Some(wgpu::BlendState::ALPHA_BLENDING), write_mask: wgpu::ColorWrites::ALL })],
+        }),
+        primitive: wgpu::PrimitiveState::default(),
+        depth_stencil: Some(wgpu::DepthStencilState {
+            format: DEPTH,
+            depth_write_enabled: Some(false),
+            depth_compare: Some(wgpu::CompareFunction::Always),
+            stencil: Default::default(),
+            bias: Default::default(),
+        }),
+        multisample: wgpu::MultisampleState { count: samples, mask: !0, alpha_to_coverage_enabled: false },
+        multiview_mask: None,
+        cache: None,
+    })
+}
+
+// the atlas of letters.rs as a texture of grey values; it never changes
+fn atlas_group(device: &wgpu::Device, queue: &wgpu::Queue, over: &wgpu::RenderPipeline) -> wgpu::BindGroup {
+    let a = crate::letters::atlas();
+    let size = wgpu::Extent3d { width: crate::letters::ATLAS_W as u32, height: a.h as u32, depth_or_array_layers: 1 };
+    let texture = device.create_texture(&wgpu::TextureDescriptor {
+        label: None,
+        size,
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::R8Unorm,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+        texture_binding_view_dimension: None,
+    });
+    queue.write_texture(
+        wgpu::TexelCopyTextureInfo { texture: &texture, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+        &a.px,
+        wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(size.width), rows_per_image: Some(size.height) },
+        size,
+    );
+    let view = texture.create_view(&Default::default());
+    device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: None,
+        layout: &over.get_bind_group_layout(0),
+        entries: &[wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&view) }],
+    })
+}
+
+// the same as to_card for what lies on top, with the places in the atlas
+fn to_card_over(c: &Canvas) -> Vec<f32> {
+    let (w, h) = (c.w as f32, c.h as f32);
+    let mut out = Vec::with_capacity(c.over.len() / 6 * 8);
+    let places = c.mask.iter().copied().chain(std::iter::repeat(crate::letters::PLAIN));
+    for (v, m) in c.over.chunks_exact(6).zip(places) {
+        out.extend_from_slice(&[v[0] / w * 2.0 - 1.0, 1.0 - v[1] / h * 2.0, 0.5, v[3], v[4], v[5], m[0], m[1]]);
+    }
+    out
+}
+
 // window pixels to the cube the card draws: x and y in -1..1, depth 0 near .. 1 far
 fn to_card(list: &[f32], w: f32, h: f32) -> Vec<f32> {
     let mut out = Vec::with_capacity(list.len());
@@ -162,12 +256,13 @@ impl Gpu {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: None, source: wgpu::ShaderSource::Wgsl(SHADER.into()) });
         let solid = pipeline(&device, &shader, format, true, true, samples);
         let lines = pipeline(&device, &shader, format, true, false, samples);
-        let over = pipeline(&device, &shader, format, false, false, samples);
+        let over = over_pipeline(&device, format, samples);
+        let atlas = atlas_group(&device, &queue, &over);
         let ghost = pipeline_by(&device, &shader, format, wgpu::CompareFunction::Greater, false, samples);
         let back = back_pipeline(&device, format, samples);
         let name = format!("{} ({:?})", info.name, info.backend);
         mark(Kind::Video, "video surface and shaders", "");
-        Some(Gpu { name, surface, device, queue, config, solid, lines, over, ghost, back, gradient: None, targets: None, bones: None, samples })
+        Some(Gpu { name, surface, device, queue, config, solid, lines, over, atlas, ghost, back, gradient: None, targets: None, bones: None, samples })
     }
 
     pub fn resize(&mut self, w: u32, h: u32) {
@@ -260,7 +355,7 @@ impl Gpu {
         let Some((color, depth)) = &self.targets else { return false };
         let view = frame.texture.create_view(&Default::default());
         let (w, h) = (c.w as f32, c.h as f32);
-        let lists = [to_card(&c.solid, w, h), to_card(&c.lines, w, h), to_card(&c.ghost, w, h), to_card(&c.model, w, h), to_card(&c.over, w, h)];
+        let lists = [to_card(&c.solid, w, h), to_card(&c.lines, w, h), to_card(&c.ghost, w, h), to_card(&c.model, w, h), to_card_over(c)];
         let buffers: Vec<wgpu::Buffer> = lists
             .iter()
             .map(|l| self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: None, contents: bytemuck::cast_slice(l), usage: wgpu::BufferUsages::VERTEX }))
@@ -294,9 +389,13 @@ impl Gpu {
                 pass.draw(0..3, 0..1);
             }
             for (i, p) in [&self.solid, &self.lines, &self.ghost, &self.solid, &self.over].into_iter().enumerate() {
-                let n = (lists[i].len() / 6) as u32;
+                let on_top = i == 4;
+                let n = (lists[i].len() / if on_top { 8 } else { 6 }) as u32;
                 if n > 0 {
                     pass.set_pipeline(p);
+                    if on_top {
+                        pass.set_bind_group(0, &self.atlas, &[]);
+                    }
                     pass.set_vertex_buffer(0, buffers[i].slice(..));
                     pass.draw(0..n, 0..1);
                 }
@@ -318,7 +417,7 @@ mod tests {
     /// (types, entry points, the bindings) by the compiler of the shaders the card library uses
     #[test]
     fn the_shaders_are_valid_wgsl() {
-        for (name, text, entries) in [("bodies", super::SHADER, vec!["vs", "fs"]), ("background", super::BACK, vec!["vs_back", "fs_back"]), ("unfolding sheet", crate::gpu_bones::SHADER, vec!["vs_sheet", "vs_edge", "fs"])] {
+        for (name, text, entries) in [("bodies", super::SHADER, vec!["vs", "fs"]), ("background", super::BACK, vec!["vs_back", "fs_back"]), ("on top", super::OVER, vec!["vs_over", "fs_over"]), ("unfolding sheet", crate::gpu_bones::SHADER, vec!["vs_sheet", "vs_edge", "fs"])] {
             let module = naga::front::wgsl::parse_str(text).unwrap_or_else(|e| panic!("{name}: {}", e.emit_to_string(text)));
             naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::empty()).validate(&module).unwrap_or_else(|e| panic!("{name}: {e:?}"));
             for e in entries {

@@ -8,7 +8,6 @@
 use crate::addons::sheet::boxwrap::{self, Face, Lid};
 use crate::app::{App, Mode, Tool};
 use crate::panels::{self, Panel};
-use crate::view::CHAR_W;
 
 const KEY: char = '\u{e011}';
 
@@ -303,12 +302,11 @@ impl App {
         if b.base.is_none() {
             return;
         }
-        let (words, dim, hil) = (col("text"), col("text_dim"), col("highlight"));
+        let (words, dim) = (col("text"), col("text_dim"));
         let (x, y) = (w as f64 - (gn!(panel.width) + 10.0), self.bar_h() + 10.0);
         let (ph, vis, legend_y) = self.box_geom();
         let pw = gn!(panel.width);
-        c.rect(x - 1.0, y - 1.0, pw, ph, hil);
-        c.rect(x, y, pw - 2.0, ph - 2.0, col("panel"));
+        self.panel_box(c, x, y, ph);
         let name = b.node.and_then(|n| self.project.nodes.get(n)).map_or(String::new(), |n| n.name.clone());
         let mut lines = vec![(format!("From block: {name}"), words), (format!("base {}", b.base.map_or(String::from("?"), |f| f.word())), words)];
         let open: Vec<String> = b.open.iter().map(|f| f.word()).collect();
@@ -326,8 +324,7 @@ impl App {
         if tail.len() > vis {
             // the position of the shown part among all the lines
             let (top, len) = (y + 114.0, 20.0 * vis as f64);
-            c.rect(x + pw - 10.0, top, 5.0, len, col("tab_strip"));
-            c.rect(x + pw - 10.0, top + len * from as f64 / tail.len() as f64, 5.0, (len * vis as f64 / tail.len() as f64).max(8.0), hil);
+            self.scroll_bar(c, (x + pw - 12.0, top, 7.0, len), vis as f64 / tail.len() as f64, from as f64 / tail.len() as f64);
         }
         // the legend of the colours of the edges
         for (i, (what, color)) in [("bend", col("measure")), ("seam", col("hover_edge")), ("free edge", col("text_hidden"))].into_iter().enumerate() {
@@ -345,8 +342,7 @@ impl App {
                 },
                 _ => continue,
             };
-            c.rect(bx, by, bw, bh, col("button"));
-            c.letters((bx + bw / 2.0) as isize - (label.len() * CHAR_W / 2) as isize, (by + bh / 2.0) as isize - 8, &label, words);
+            self.plate(c, (bx, by, bw, bh), &label, false, true);
         }
     }
 }

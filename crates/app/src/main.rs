@@ -14,6 +14,8 @@ mod numbers_file;
 #[macro_use]
 mod inner;
 mod app;
+mod letters;
+mod plates;
 mod about;
 mod answers;
 #[cfg(test)]
@@ -215,6 +217,8 @@ struct Win {
     /// a mouse button is down: a file window waits until it is up
     held: bool,
     window: Option<Arc<Window>>,
+    /// the look the system was asked to draw the title bar in
+    title: Option<winit::window::Theme>,
     gpu: Option<gpu::Gpu>,
     soft: Option<Soft>,
     /// tool calls of language models that came in over the local port (mcp.rs)
@@ -268,6 +272,11 @@ impl Win {
         if size.width == 0 || size.height == 0 {
             return;
         }
+        let title = title_theme(&self.app);
+        if self.title != title {
+            w.set_theme(title);
+            self.title = title;
+        }
         self.app.sized(size.width as usize, size.height as usize);
         addons::sheet::unfold_play::tick(&mut self.app, std::time::Instant::now());
         let canvas = self.app.frame();
@@ -291,6 +300,11 @@ impl Win {
     }
 }
 
+// the title bar is drawn by the system: it is asked for a dark or a light one, as the look of the window is
+fn title_theme(app: &App) -> Option<winit::window::Theme> {
+    Some(if app.set.s("view.theme") == "light" { winit::window::Theme::Light } else { winit::window::Theme::Dark })
+}
+
 impl ApplicationHandler for Win {
     fn resumed(&mut self, el: &ActiveEventLoop) {
         if self.window.is_some() {
@@ -299,7 +313,7 @@ impl ApplicationHandler for Win {
         let (w0, h0) = (self.app.set.n("window.width"), self.app.set.n("window.height"));
         // the sign of the program (art/make_logo.py draws it)
         let icon = winit::window::Icon::from_rgba(include_bytes!("../../../art/icon-64.rgba").to_vec(), 64, 64).ok();
-        let attrs = Window::default_attributes().with_window_icon(icon).with_title("CADaster 0.0.99").with_inner_size(LogicalSize::new(w0, h0));
+        let attrs = Window::default_attributes().with_window_icon(icon).with_title("CADaster 0.0.100").with_theme(title_theme(&self.app)).with_inner_size(LogicalSize::new(w0, h0));
         start_log::mark(start_log::Kind::Window, "event loop running", "");
         start_log::doing("making the window");
         let Ok(w) = el.create_window(attrs) else { return el.exit() };
@@ -959,7 +973,7 @@ fn main() {
         app.note = if app.note.is_empty() { text } else { format!("{} | {text}", app.note) };
     }
     let port = app.set.n("mcp.port") as u16;
-    let mut win = Win { app, last_click: None, held: false, window: None, gpu: None, soft: None, asked: None, door, later };
+    let mut win = Win { app, last_click: None, held: false, window: None, title: None, gpu: None, soft: None, asked: None, door, later };
     start_log::doing("starting the event loop of the system");
     let ev = EventLoop::new();
     if ev.is_err() && failed {

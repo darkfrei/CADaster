@@ -2,7 +2,7 @@
 // - the HEADER: the tool's name, then three round buttons OK, Cancel, Help. The keys Enter,
 //   Esc and F1 do the same. A panel lists `head_boxes` among its own buttons (names "ok",
 //   "cancel", "help") and draws them with `head_paint`.
-// - the FIELD THAT TAKES THE NEXT INPUT has one look in every panel: `field_mark` (a frame in
+// - the FIELD THAT TAKES THE NEXT INPUT has one look in every panel: `App::field` of plates.rs (a frame in
 //   the theme colour active_mark around a text_box ground). Tab / Shift+Tab move it.
 // - the HELP box: the command form of the tool and its words, taken from the command's own
 //   help (mcp.rs HELP, the add-on's list of operations) and from its refusal text (pairs.rs:
@@ -10,7 +10,9 @@
 // - the overlays drawn on top of everything: the help box, the row editor and the question
 //   "delete?" of a table list (table_list.rs). They get keys and clicks first.
 use crate::app::App;
-use crate::view::{Canvas, CHAR_W};
+use crate::letters;
+use crate::plates::Plate;
+use crate::view::Canvas;
 
 /// the key F1 (main.rs gives it to App::key); `key f1` in a script
 pub(crate) const HELP_KEY: char = '\u{e0f1}';
@@ -56,14 +58,6 @@ pub(crate) struct Help {
     pub y: f64,
 }
 
-#[allow(dead_code)]
-const HELP_W: f64 = crate::gui_numbers::default::menu::help_width;
-pub(crate) const HELP_COLS: usize = help_cols_of(crate::gui_numbers::default::menu::help_width);
-/// how many letters a line of the help takes in a help of this width
-const fn help_cols_of(width: f64) -> usize {
-    (width as usize - 24) / 8
-}
-
 /// the words of help of a command: its lines in the help texts (core and add-ons that are on)
 /// and the names and example of its refusal text
 pub(crate) fn help_lines(app: &App, cmd: &str) -> Vec<String> {
@@ -93,27 +87,15 @@ pub(crate) fn help_lines(app: &App, cmd: &str) -> Vec<String> {
     }
     said.push(String::from("Keys: Enter = OK, Esc = Cancel, F1 = this help, Tab / Shift+Tab = the next / previous field."));
     // "form      what it does" in two parts: the words after the gap stand indented under it
+    let room = gn!(menu.help_width) - 20.0;
     let mut out = vec![];
     for l in &said {
         let (form, what) = l.split_once("   ").unwrap_or((l.as_str(), ""));
-        out.extend(wrap(form, help_cols_of(gn!(menu.help_width))));
+        out.extend(letters::lines(form, room));
         if !what.trim().is_empty() {
-            out.extend(wrap(what, help_cols_of(gn!(menu.help_width)) - 4).into_iter().map(|w| format!("    {w}")));
+            out.extend(letters::lines(what, room - letters::wide("    ")).into_iter().map(|w| format!("    {w}")));
         }
     }
-    out
-}
-
-/// a text in lines of at most `cols` letters, cut at spaces
-pub(crate) fn wrap(text: &str, cols: usize) -> Vec<String> {
-    let mut out = vec![];
-    let mut rest = text.trim().to_string();
-    while rest.len() > cols {
-        let cut = rest[..=cols].rfind(' ').filter(|c| *c > cols / 3).unwrap_or(cols);
-        out.push(rest[..cut].trim_end().to_string());
-        rest = rest[cut..].trim_start().to_string();
-    }
-    out.push(rest);
     out
 }
 
@@ -133,40 +115,49 @@ impl App {
         vec![(right - 3.0 * gn!(menu.head_button) - 8.0, y + 3.0, gn!(menu.head_button), gn!(menu.head_button), "ok"), (right - 2.0 * gn!(menu.head_button) - 4.0, y + 3.0, gn!(menu.head_button), gn!(menu.head_button), "cancel"), (right - gn!(menu.head_button), y + 3.0, gn!(menu.head_button), gn!(menu.head_button), "help")]
     }
 
+    /// the two arrows that step the number of a row of a panel: more above, less below, at the right end of its field
+    pub(crate) fn step_boxes(x: f64, y: f64, less: &'static str, more: &'static str) -> [(f64, f64, f64, f64, &'static str); 2] {
+        [(x + 219.0, y + 11.0, 21.0, 11.0, less), (x + 219.0, y, 21.0, 11.0, more)]
+    }
+
+    /// the field left of these arrows, from `from` on
+    pub(crate) fn step_field(x: f64, y: f64, from: f64) -> crate::plates::Area {
+        (x + from, y, 220.0 - from, 22.0)
+    }
+
+    /// the ground of a tool panel with its title strip; tall: the height with the frame, as `Panel::tall` says it
+    pub(crate) fn panel_box(&self, c: &mut Canvas, x: f64, y: f64, tall: f64) {
+        self.window_box(c, (x, y, gn!(panel.width) - 2.0, tall - 2.0), 26.0);
+    }
+
     /// the header of a panel at x, y with width w: the name (cut to what fits) and the buttons
     pub(crate) fn head_paint(&self, c: &mut Canvas, x: f64, y: f64, w: f64, title: &str) {
-        let col = |n: &str| self.set.color(&format!("colors.{n}"));
-        let room = ((w - 3.0 * gn!(menu.head_button) - 30.0).max(0.0) as usize) / CHAR_W;
-        let shown = if title.len() > room { format!("{}..", &title[..room.saturating_sub(2)]) } else { title.to_string() };
-        c.letters(x as isize + 10, y as isize + 6, &shown, col("text"));
-        for (bx, by, bw, _, what) in Self::head_boxes(x, y, w) {
-            let (cx, cy, r) = (bx + bw / 2.0, by + bw / 2.0, bw / 2.0);
-            let hover = (self.mouse.0 - cx).hypot(self.mouse.1 - cy) <= r;
-            disc(c, cx, cy, r, col(if hover { "highlight" } else { "text_hidden" }));
-            let ground = col("button");
-            disc(c, cx, cy, r - 1.5, ground);
-            // the named icon of the panels, else the older picture of the ribbon
-            let names: &[&str] = match what {
-                "ok" => &["panel.ok", "ui.ok"],
-                "cancel" => &["panel.cancel", "ui.cancel"],
-                _ => &["panel.help"],
-            };
-            match names.iter().find(|n| !crate::icons::strokes_of(n).is_empty()) {
-                Some(n) => crate::icons::draw_in(c, n, cx - 7.0, cy - 7.0, 14.0, &self.palette(ground)),
-                None => c.letters(cx as isize - 3, cy as isize - 7, "?", col("text")),
+        let ground = self.col("strip");
+        c.letters_bold(x as isize + 10, y as isize + 5, &letters::fit_dots_bold(title, w - 3.0 * gn!(menu.head_button) - 34.0), self.col("text"));
+        for (bx, by, bw, bh, what) in Self::head_boxes(x, y, w) {
+            let b = (bx, by, bw, bh);
+            let kind = if self.under_mouse(b) { Plate::Over } else { Plate::Plain };
+            self.plate_on(c, b, kind, ground);
+            let (cx, cy, ink) = (bx + bw / 2.0, by + bh / 2.0, self.col("text"));
+            match what {
+                "ok" => {
+                    let green = crate::icons_paint::ink_of(crate::icons_paint::Role::Ok, self.relief().is_day());
+                    self.stroke(c, [cx - 4.5, cy + 0.2], [cx - 1.4, cy + 3.4], 1.9, green);
+                    self.stroke(c, [cx - 1.4, cy + 3.4], [cx + 4.6, cy - 3.6], 1.9, green);
+                }
+                "cancel" => self.cross(c, cx, cy, 3.6, ink),
+                _ => {
+                    let mark = "?";
+                    c.letters_bold((cx - letters::wide_bold(mark) / 2.0).round() as isize, Self::line_in(b), mark, ink);
+                }
             }
         }
     }
 
-    /// the field that takes the next input: one look in every panel
-    pub(crate) fn field_mark(&self, c: &mut Canvas, x: f64, y: f64, w: f64, h: f64) {
-        c.rect(x, y, w, h, self.set.color("colors.active_mark"));
-        c.rect(x + 2.0, y + 2.0, w - 4.0, h - 4.0, self.set.color("colors.text_box"));
-    }
-
     /// the line in which a text is typed for something (the name of a file): what it is, the
-    /// framed field with the text and the cursor, and what the keys do. In place of the message
-    pub(crate) fn asking_paint(&self, c: &mut Canvas, x: isize, y: isize, room: isize, what: &str, typed: &str) {
+    /// framed field with the text and the cursor, and what the keys do. In place of the message.
+    /// The height it takes with the gap under it
+    pub(crate) fn asking_paint(&self, c: &mut Canvas, x: f64, y: f64, room: f64, what: &str, typed: &str) -> f64 {
         let (label, hint) = match what {
             "save" => ("Name of the project:", "Enter saves to projects\\, Esc cancels"),
             "save_full" => ("Name of the full file:", "Enter saves name.cdg to projects\\, Esc cancels"),
@@ -174,20 +165,19 @@ impl App {
             "flange_preset" => ("Name of the preset:", "Enter saves it, Esc cancels"),
             _ => ("Flange:", "side angle height [rim]: 3 60 250 50, or 3 off; Enter bends, Esc cancels"),
         };
-        let fits = |s: &str, w: f64| s.chars().take((w.max(0.0) / CHAR_W as f64) as usize).collect::<String>();
-        c.text(x, y, &fits(label, room as f64), self.col("text"));
-        let (fx, fy) = (x as f64 + (label.len() * CHAR_W) as f64 + 10.0, y as f64 - 3.0);
-        let end = (x + room) as f64;
-        let w = (end - fx).clamp(0.0, 300.0);
+        let tall = 32.0;
+        let from = letters::wide(label).ceil() + 18.0;
+        let w = (room - from - 8.0).clamp(0.0, 300.0);
         if w < 40.0 {
-            return;
+            return 0.0;
         }
-        self.field_mark(c, fx, fy, w, 22.0);
-        // the end of a long text is seen, with the cursor
-        let line = format!("{typed}_");
-        let most = ((w - 12.0) as usize) / CHAR_W;
-        c.letters(fx as isize + 6, y, &line[line.len().saturating_sub(most)..], self.col("text"));
-        c.text((fx + w) as isize + 10, y, &fits(hint, end - fx - w - 10.0), self.col("text_dim"));
+        let hint = letters::fit(hint, room - from - w - 24.0);
+        let said = letters::wide(hint).ceil();
+        self.note_box(c, (x, y, from + w + if said > 0.0 { said + 20.0 } else { 6.0 }, tall));
+        c.letters(x as isize + 9, y as isize + 8, label, self.col("text"));
+        self.field(c, (x + from, y + 5.0, w, 22.0), typed, true, self.col("text"));
+        c.letters((x + from + w) as isize + 11, y as isize + 8, hint, self.col("text_dim"));
+        tall + 5.0
     }
 
     /// the tool panel that is open: its name and its command (for the help)
@@ -225,7 +215,7 @@ impl App {
     }
 
     fn help_height(h: &Help) -> f64 {
-        30.0 + 16.0 * h.lines.len() as f64 + 8.0
+        32.0 + 16.0 * h.lines.len() as f64 + 8.0
     }
 
     /// keys for the overlays (row editor, question, help). true: used
@@ -277,13 +267,11 @@ impl App {
     /// the overlays, on top of everything
     pub(crate) fn overlay_paint(&self, c: &mut Canvas) {
         if let Some(h) = &self.pui.help {
-            let col = |n: &str| self.set.color(&format!("colors.{n}"));
-            let ht = Self::help_height(h);
-            c.rect(h.x - 1.0, h.y - 1.0, gn!(menu.help_width) + 2.0, ht + 2.0, col("highlight"));
-            c.rect(h.x, h.y, gn!(menu.help_width), ht, col("panel"));
-            c.letters(h.x as isize + 10, h.y as isize + 6, &h.title[..h.title.len().min(help_cols_of(gn!(menu.help_width)))], col("text"));
+            let w = gn!(menu.help_width);
+            self.window_box(c, (h.x, h.y, w, Self::help_height(h)), 26.0);
+            c.letters_bold(h.x as isize + 10, h.y as isize + 5, &letters::fit_dots_bold(&h.title, w - 20.0), self.col("text"));
             for (i, l) in h.lines.iter().enumerate() {
-                c.letters(h.x as isize + 10, h.y as isize + 30 + 16 * i as isize, l, col("text_dim"));
+                c.letters(h.x as isize + 10, h.y as isize + 32 + 16 * i as isize, l, self.col("text_dim"));
             }
         }
         self.editor_paint(c);
@@ -305,12 +293,6 @@ mod tests {
         assert!(h.contains("sheet.flange side 0 angle 90 height 30") && h.contains("Names of sheet.flange: side, sides, angle"), "{h}");
         let h = help_lines(&a, "table").join(" ");
         assert!(h.contains("table <name> prefer row <key> on|off"), "{h}");
-        assert!(help_lines(&a, "fasteners.bolt").iter().all(|l| l.len() <= HELP_COLS));
-    }
-
-    #[test]
-    fn wrap_cuts_at_spaces() {
-        assert_eq!(wrap("aaa bbb ccc", 7), vec!["aaa bbb", "ccc"]);
-        assert_eq!(wrap("abcdefghij", 4), vec!["abcd", "efgh", "ij"]);
+        assert!(help_lines(&a, "fasteners.bolt").iter().all(|l| letters::wide(l) <= gn!(menu.help_width) - 19.9));
     }
 }

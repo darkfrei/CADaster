@@ -159,8 +159,10 @@ const DEFAULTS: &[(&str, &str, &str)] = &[
     ("light.from_viewer", "0.73", ""),
     ("light.shadow_brightness", "0.30", "brightness of a face the light does not reach"),
     ("light.lit_brightness", "0.75", "added for a face that looks straight at the light"),
-    ("layout.tabs_height", "24", "pixels"),
-    ("layout.ribbon_height", "104", "tabs and buttons together"),
+    ("layout.tabs_height", "27", "pixels"),
+    ("layout.ribbon_height", "114", "tabs and buttons together"),
+    ("layout.icon_large_most", "42", "a picture with its word under it is at most this large, in pixels"),
+    ("layout.icon_small_most", "18", "a picture before its word, or one of three over each other, is at most this large, in pixels"),
     ("layout.tab_width", "96", ""),
     ("layout.button_min_width", "58", ""),
     ("layout.tree_width", "250", "the width of the tree at the left, in pixels (80 up to half of the window): drag its right border; a double click on the border gives 250 again"),
@@ -217,23 +219,30 @@ const DEFAULTS: &[(&str, &str, &str)] = &[
     ("view.background", "theme", "the background of the 3D view: theme (the color of the theme), one color #1c2028, two colors #101418 #2a3340 (top to bottom) or three (top, middle, bottom)"),
     ("view.background_middle", "50", "percent from the top where the middle color of three sits"),
     ("view.background_angle", "0", "direction of the gradient in degrees: 0 top to bottom, 90 left to right"),
-    ("colors.background", "#1d2026", ""),
-    ("colors.panel", "#15181d", "ribbon and tree"),
-    ("colors.tab_strip", "#101216", ""),
-    ("colors.button", "#2b313b", ""),
-    ("colors.highlight", "#3f6fa8", "the lit tool, the frame of the selected row"),
+    ("colors.background", "#0e1118", ""),
+    ("colors.panel", "#2d313c", "the ground of panels, menus, lists and windows"),
+    ("colors.tab_strip", "#252932", "the strip the tabs stand in"),
+    ("colors.button", "#3a414f", "a button; how it stands out: numbers.gui.look.*"),
+    ("colors.highlight", "#2860d4", "what is on: the tool in use, the main button of a panel, a tick"),
     ("colors.active_mark", "#ffb020", "the mark of the active part in the tree"),
-    ("colors.text", "#d8dde4", ""),
-    ("colors.text_dim", "#8a93a0", ""),
-    ("colors.text_hidden", "#5a616b", ""),
-    ("colors.text_box", "#12151a", "the box behind text in the drawing area"),
+    ("colors.text", "#d3d7dd", ""),
+    ("colors.text_dim", "#959daa", ""),
+    ("colors.text_hidden", "#6c7482", ""),
+    ("colors.text_box", "#1d2129", "the ground of fields, and of the labels in the drawing area"),
+    ("colors.ribbon", "#333945", "the ground of the ribbon (its fall of brightness: numbers.gui.look.ribbon_fall)"),
+    ("colors.captions", "#2a303b", "the strip with the names of the groups under the ribbon"),
+    ("colors.tree", "#1d2129", "the ground of the rows of the tree"),
+    ("colors.chosen", "#2a4065", "the bar of the chosen row"),
+    ("colors.strip", "#29303a", "title strips of panels, the box of the status line, the strip of the hints, tool tips"),
+    ("colors.frame", "#464d59", "the frame of panels, menus, lists and boxes"),
+    ("colors.text_on", "#f2f6ff", "the word on what is on"),
     ("colors.warning", "#ff7766", ""),
     ("colors.icon", "#9fc4ee", ""),
     ("colors.sketch", "#ffb020", ""),
     ("colors.preview", "#66ccff", ""),
     ("colors.helper_line", "#6f86b3", ""),
-    ("colors.grid", "#282d36", ""),
-    ("colors.plane", "#56637a", ""),
+    ("colors.grid", "#1c212b", ""),
+    ("colors.plane", "#4d5a70", ""),
     ("colors.size_set", "#ffd070", "a size the person has set"),
     ("colors.edge", "#10141a", ""),
     ("colors.active", "#30e070", "the active part in the view: its outline, its edges and a thin layer over its faces (how thick: view.active_opacity)"),
@@ -375,16 +384,23 @@ pub(crate) fn table() -> &'static [Setting] {
 
 /// the colors of the light theme
 const LIGHT: &[(&str, &str)] = &[
-    ("colors.background", "#eef1f4"),
-    ("colors.panel", "#f8f9fb"),
-    ("colors.tab_strip", "#dfe3e8"),
-    ("colors.button", "#d3d9e0"),
+    ("colors.background", "#e9edf2"),
+    ("colors.panel", "#eceff3"),
+    ("colors.tab_strip", "#d3d9e1"),
+    ("colors.button", "#e3e8ee"),
     ("colors.highlight", "#8db4e6"),
     ("colors.active_mark", "#d07a00"),
     ("colors.text", "#1c2128"),
-    ("colors.text_dim", "#5d6672"),
-    ("colors.text_hidden", "#a4abb5"),
+    ("colors.text_dim", "#566070"),
+    ("colors.text_hidden", "#98a0ac"),
     ("colors.text_box", "#ffffff"),
+    ("colors.ribbon", "#e6eaef"),
+    ("colors.captions", "#dbe1e8"),
+    ("colors.tree", "#fafbfd"),
+    ("colors.chosen", "#b5d0f3"),
+    ("colors.strip", "#dfe4eb"),
+    ("colors.frame", "#a9b2be"),
+    ("colors.text_on", "#0c1420"),
     ("colors.warning", "#c22a1a"),
     ("colors.icon", "#28588f"),
     ("colors.sketch", "#c05a00"),
@@ -467,11 +483,34 @@ fn text_of(file: usize, value: &dyn Fn(&str) -> String) -> String {
     out
 }
 
+/// the starting colours of the flat look
+const FLAT: &[(&str, &str)] = &[
+    ("colors.background", "#1d2026"),
+    ("colors.panel", "#15181d"),
+    ("colors.tab_strip", "#101216"),
+    ("colors.button", "#2b313b"),
+    ("colors.highlight", "#3f6fa8"),
+    ("colors.text", "#d8dde4"),
+    ("colors.text_dim", "#8a93a0"),
+    ("colors.text_hidden", "#5a616b"),
+    ("colors.text_box", "#12151a"),
+    ("colors.grid", "#282d36"),
+    ("colors.plane", "#56637a"),
+];
+
 /// a file holds every starting value it was written with, so a new one would never arrive. This
 /// is a starting value of up to 0.0.62 in a file of that time (it does not have the setting that
 /// came with the new value; one that has it keeps whatever stands there): it is passed over
 fn old_default(key: &str, text: &str, group: &[(String, crate::luaml::Value)]) -> bool {
     let without = |name: &str| !group.iter().any(|n| n.0 == name);
+    // the flat look of up to 0.0.99 pre 3 (the colour of the ribbon came with the raised one)
+    // (and its lower ribbon: the limits of the pictures came with the higher one)
+    if matches!((key, text), ("layout.tabs_height", "24") | ("layout.ribbon_height", "104")) {
+        return without("icon_large_most");
+    }
+    if FLAT.iter().any(|f| f.0 == key && text.eq_ignore_ascii_case(f.1)) {
+        return without("ribbon");
+    }
     match key {
         "colors.selected" => text.eq_ignore_ascii_case("#30e070") && without("active"),
         "view.selected_opacity" => text.replace(',', ".").parse::<f64>() == Ok(0.1) && without("active_opacity"),

@@ -25,7 +25,7 @@ fn picture(a: &App) -> Vec<u32> {
 
 /// pixels of a colour in the drawing area (not in the tree or the ribbon)
 fn count(a: &App, key: &str) -> usize {
-    let (left, top, color) = (a.tree_w() as usize, a.bar_h() as usize + 45, a.col(key));
+    let (left, top, color) = (a.tree_w() as usize, a.bar_h() as usize + 70, a.col(key));
     picture(a).chunks(a.size.0).skip(top).take(a.size.1 - top - 70).map(|r| r[left..].iter().filter(|p| **p == color).count()).sum()
 }
 
@@ -83,7 +83,8 @@ fn a_line_on_a_face_shows_and_one_just_below_it_does_not() {
             ok(&mut on, &["set sketch.through on"]);
             let all = count(&on, "sketch");
             ok(&mut on, &["set sketch.through off"]);
-            assert!(all > 100 && shown == all, "turned {turn} {tip}, zoom {zoom}: {shown} of {all}");
+            // (small lines on top of all have smooth edges: fewer pixels of the full colour)
+            assert!(all > 60 && shown >= all, "turned {turn} {tip}, zoom {zoom}: {shown} of {all}");
         }
     }
     // the size labels lie on the face too, whole

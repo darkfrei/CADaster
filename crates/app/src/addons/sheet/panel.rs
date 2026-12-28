@@ -16,7 +16,7 @@ use super::flange::{next_priority, MAX_PRIORITY};
 use crate::model::Frame;
 use crate::panels::{self, Panel};
 use crate::project::{self, Kind};
-use crate::view::{Canvas, CHAR_W};
+use crate::view::Canvas;
 
 type V3 = [f64; 3];
 
@@ -1185,13 +1185,12 @@ impl App {
                 continue;
             }
             let top = self.flange().map_or(0.0, |f| f.top(k));
-            v.push((x + 8.0, y + top, 86.0, 22.0, ROW[k]));
-            v.push((x + 96.0, y + top, 26.0, 22.0, MINUS[k]));
-            v.push((x + 214.0, y + top, 26.0, 22.0, PLUS[k]));
-            // the value lies between the buttons: a click there takes typing too
-            v.push((x + 124.0, y + top, 70.0, 22.0, VAL[k]));
+            v.push((x + 8.0, y + top, 94.0, 22.0, ROW[k]));
+            v.extend(Self::step_boxes(x, y + top, MINUS[k], PLUS[k]));
+            // the value lies between them: a click there takes typing too
+            v.push((x + 104.0, y + top, if k == ORDER { 116.0 } else { 92.0 }, 22.0, VAL[k]));
             if k != ORDER {
-                v.push((x + 195.0, y + top, 17.0, 22.0, BOFTEN[k]));
+                v.push((x + 198.0, y + top, 19.0, 22.0, BOFTEN[k]));
             }
         }
         v.push((x + 8.0, y + 28.0, 56.0, 22.0, "tabl"));
@@ -1289,27 +1288,24 @@ impl App {
             let tip = if f.sides.is_empty() { "click to bend it" } else { "click: only this one; Shift+click: add it" };
             c.text(self.mouse.0 as isize + 14, self.mouse.1 as isize + 14, &format!("side {side}: {tip}"), self.col_of("hover_edge"));
         } else if let Some((_, side)) = f.hover {
-            c.text(self.mouse.0 as isize + 14, self.mouse.1 as isize + 14, &format!("side {side}"), self.col_of("highlight"));
+            c.text(self.mouse.0 as isize + 14, self.mouse.1 as isize + 14, &format!("side {side}"), self.col_of("hover_face"));
         }
         if f.side.is_none() {
             return;
         }
-        let (words, dim, hi, button) = (self.col_of("text"), self.col_of("text_dim"), self.col_of("highlight"), self.col_of("button"));
+        let (words, dim) = (self.col_of("text"), self.col_of("text_dim"));
         let (x, y) = (w as f64 - (gn!(panel.width) + 10.0), self.bar_h() + 10.0);
-        let (pw, ph) = (gn!(panel.width), f.height());
-        c.rect(x - 1.0, y - 1.0, pw, ph, hi);
-        c.rect(x, y, pw - 2.0, ph - 2.0, self.col_of("panel"));
+        let pw = gn!(panel.width);
+        self.panel_box(c, x, y, f.height());
         for (bx, name, on) in [(8.0, "L", !f.z), (66.0, "Z", f.z)] {
-            c.rect(x + bx, y + 28.0, 56.0, 22.0, if on { hi } else { self.col_of("tab_strip") });
-            c.rect(x + bx + 1.0, y + 29.0, 54.0, 21.0, if on { self.col_of("panel") } else { button });
-            c.letters(x as isize + bx as isize + 24, y as isize + 31, name, if on { words } else { dim });
+            self.plate(c, (x + bx, y + 29.0, 56.0, 21.0), name, on, true);
         }
         let names_of = f.sides.iter().map(|s| s.to_string()).collect::<Vec<_>>().join(", ");
         let title = format!("Flange: {} {names_of}{}", if f.many() { "sides" } else { "side" }, if f.had { " (bent)" } else { "" });
         // a long list of sides does not fit beside the buttons: their number then
-        let title = if title.len() > 19 { format!("Flange: {} sides", f.sides.len()) } else { title };
+        let title = if crate::letters::wide_bold(&title) > pw - 100.0 { format!("Flange: {} sides", f.sides.len()) } else { title };
         self.head_paint(c, x, y, pw - 2.0, &title);
-        let shown = |me: usize, v: f64| if f.row == me && !f.typed.is_empty() { format!("{}_", f.typed) } else { short(v) };
+        let shown = |me: usize, v: f64| if f.row == me && !f.typed.is_empty() { f.typed.clone() } else { short(v) };
         let size_name = if f.by_height { "Height mm" } else { "Length mm" };
         let names = ["Angle deg", size_name, "Wall left", "Wall right", "Rim mm", "Rim left", "Rim right", "Slit mm", "Gap mm", "Priority"];
         for me in 0..10 {
@@ -1319,15 +1315,14 @@ impl App {
                 continue;
             }
             // the row that takes typing: the mark of the field that takes the next input
-            if f.row == me {
-                self.field_mark(c, x + 123.0, y + top, 70.0, 22.0);
-            }
             c.letters(x as isize + 10, y as isize + top as isize + 3, names[me], if f.row == me { words } else { dim });
-            c.letters(x as isize + 130, y as isize + top as isize + 3, &if f.is_mixed(me) { String::from("mixed") } else { shown(me, f.get(me)) }, words);
+            let wide = if me == ORDER { 116.0 } else { 92.0 };
+            self.field(c, (x + 104.0, y + top, wide, 22.0), &if f.is_mixed(me) { String::from("mixed") } else { shown(me, f.get(me)) }, f.row == me, words);
             // the button of the list (Last, Standard, Most used)
-            for (bx, mark) in [(195.0, "v")].into_iter().filter(|_| me != ORDER) {
-                c.rect(x + bx, y + top, 17.0, 22.0, button);
-                c.letters(x as isize + bx as isize + 5, y as isize + top as isize + 3, mark, dim);
+            if me != ORDER {
+                let b = (x + 198.0, y + top, 19.0, 22.0);
+                self.plate(c, b, "", false, true);
+                self.wedge(c, b.0 + b.2 / 2.0, b.1 + b.3 / 2.0, 3.5, 'v', words);
             }
         }
         c.letters(x as isize + 10, y as isize + f.hint_y() as isize, if !f.z { "L: a plain wall, no rim" } else if f.rim > 0.0 && f.rim_in { "rim bent inward (a lid)" } else if f.rim > 0.0 { "rim bent back level on top" } else { "rim 0: no rim" }, dim);
@@ -1336,7 +1331,7 @@ impl App {
         if !dead.is_empty() {
             let gone = self.col_of("text_hidden");
             let top = y + f.dead_y();
-            c.rect(x + 10.0, top - 3.0, 230.0, 1.0, self.col_of("tab_strip"));
+            self.groove(c, x + 10.0, top - 4.0, 230.0);
             c.letters(x as isize + 10, top as isize, if f.z { "not used now (rim 0):" } else { "not used now (Flange L):" }, gone);
             for (i, me) in dead.into_iter().enumerate() {
                 c.letters(x as isize + 18, (top + 20.0 + 20.0 * i as f64) as isize, names[me], gone);
@@ -1344,9 +1339,12 @@ impl App {
             }
         }
         for (bx, by, bw, bh, what) in self.flange_boxes() {
+            let b = (bx, by, bw, bh);
             let label = match what {
-                w if MINUS.contains(&w) => "-",
-                w if PLUS.contains(&w) => "+",
+                w if MINUS.contains(&w) || PLUS.contains(&w) => {
+                    self.stepper(c, b, PLUS.contains(&w));
+                    continue;
+                }
                 "switch" => {
                     if f.by_height {
                         "Size: height over the plate"
@@ -1357,23 +1355,18 @@ impl App {
                 "remove" => "Remove flange",
                 "save" => "Save as preset",
                 "level" => {
-                    c.rect(bx, by, bw, bh, button);
-                    c.letters(bx as isize + 6, by as isize + 3, &format!("Level: {} (click)", if !f.level { "off" } else if f.shortest { "shortest" } else { "longest" }), words);
+                    self.plate(c, b, &format!("Level: {} (click)", if !f.level { "off" } else if f.shortest { "shortest" } else { "longest" }), false, true);
                     continue;
                 }
                 "tabl" | "tabz" => continue,
                 "preset" => {
-                    c.rect(bx, by, bw, bh, button);
-                    c.letters(bx as isize + 4, by as isize + 3, "Preset", dim);
-                    c.letters(bx as isize + 122, by as isize + 3, "choose", words);
-                    c.letters(bx as isize + 200, by as isize + 3, "v", dim);
+                    self.chooser(c, b, "Preset: choose", false);
                     continue;
                 }
                 _ => continue,
             };
             let off = what == "remove" && !f.had;
-            c.rect(bx, by, bw, bh, button);
-            c.letters((bx + bw / 2.0) as isize - (label.len() * CHAR_W / 2) as isize, (by + bh / 2.0) as isize - 8, label, if off { self.col_of("text_hidden") } else { words });
+            self.plate(c, b, label, false, !off);
         }
     }
 
@@ -1826,8 +1819,7 @@ mod tests {
         // the remembered size is applied; the first time the tab is Standard
         assert_eq!((p.kind, p.w, p.rows, p.page), ("flange_angle", 300.0, 4, 1));
         // a click on the third tab: Most used, 60 first
-        let cw = crate::view::CHAR_W as f64;
-        let (tx, ty) = (p.x + 4.0 * cw + 16.0 + 8.0 * cw + 16.0 + 10.0, p.y + 4.0);
+        let (tx, ty) = (p.x + App::page_wide("Last") + App::page_wide("Standard") + 10.0, p.y + 4.0);
         a.script(&format!("click {tx} {ty}")).unwrap();
         let p = a.popup.as_ref().unwrap();
         assert_eq!(p.page, 2);
@@ -1844,12 +1836,11 @@ mod tests {
         a.flange_start_mode(true);
         let (x, y) = spot(&a, 0, 0.4);
         a.script(&format!("click {x} {y}; key 6; key 7; key tab")).unwrap();
-        let cw = crate::view::CHAR_W as f64;
         let open = |a: &mut App| {
             let (ox, oy) = middle(a, "o0");
             a.script(&format!("click {ox} {oy}")).unwrap();
             let p = a.popup.as_ref().unwrap();
-            let (tx, ty) = (p.x + (4.0 + 8.0 + 9.0) * cw + 48.0 + 10.0, p.y + 4.0);
+            let (tx, ty) = (p.x + App::page_wide("Last") + App::page_wide("Standard") + App::page_wide("Most used") + 10.0, p.y + 4.0);
             a.script(&format!("click {tx} {ty}")).unwrap();
             assert_eq!(a.popup.as_ref().unwrap().page, 3);
         };
@@ -1881,7 +1872,7 @@ mod tests {
         // Standard stays read-only: a right click there only closes the list
         let (tx, ty) = {
             let p = a.popup.as_ref().unwrap();
-            (p.x + 4.0 * cw + 16.0 + 10.0, p.y + 4.0)
+            (p.x + App::page_wide("Last") + 10.0, p.y + 4.0)
         };
         a.script(&format!("click {tx} {ty}")).unwrap();
         let before = a.set.s("sheet.flange_often_angle").to_string();

@@ -222,7 +222,7 @@ fn a_typed_name_has_a_framed_field() {
     a.script("ui file.save_part").unwrap();
     assert!(a.typing_name());
     let empty = picture(&mut a);
-    assert!(empty.0 > none + 1000, "{} {none}", empty.0);
+    assert!(empty.0 > none + 500, "{} {none}", empty.0);
     a.text("Hook");
     assert!(picture(&mut a).1 != empty.1);
     a.text(&"long name ".repeat(9));

@@ -4,7 +4,7 @@
 // Script word:  icons sheet <folder>   (the pages are <folder>/icons-<theme>-<n>.ppm)
 use crate::app::App;
 use crate::icons;
-use crate::view::{Canvas, CHAR_W};
+use crate::view::Canvas;
 
 const PAGE_W: usize = 1600;
 const PAGE_H: usize = 1200;
@@ -70,7 +70,7 @@ fn page(app: &App, c: &Colors, list: &[&Item]) -> Canvas {
             }
             Item::Thing(id) => {
                 let vs = variants(id);
-                cv.letters(x as isize, y as isize + 2, &id.chars().take(((LABEL_W - 6.0) as usize) / CHAR_W).collect::<String>(), c.text);
+                cv.letters(x as isize, y as isize + 2, crate::letters::fit(&id, LABEL_W - 6.0), c.text);
                 cv.letters(x as isize, y as isize + 20, &format!("{} variants", vs.len()), c.frame);
                 for (n, v) in vs.iter().enumerate() {
                     let cx = x + LABEL_W + n as f64 * COL_W;

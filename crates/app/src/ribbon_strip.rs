@@ -9,7 +9,10 @@
 // arrow at each end of their room scrolls them (so does the wheel over the strip); the tab that
 // is shown is scrolled into view when it changes.
 use crate::app::App;
-use crate::view::{Canvas, CHAR_W};
+use crate::icons_paint::mix;
+use crate::letters::wide;
+use crate::plates::Plate;
+use crate::view::Canvas;
 
 /// the width of one scroll arrow at an end of the tabs
 #[allow(dead_code)]
@@ -21,9 +24,9 @@ const STEP: f64 = crate::gui_numbers::default::ribbon::scroll_step;
 impl App {
     /// the width of a tab with this name
     fn tab_w(&self, name: &str) -> f64 {
-        let text = (name.len() * CHAR_W) as f64;
+        let text = wide(name).ceil();
         match self.ribbon.look.compact() {
-            true => text + 20.0,
+            true => text + 18.0,
             false => self.set.n("layout.tab_width").max(text + 16.0),
         }
     }
@@ -54,11 +57,11 @@ impl App {
     /// version text stands (None: there is no room for it)
     pub(crate) fn set_box(&self) -> ((f64, f64, f64, f64), Option<f64>) {
         let tabs = self.set.n("layout.tabs_height");
-        let bw = ((self.ribbon.name.len() + 1) * CHAR_W) as f64 + 18.0;
+        let bw = wide(&self.ribbon.name).ceil() + 28.0;
         let (fx, ..) = self.fold_box();
         let end = 6.0 + self.tab_widths().1;
-        let vx = fx - 8.0 - (self.version_text().len() * CHAR_W) as f64;
-        let bx = vx - 12.0 - bw;
+        let vx = fx - 8.0 - wide(&self.version_text()).ceil() - 10.0;
+        let bx = vx - 14.0 - bw;
         match bx >= end + 8.0 {
             true => ((bx, 3.0, bw, tabs - 5.0), Some(vx)),
             false => (((fx - 6.0 - bw).max(60.0), 3.0, bw, tabs - 5.0), None),
@@ -172,58 +175,56 @@ impl App {
     pub(crate) fn strip_paint(&self, c: &mut Canvas) {
         let w = self.size.0 as f64;
         let tabs = self.set.n("layout.tabs_height");
-        let (panel, words, dim, hi, strip) = (self.col("panel"), self.col("text"), self.col("text_dim"), self.col("highlight"), self.col("tab_strip"));
+        let (words, dim, strip) = (self.col("text"), self.col("text_dim"), self.col("tab_strip"));
+        let below = self.ribbon_top();
         c.rect(0.0, 0.0, w, tabs, strip);
         let (from, to, _) = self.tab_room();
         // the shown tab joins the ribbon; folded and not open it is only marked
         let joined = !self.ribbon_folded() || self.ribbon_pop;
+        // the line the tabs stand on; the open one covers it
+        c.rect(0.0, tabs - 1.0, w, 1.0, mix(strip, 0, self.relief().line()));
         for (i, (name, (x, tw))) in self.ribbon.layout.tabs.iter().zip(self.tab_spans()).enumerate() {
             if x + tw <= from || x >= to {
                 continue;
             }
-            if i == self.tab_now() {
-                c.rect(x, 3.0, tw - 4.0, tabs - 3.0 - if joined { 0.0 } else { 2.0 }, if joined { panel } else { self.col("button") });
-                c.rect(x, 3.0, tw - 4.0, 2.0, hi);
-            }
-            c.letters((x + tw / 2.0 - 2.0) as isize - (name.len() * CHAR_W / 2) as isize, 6, name, if i == self.tab_now() { words } else { dim });
+            let open = i == self.tab_now();
+            let b = (x, 2.0, tw - 2.0, tabs - if open && joined { 2.0 } else { 3.0 });
+            self.tab_plate(c, b, open, strip, if open { below } else { self.col("ribbon") });
+            c.letters_mid(x + tw / 2.0 - 1.0, (tabs / 2.0) as isize - 7, name, if open || self.under_mouse(b) { words } else { mix(words, dim, 0.35) });
         }
-        let (mx, my) = self.mouse;
-        let over = |(x, y, bw, bh): (f64, f64, f64, f64)| mx >= x && mx < x + bw && my >= y && my < y + bh;
         // what runs past the room of the tabs is covered, then the arrows
         if let Some((left, right)) = self.strip_arrows() {
-            c.rect(0.0, 0.0, from, tabs, strip);
-            c.rect(to, 0.0, w - to, tabs, strip);
-            for (b, toward) in [(left, -1.0), (right, 1.0)] {
-                let at_end = if toward < 0.0 { self.tab_offset() <= 0.0 } else { self.tab_offset() >= self.most_scroll() };
-                c.rect(b.0, b.1, b.2, b.3, if over(b) { hi } else { self.col("button") });
-                let col = if at_end { self.col("text_hidden") } else { words };
-                let (cx, cy) = ((b.0 + b.2 / 2.0).floor(), (b.1 + b.3 / 2.0).floor());
-                for k in 0..4 {
-                    let x = if toward < 0.0 { cx + 1.0 - k as f64 } else { cx - 2.0 + k as f64 };
-                    c.rect(x, cy - 3.0 + k as f64, 1.0, 7.0 - 2.0 * k as f64, col);
-                }
+            c.rect(0.0, 0.0, from, tabs - 1.0, strip);
+            c.rect(to, 0.0, w - to, tabs - 1.0, strip);
+            for (b, toward) in [(left, '<'), (right, '>')] {
+                let at_end = if toward == '<' { self.tab_offset() <= 0.0 } else { self.tab_offset() >= self.most_scroll() };
+                self.plate_on(c, b, self.plate_of(b, false, !at_end), strip);
+                self.wedge(c, b.0 + b.2 / 2.0, b.1 + b.3 / 2.0, 3.5, toward, if at_end { self.col("text_hidden") } else { words });
             }
         }
         // the list of the ribbon sets, then the version
-        let ((bx, by, bw, bh), vx) = self.set_box();
-        c.rect(bx, by, bw, bh, if over((bx, by, bw, bh)) { hi } else { self.col("button") });
-        c.letters(bx as isize + 6, 5, &self.ribbon.name, words);
-        let ax = bx + bw - 14.0;
-        for k in 0..4 {
-            c.rect(ax + k as f64, by + bh / 2.0 - 2.0 + k as f64, 7.0 - 2.0 * k as f64, 1.0, dim);
-        }
+        let (b, vx) = self.set_box();
+        self.plate_on(c, b, if self.under_mouse(b) { Plate::LitOver } else { Plate::Lit }, strip);
+        let (line, mark) = (Self::line_in(b), if self.relief().is_day() { words } else { self.col("active_mark") });
+        c.letters(b.0 as isize + 8, line, &self.ribbon.name, mark);
+        self.wedge(c, b.0 + b.2 - 11.0, b.1 + b.3 / 2.0, 3.5, 'v', mark);
         if let Some(vx) = vx {
-            c.letters(vx as isize, 5, &self.version_text(), dim);
+            // (words in a box: nothing to press)
+            let text = self.version_text();
+            let wide = wide(&text).ceil() + 16.0;
+            c.round(vx - 8.0, b.1, wide, b.3, gn!(look.plate_radius), mix(strip, 0, self.relief().line()));
+            c.round(vx - 7.0, b.1 + 1.0, wide - 2.0, b.3 - 2.0, gn!(look.plate_radius) - 1.0, self.col("strip"));
+            let (left, right) = text.split_once(" | ").unwrap_or((&text, ""));
+            c.letters(vx as isize, line, left, mix(words, dim, 0.4));
+            c.letters_end(vx + wide - 16.0, line, right, mix(words, dim, 0.4));
+            self.divider(c, vx + crate::letters::wide(left) + crate::letters::wide(" | ") / 2.0, b.1 + 5.0, b.3 - 10.0);
         }
         // the fold button: a chevron up (fold away) or down (folded: unfold)
         let f = self.fold_box();
-        c.rect(f.0, f.1, f.2, f.3, if over(f) { hi } else { self.col("button") });
-        let (cx, cy) = ((f.0 + f.2 / 2.0).floor(), (f.1 + f.3 / 2.0).floor());
-        let up = !self.ribbon_folded();
-        for k in 0..4 {
-            let y = if up { cy - 2.0 + k as f64 } else { cy + 1.0 - k as f64 };
-            c.rect(cx - k as f64, y, 1.0, 2.0, words);
-            c.rect(cx + k as f64, y, 1.0, 2.0, words);
-        }
+        self.plate_on(c, f, self.plate_of(f, false, true), strip);
+        let (cx, cy) = (f.0 + f.2 / 2.0, f.1 + f.3 / 2.0);
+        let up = if self.ribbon_folded() { -1.0 } else { 1.0 };
+        self.stroke(c, [cx - 4.0, cy + 2.0 * up], [cx, cy - 2.0 * up], 1.6, words);
+        self.stroke(c, [cx, cy - 2.0 * up], [cx + 4.0, cy + 2.0 * up], 1.6, words);
     }
 }

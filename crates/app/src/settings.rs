@@ -27,6 +27,7 @@ const DEFAULTS: &[(&str, &str, &str)] = &[
     ("view.arrow_degrees", "5", "the arrow keys turn the view by this much"),
     ("view.mouse", "middle_turns", "middle_turns: a drag with the middle button turns the view, one with the right button moves it; right_turns: the other way round (as up to 0.0.55). A click on one spot stays what it is: middle accepts, right opens the menu"),
     ("view.zoom_percent", "25", "how much one notch of the wheel zooms"),
+    ("view.zoom_seconds", "0.2", "the wheel of the mouse zooms within this many seconds, the picture on its way, 0 to 10; 0: at once"),
     ("view.zoom_to_cursor", "1", "1: the point under the mouse stays in place while zooming"),
     ("view.zoom_min", "0.02", "zoom 1 shows view.span_mm on the short side of the drawing area"),
     ("view.zoom_max", "50", ""),

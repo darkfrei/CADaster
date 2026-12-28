@@ -1,4 +1,4 @@
-CADaster 0.0.103   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.104   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
@@ -38,6 +38,15 @@ I WANT TO ...                          -> READ
   work by typed commands or scripts    -> docs\commands.md
   write a project as code, parameters  -> New in 0.0.99 (CADaster Code)
   pictures of parts, an atlas          -> guides\pictures.md ; New in 0.0.96 (pictures)
+
+New in 0.0.104: the wheel zooms in 0.2 seconds
+  Zooming    The wheel of the mouse zooms towards the place under the mouse and takes 0.2 seconds for it, quick at
+             first, with a soft landing. Turning the wheel on while the view moves adds to it. A press of a mouse
+             button or of a key ends it at its goal, so a click never lands on a moving picture. While a mouse
+             button is held, and while a dragged Move runs, the zoom is at once.
+  Setting    set view.zoom_seconds 0   zooms at once, as before (0 to 10 seconds).
+  Scripts    A script does not wait: wheel and shot show the goal at once. To look into the middle:
+             anim window on; wheel 3; tick 0.05; shot a.ppm   (tick moves the clock of the view).
 
 New in 0.0.103: the fields beside the mouse, X and Y, no typed length for a drawn line
   Fields     While a line or an arc is drawn the box beside the mouse has a row on top with the PLACE of the point in

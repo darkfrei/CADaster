@@ -74,8 +74,13 @@ impl View {
 
     /// zooms by a factor; with a cursor the point under it stays where it is
     pub fn zoom_by(&mut self, factor: f64, limits: (f64, f64), cursor: Option<(f64, f64)>, w: usize, h: usize) {
+        self.zoom_to((self.zoom * factor).clamp(limits.0, limits.1), cursor, w, h);
+    }
+
+    /// the same with the zoom it goes to
+    pub fn zoom_to(&mut self, zoom: f64, cursor: Option<(f64, f64)>, w: usize, h: usize) {
         let k0 = self.scale(w, h);
-        self.zoom = (self.zoom * factor).clamp(limits.0, limits.1);
+        self.zoom = zoom;
         let k1 = self.scale(w, h);
         if let Some((sx, sy)) = cursor {
             let (dx, dy) = (sx - w as f64 / 2.0 - self.shift[0], sy - h as f64 / 2.0 - self.shift[1]);

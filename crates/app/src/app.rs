@@ -109,6 +109,7 @@ pub struct App {
     pub project: Project,
     pub set: Settings,
     pub(crate) view: View,
+    pub(crate) glide: crate::glide::Glide,
     pub mode: Mode,
     pub(crate) tool: Tool,
     /// points of the shape that is being drawn
@@ -302,6 +303,7 @@ impl App {
         let mut a = App {
             project: Project::new(),
             view: View::front(),
+            glide: Default::default(),
             mode: Mode::Sketch,
             tool: if set.s("sketch.tool_at_start") == "rect" { Tool::Rect } else { Tool::Select },
             pending: vec![],
@@ -1842,11 +1844,6 @@ impl App {
         self.mouse
     }
 
-    /// turns the view by degrees (the arrow keys)
-    pub fn turn(&mut self, right: f64, down: f64) {
-        self.view.drag(right.to_radians(), down.to_radians());
-    }
-
     // a click in the 3d view: selects the body and the face under the mouse
     pub(crate) fn select_at(&mut self, sx: f64, sy: f64, toggle: bool) {
         self.face = self.pick_body(sx, sy);
@@ -2054,6 +2051,7 @@ impl App {
     /// a double click with the left button: on a flat face it starts a sketch there, on a
     /// part in the tree it makes that part the active one
     pub fn double(&mut self, sx: f64, sy: f64) {
+        crate::glide::finish(self);
         if crate::building::busy(self) {
             return;
         }
@@ -2115,6 +2113,7 @@ impl App {
 
     /// letters for a name (ascii only: the built-in font has no other letters yet)
     pub fn text(&mut self, s: &str) {
+        crate::glide::finish(self);
         if crate::building::busy(self) {
             return;
         }
@@ -2922,6 +2921,7 @@ impl App {
 
     /// a button went down (left, middle or right)
     pub fn press(&mut self, sx: f64, sy: f64, button: &str) {
+        crate::glide::finish(self);
         if crate::building::blocks(self, sx, sy, button) {
             return;
         }
@@ -3157,11 +3157,7 @@ impl App {
         let panel = self.mouse.1 < self.ribbon_drawn_h() || self.mouse.0 < self.tree_w();
         let cursor = Some(self.mouse).filter(|_| !panel && self.set.n("view.zoom_to_cursor") != 0.0);
         let factor = (1.0 + self.set.n("view.zoom_percent") / 100.0).powf(notches);
-        self.view.zoom_by(factor, self.limits(), cursor, self.size.0, self.size.1);
-        // the step of a drag follows the zoom at once
-        if self.mv.drag {
-            self.move_drag(self.mouse);
-        }
+        crate::glide::wheel(self, factor, cursor);
     }
 
     fn enter(&mut self) {
@@ -3304,6 +3300,7 @@ impl App {
     /// a key: an action letter (settings.rs), a digit, '.', '\n' enter, '\x08' backspace,
     /// '\x1b' escape
     pub fn key(&mut self, c: char) {
+        crate::glide::finish(self);
         if crate::building::key(self, c) {
             return;
         }
@@ -3828,11 +3825,12 @@ impl App {
                 self.note = format!("{} pages: {}", names.len(), names.join(" "));
             }
             // anim ...: the unfolding animation (addons/sheet/unfold_play.rs)
-            "anim" => crate::addons::sheet::unfold_play::script(self, &w)?,
+            "anim" => crate::glide::anim(self, &w)?,
             // shift on | off: the shift key is held (for clicks with Shift in scripts)
             "shift" => self.shift = w.get(1) != Some(&"off"),
             "ctrl" => self.ctrl = w.get(1) != Some(&"off"),
             "wheel" => self.wheel(n(1)?),
+            "tick" => crate::glide::tick(self, n(1)?),
             "type" => self.text(&w[1..].join(" ")),
             "key" => {
                 let k = *w.get(1).ok_or("key: which one")?;
@@ -3858,6 +3856,7 @@ impl App {
             "shot" => {
                 let file = crate::pairs::bare_file(cmd, 1)?;
                 let since = std::time::Instant::now();
+                crate::glide::before_picture(self);
                 self.screen_now(&self.view, self.size);
                 let c = self.frame();
                 crate::screen::told("picture with the meshes it lacked", &c, since);

@@ -1,0 +1,179 @@
+// THE VIEW THAT GLIDES. A change of the view may take a time: `app.view` is always what is SHOWN (painting, picking and catching read it)
+// and goes to a GOAL, quick at first with a soft landing. Today only the wheel does this (view.zoom_seconds); another change of the view
+// hands `start` its own path and its own time.
+//
+//   who glides   the wheel of the mouse in a window, and a script that said `anim window on`. Every other `wheel`, and `shot`, are at
+//                the goal at once
+//   clock        the wheel of the mouse: the clock of the machine; a script: only `tick <seconds>`
+//   ends         at its goal before a press of a mouse button or of a key. It is dropped, the view staying as it is, when something else
+//                has changed the view (fit, a side view)
+use crate::app::App;
+use crate::view::View;
+use std::time::{Duration, Instant};
+
+#[derive(Default)]
+pub(crate) struct Glide {
+    /// set while the window handles the wheel of the mouse itself
+    pub(crate) hand: bool,
+    /// `anim window on`: the wheel of a script glides too, and `tick` moves it
+    scripted: bool,
+    run: Option<Run>,
+}
+
+struct Run {
+    /// the view at a part of the way, 0..1, eased already
+    path: Box<dyn Fn(f64) -> View>,
+    goal: View,
+    /// what was put into app.view last, and the size of the window then
+    shown: View,
+    size: (usize, usize),
+    seconds: f64,
+    passed: f64,
+    /// the moment `passed` belongs to; None: the clock of a script
+    since: Option<Instant>,
+    /// when the next picture is due
+    due: Option<Instant>,
+}
+
+fn same(a: &View, b: &View) -> bool {
+    a.zoom == b.zoom && a.middle == b.middle && a.shift == b.shift && a.turn == b.turn && a.span == b.span
+}
+
+/// the view goes along `path` (part of the way 0..1 -> view; 0 = the view as it is now) within so many seconds. It is at the end at
+/// once when the time is 0 or when nobody watches. A way that runs already is replaced, from where the view is
+pub(crate) fn start(app: &mut App, seconds: f64, path: impl Fn(f64) -> View + 'static) {
+    let goal = path(1.0);
+    app.glide.run = None;
+    let watched = app.glide.hand || app.glide.scripted;
+    if seconds <= 0.0 || !watched || same(&goal, &app.view) {
+        app.view = goal;
+        return;
+    }
+    let since = app.glide.hand.then(Instant::now);
+    app.glide.run = Some(Run { path: Box::new(path), goal, shown: app.view.clone(), size: app.size, seconds, passed: 0.0, since, due: None });
+}
+
+/// the view is at its goal at once. true: it was on its way, a new picture is needed
+pub(crate) fn finish(app: &mut App) -> bool {
+    match app.glide.run.take() {
+        Some(r) if same(&app.view, &r.shown) => {
+            app.view = r.goal;
+            true
+        }
+        _ => false,
+    }
+}
+
+// so many seconds further
+fn advance(app: &mut App, seconds: f64) {
+    let Some(r) = &mut app.glide.run else { return };
+    if !same(&app.view, &r.shown) {
+        app.glide.run = None;
+        return;
+    }
+    r.passed += seconds;
+    // (the path was made for the size the window had; a sum of ticks may be a last bit short of the whole)
+    if app.size != r.size || r.passed >= r.seconds * (1.0 - 4.0 * f64::EPSILON) {
+        finish(app);
+        return;
+    }
+    let left = 1.0 - r.passed / r.seconds;
+    app.view = (r.path)(1.0 - left * left * left);
+    r.shown = app.view.clone();
+}
+
+// up to this moment, when the clock of the machine counts
+fn catch_up(app: &mut App, now: Instant) {
+    let Some(r) = &mut app.glide.run else { return };
+    let Some(since) = r.since else { return };
+    r.since = Some(now);
+    advance(app, now.saturating_duration_since(since).as_secs_f64());
+}
+
+/// the window is about to sleep: must it draw now, and when must it wake up (None: only when something happens, as without a glide)
+pub(crate) fn wake(app: &mut App, now: Instant) -> (bool, Option<Instant>) {
+    match &app.glide.run {
+        // (a script's clock: there is nothing to wait for)
+        None | Some(Run { since: None, .. }) => return (false, None),
+        Some(Run { due: Some(t), .. }) if now < *t => return (false, Some(*t)),
+        Some(_) => {}
+    }
+    catch_up(app, now);
+    // (no finer meshes for the sizes on the way: screen.rs waits for a rest)
+    app.screen_touched();
+    let due = app.glide.run.as_mut().map(|r| {
+        let t = now + Duration::from_millis(gn!(time.glide_frame, u64));
+        r.due = Some(t);
+        t
+    });
+    (true, due)
+}
+
+/// the wheel zooms by a factor towards the cursor (None: towards the middle). Notches that come on the way add up at the goal; the
+/// place under the cursor, as it is SHOWN when the notch comes, stays under it all the way
+pub(crate) fn wheel(app: &mut App, factor: f64, cursor: Option<(f64, f64)>) {
+    catch_up(app, Instant::now());
+    let limits = app.limits();
+    let (w, h) = app.size;
+    let goal = app.glide.run.as_ref().filter(|r| same(&app.view, &r.shown)).map_or(app.view.zoom, |r| r.goal.zoom);
+    let to = (goal * factor).clamp(limits.0, limits.1);
+    let from = app.view.clone();
+    // (the step of a drag of Move follows the zoom at once)
+    let seconds = if app.mv.drag { 0.0 } else { app.set.n("view.zoom_seconds") };
+    start(app, seconds, move |part| {
+        let mut v = from.clone();
+        // (equal steps of the part are equal factors of the zoom)
+        let zoom = if part >= 1.0 { to } else { from.zoom * (to / from.zoom).powf(part) };
+        v.zoom_to(zoom, cursor, w, h);
+        v
+    });
+    if app.mv.drag {
+        app.move_drag(app.mouse_at());
+    }
+}
+
+/// tick <seconds>: the clock of a gliding view goes on (scripts and tests)
+pub(crate) fn tick(app: &mut App, seconds: f64) {
+    if !(seconds >= 0.0) {
+        app.note = String::from("! tick takes seconds, 0 or more, such as tick 0.1");
+        return;
+    }
+    advance(app, seconds);
+    app.note = match &app.glide.run {
+        Some(r) => format!("the view is on its way, zoom {:.4} of {:.4}", app.view.zoom, r.goal.zoom),
+        None => format!("the view stands, zoom {:.4}", app.view.zoom),
+    };
+}
+
+/// anim window on|off is for the gliding view as for the unfolding; the other words of anim are the unfolding's
+pub(crate) fn anim(app: &mut App, w: &[&str]) -> Result<(), String> {
+    let ["anim", "window", v @ ("on" | "off")] = w else {
+        return crate::addons::sheet::unfold_play::script(app, w);
+    };
+    let on = *v == "on";
+    if !on {
+        finish(app);
+    }
+    (app.glide.scripted, app.unfold.live) = (on, on);
+    app.note = format!("animations play as {} a window", if on { "in" } else { "without" });
+    Ok(())
+}
+
+/// a picture by a command shows the goal; a script that plays animations sees the way
+pub(crate) fn before_picture(app: &mut App) {
+    if !app.glide.scripted {
+        finish(app);
+    }
+}
+
+impl App {
+    /// turns the view by degrees (the arrow keys)
+    pub fn turn(&mut self, right: f64, down: f64) {
+        finish(self);
+        self.view.drag(right.to_radians(), down.to_radians());
+    }
+}
+
+#[cfg(test)]
+#[path = "glide_tests.rs"]
+mod tests;

@@ -75,6 +75,7 @@ table! {
         picture_rest = 180, "ms", 0 .. 5000, "how long after the last touch the fine picture of round faces is made";
         picture_look = 25, "ms", 1 .. 1000, "how often the window looks whether the fine picture is ready";
         drag_live = 120, "ms", 0 .. 10000, "a move slower than this is no longer followed live while dragging";
+        glide_frame = 16, "ms", 1 .. 1000, "the time between two frames of a view that glides (view.zoom_seconds)";
         unfold_frame = 16, "ms", 1 .. 1000, "the time between two frames of the unfolding that plays";
         unfold_rest = 0.25, "part", 0 .. 10, "how long the played sheet rests when flat, as a part of one unfolding";
     }

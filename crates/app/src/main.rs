@@ -202,6 +202,7 @@ mod curve_words;
 mod curves;
 mod curve_tool;
 mod view;
+mod glide;
 mod mends;
 
 use app::App;
@@ -319,7 +320,7 @@ impl ApplicationHandler for Win {
         let (w0, h0) = (self.app.set.n("window.width"), self.app.set.n("window.height"));
         // the sign of the program (art/make_logo.py draws it)
         let icon = winit::window::Icon::from_rgba(include_bytes!("../../../art/icon-64.rgba").to_vec(), 64, 64).ok();
-        let attrs = Window::default_attributes().with_window_icon(icon).with_title("CADaster 0.0.103").with_theme(title_theme(&self.app)).with_inner_size(LogicalSize::new(w0, h0));
+        let attrs = Window::default_attributes().with_window_icon(icon).with_title("CADaster 0.0.104").with_theme(title_theme(&self.app)).with_inner_size(LogicalSize::new(w0, h0));
         start_log::mark(start_log::Kind::Window, "event loop running", "");
         start_log::doing("making the window");
         let Ok(w) = el.create_window(attrs) else { return el.exit() };
@@ -370,6 +371,11 @@ impl ApplicationHandler for Win {
         if draw {
             self.redraw();
         }
+        // a view on its way to its goal (glide.rs)
+        let (moving, glides) = glide::wake(&mut self.app, std::time::Instant::now());
+        if moving {
+            self.redraw();
+        }
         // the meshes that fit the present zoom (screen.rs)
         // (not for a project that is still built: its bodies are changed by the next command)
         let (finer, look) = if built.is_some() { (false, None) } else { screen::wake(&mut self.app, std::time::Instant::now()) };
@@ -386,7 +392,7 @@ impl ApplicationHandler for Win {
         if ran {
             self.redraw();
         }
-        let next = next.into_iter().chain(look).chain(built).chain(proves).chain(unites).chain(copy).chain(code).min();
+        let next = next.into_iter().chain(look).chain(built).chain(proves).chain(unites).chain(copy).chain(code).chain(glides).min();
         el.set_control_flow(next.map_or(ControlFlow::Wait, ControlFlow::WaitUntil));
     }
 
@@ -414,6 +420,7 @@ impl Win {
         let Some(asked) = &self.asked else { return };
         let mut any = false;
         while let Ok((line, answer)) = asked.try_recv() {
+            glide::finish(&mut self.app);
             let reply = mcp::answer(&mut self.app, &line);
             self.app.record(&format!("mcp: {}", line.chars().take(160).collect::<String>()));
             let _ = answer.send(reply);
@@ -532,13 +539,20 @@ impl Win {
                 }
             }
             WindowEvent::MouseWheel { delta, .. } => {
+                // (with a button down the view follows the hand: the zoom is at once then)
+                self.app.glide.hand = !self.held;
                 self.app.wheel(match delta {
                     MouseScrollDelta::LineDelta(_, y) => y as f64,
                     MouseScrollDelta::PixelDelta(p) => p.y / 50.0,
                 });
+                self.app.glide.hand = false;
                 self.redraw();
             }
             WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed => {
+                // (a held key repeats: that is no new press)
+                if !event.repeat && glide::finish(&mut self.app) {
+                    self.redraw();
+                }
                 if self.app.typing_name() {
                     // a name is typed as text, in any layout
                     match event.physical_key {

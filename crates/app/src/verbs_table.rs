@@ -1019,6 +1019,7 @@ pub(crate) const VERBS: &[Verb] = &[
     verb!("script":"right_drag", "rdrag $from $to", [], &[FROM_SCREEN, TO_SCREEN], NONE, &[], "a drag with the right button", "script:right_drag { from = {400, 300}, to = {450, 320} }"),
     verb!("script":"middle_drag", "mdrag $from $to", [], &[FROM_SCREEN, TO_SCREEN], NONE, &[], "a drag with the middle button", "script:middle_drag { from = {400, 300}, to = {450, 320} }"),
     verb!("script":"wheel", "wheel $turns", [], &[must("turns", Num, Old::Here, "+ away from you")], NONE, &[], "the wheel", "script:wheel { turns = 1 }"),
+    verb!("script":"tick", "tick $seconds", [], &[must("seconds", Num, Old::Here, "0 or more")], NONE, &[], "the clock of a gliding view goes on", "script:tick { seconds = 0.1 }"),
     verb!("script":"type", "type $text", [], &[must("text", Raw, Old::Here, "the letters")], NONE, &[], "typed text", "script:type { text = \"25\" }"),
     verb!("script":"key", "key $key", [], &[must("key", LABEL, Old::Here, "\"enter\", \"esc\", \"tab\", a letter")], NONE, &[], "a key", "script:key { key = \"esc\" }"),
     verb!("script":"hold_shift", "shift $on", [], &[must("on", OnOff, Old::Here, "held, or let go")], NONE, &[], "the key Shift", "script:hold_shift { on = true }"),

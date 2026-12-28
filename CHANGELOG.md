@@ -2,6 +2,13 @@
 
 All notable changes to CADaster, newest version first. Russian version: [CHANGELOG.ru.md](CHANGELOG.ru.md).
 
+## 0.0.104
+
+- The wheel of the mouse zooms within 0.2 seconds instead of at once: quick at first, with a soft landing. The place under the mouse stays under it all the way; notches that come on the way add up. A press of a mouse button or of a key ends it at its goal. Setting `view.zoom_seconds` (0 = at once, as before).
+- Script command `tick <seconds>` moves the clock of a view that is on its way.
+
+Not tried on a real screen before the release: how the zoom feels, and a touchpad.
+
 ## 0.0.103
 
 Small things the owner asked for while trying 0.0.102.

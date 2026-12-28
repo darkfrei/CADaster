@@ -1197,3 +1197,11 @@ Changed: Enter, a middle click and Esc end a chain OPEN (the outline closes by a
 ## Changed in 0.0.103
 
 No new command. In the window: the fields beside the mouse while a line or an arc is drawn are, from the top, the place of the point (X and Y in one row), Length and Angle (Radius and Turn), and the way from the point before in X and in Y. A number typed while a drawn line is picked no longer runs `len`. The words of the commands are unchanged (`chain points <x> <y> ...` always meant the place in the sketch).
+
+## Added in 0.0.104 (the zoom of the wheel)
+
+| Group | Command | What it does | Example |
+|---|---|---|---|
+| Interface commands and macros | `tick <seconds>` | the clock of a view that is on its way goes on by so many seconds; the answer says the zoom and its goal | `anim window on; wheel 3; tick 0.05` |
+
+New name for `set`: `view.zoom_seconds` (0.2; 0 = the wheel zooms at once). `anim window on` lets the `wheel` of a script take its time (it moves only by `tick`); without it, and in `.cdc` scripts, `wheel` and `shot` show the goal at once.

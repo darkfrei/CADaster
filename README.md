@@ -92,7 +92,7 @@ crates/sketch   the 2D solver: sizes of sketches
 crates/app      the window program, the text commands, the MCP server, the add-ons (addons/*)
 docs            commands.md (all commands), DECISIONS.md (the owner's decisions), WORKERS.md (map of the code and the
                 rules of work), spec-*.md (what is to be built), research-*.md (measured notes)
-examples        example projects (.cdf)
+examples        example projects (.cdf); examples/generators: codes that build a model from a few numbers, with pictures
 tools           small helper scripts (checking STEP files from outside, running all examples)
 art             icon and logo
 GUIDE.txt       what is new in every version, mouse and keys

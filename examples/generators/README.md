@@ -1,0 +1,37 @@
+# Generators
+
+Russian version: [README.ru.md](README.ru.md).
+
+A generator is a CADaster Code file (`.cdc`): a short program that builds a whole project from a few numbers.
+You do not need to read the code to use one.
+
+- **In the window:** File > Open, pick the `.cdc` file. The panel Parameters lists its numbers. Click a line,
+  type another value, press Enter: the model is built again.
+- **From the command line:** `cadaster --open tracks.cdc --param pitch=16 --param teeth=10 --run "stepall file track.step"`
+- **What comes out** is an ordinary project: save it, export STEP or STL, go on working on it by hand.
+
+## Tracks and wheels
+
+[tracks/](tracks/README.md): links of a crawler track with any pitch and width, toothed wheels for them, and a
+closed track round two wheels. Prints without supports.
+
+![a track round two wheels](tracks/track.png)
+
+## Smaller ones
+
+They lie in [../code/](../code/) and are good first reading for writing a generator of your own.
+
+| | Generator | Its numbers |
+|---|---|---|
+| ![](pictures/1-plate-with-holes.png) | [1-plate-with-holes.cdc](../code/1-plate-with-holes.cdc): a plate with a row of holes | length, width, thickness, number and diameter of the holes |
+| ![](pictures/2-bracket.png) | [2-bracket.cdc](../code/2-bracket.cdc): an angle bracket with ribs and screw holes | both legs, wall, width, screw, number of ribs |
+| ![](pictures/3-vase-family.png) | [3-vase-family.cdc](../code/3-vase-family.cdc): a family of vases, each slimmer, higher and more twisted | how many, height, radius, twist |
+| ![](pictures/4-gear-stack.png) | [4-gear-stack.cdc](../code/4-gear-stack.cdc): gears of falling size on one shaft | module, teeth, stages, width |
+| ![](pictures/5-table.png) | [5-table.cdc](../code/5-table.cdc): a table whose legs come from another file | sizes of the top, height, legs |
+
+## Writing your own
+
+A number becomes a parameter by one line at the top of the file: `params.pitch = 12`. Everything else is commands,
+the same ones the window writes. The language on one page: `cadaster --commands card`. Every command with its
+names: `cadaster --commands body:extrude`. The pictures on this page were made by the program itself:
+`picture file track.png view corner`.

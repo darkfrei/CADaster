@@ -45,6 +45,15 @@ Tool for language models: `cad_code { code, params, add }`; `cad_help` with the 
 
 ## 7. Later: codes that drive the window (tutorials)
 
+The owner's word of 2026-12-28, which goes before what follows: a show is a THEATRE. The program draws a mouse with three
+buttons (the middle one with the two arrows of the wheel); it only moves and points. A press is shown (the button of the
+drawn mouse lights up, the button of the window is drawn pressed) and the code itself does what the button does; no click
+is sent. A show may use everything of the window, also File, Settings and the editing of ribbon sets: lessons on saving
+and on setting up the menus are wanted. So the sentence below, "the refusal of `window`, `ribbon`, `script` stays for
+codes that build", holds ONLY for codes that build; a show gets these spaces, and `setting`, `file:open`, `project:undo`
+too. Proposed by the lead, not yet confirmed: a show plays on a stage (a project of its own, settings put back at its end,
+files into a folder of the show).
+
 `ui:tab("Modeling")`, `ui:press("Rectangle")`, a cursor that is drawn, pauses. Not built. How it fits:
 
 - A space `ui` beside those of the table, with functions of its own; the refusal of `window`, `ribbon`, `script` stays for codes that build.

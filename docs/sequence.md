@@ -32,8 +32,8 @@ S = Sonnet, O = Opus. Size: S hours, M a day, L several days. "after" = steps ne
 29. [S L] Right click by face, edge, corner; light under the pointer; pull menu; selection modes {M.b, M.c, old 0c, N10} (after 7, 23) -- then DEBTS DAY 3  
 30. [O L] Rounds: check every kind, then changing radius, corners, the refused cases {C3b, KF6, C3a} (after 8, 28)  
 31. [S L] Wall thickness, draft colours, part check; saved sequences of actions {C.a, C9, N3, N2} (after 2, 17, 19)  
-32. [O M] `ui` commands and a clock in `.cdc` {C.b} (after 2)  
-33. [S L] Showing scripts with cursor and text bubbles {A2} (after 32, 31, 1)  
+32. [O M] `ui` commands and a clock in `.cdc`: a show may use everything of the window (tools, save, settings, ribbon sets), on a stage of its own {C.b} (after 2)  
+33. [S L] Showing scripts, a theatre: a drawn three-button mouse (wheel arrows on the middle one) points, presses are shown and the script does the action, text bubbles {A2} (after 32, 31, 1)  
 34. [O L] Mirrored vases still refused; `common` and `cut` as fast as union {KF2, KF17, KF16, KF5} (after 8, 17)  
 35. [S L] Six tutorials as showing scripts {A3a} (after 33, 27, 18)  
 36. [O L] Stable names of faces {K.s} (after 21, 28)  

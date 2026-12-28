@@ -177,13 +177,13 @@ old 18b2 the later slices of old 18b.
 - built: C.a, C9, N3, N2; needs: 2, 17, 19; unlocks: 33
 - done when: record, save, run again; thin places are red
 
-**32. [O, M] `ui` commands and a clock in `.cdc`**
+**32. [O, M] `ui` commands and a clock in `.cdc`; a show may use everything of the window, on a stage of its own**
 - built: C.b; needs: 2; unlocks: 33
-- done when: a script presses a named button
+- done when: a script opens Settings, changes a ribbon set and saves a file while you watch, and afterwards your own settings and files are as before
 
-**33. [S, L] Showing scripts with cursor and text bubbles**
+**33. [S, L] Showing scripts: the drawn three-button mouse that points, pressed buttons light up, text bubbles**
 - built: A2; needs: 32, 31, 1; unlocks: 35
-- done when: press play and watch the window work
+- done when: press play: the drawn mouse glides to Rectangle, its left button lights up, the button is drawn pressed, the rectangle appears; a turn of the wheel shows its arrow while the view zooms; no real click was sent
 
 **34. [O, L] Mirrored vases still refused; `common` and `cut` as fast as union**
 - built: KF2, KF17, KF16, KF5; needs: 8, 17; unlocks: -
@@ -496,8 +496,8 @@ old 18b2 the later slices of old 18b.
 |---|---|---|---|---|---|
 | A1 | `.cdc`, see "Running now". Then: a panel "Code" with the error line marked, output, Run again, reload when the file changes; a tool for Claude; five examples; a chapter in the guide. | in work | L | - | O |
 | C.a | After `.cdc`: saved sequences of actions as named scripts (record what was clicked, save, call from another script with values). | (docs) `macro` files of commands exist (`clear-sketch`); no recording. | M | A1 | S |
-| C.b | `ui` commands and a clock in `.cdc`, so a script can show the window being used (the first worker only reports on it). | (run) `--run` already has click, drag, key, shot, `ui <id>`. | M | A1 | O |
-| A2 | **Showing scripts** for presentations: the window opens, pressed buttons light up, a drawn cursor moves, tabs open, tools are chosen, values typed, up to the finished model. With a short text bubble, pause, next, stop. | none. The scripted clicks exist but jump, with no cursor and no timing. | L | A1, the `ui` space, `ribbon list` (P8) so a script names a button, not a pixel | S after O's `ui` |
+| C.b | `ui` commands and a clock in `.cdc`, so a script can SHOW the window being used. A show may use EVERYTHING of the window: every tool, and also File (save, open), Settings and the editing of ribbon sets (owner, 2026-12-28: "all tools and animation for teaching videos"; lessons on saving and on setting up the menus are needed). So what a building code is refused (settings, undo, opening files, the window) is open to a show. The lead's fill-in, for the owner to correct: a show plays on a STAGE: a project of its own, settings changed only while it plays and put back at its end, files written into a folder of the show, so that a lesson from anyone cannot spoil the viewer's settings or files. | (run) `--run` already has click, drag, key, shot, `ui <id>`. (code 2026-12-28) a `.cdc` refuses the spaces `window`, `ribbon`, `script` and `setting:set`, `project:undo`, `file:open`: right for a code that builds, to be opened for a show. | M | A1 | O |
+| A2 | **Showing scripts: a theatre that teaches** (owner, 2026-12-28). The program draws a cursor of its own: a mouse with THREE buttons, the middle one with the two arrows of the wheel. The cursor only moves and points. A press is SHOWN, not made: the button of the mouse picture lights up (left, middle, right; an arrow of the wheel for turning it), the button of the window under the cursor is drawn pressed, and the script itself does what that button does. The script sends no click. Around it: the window opens, tabs open, tools are chosen, values are typed letter by letter, up to the finished model; a short text bubble, pause, next, stop. The lead's reading of "teaching videos": a show plays live in the program AND can be written out as a video file (pictures by the program's own `shot`, at an even pace); the owner says whether the video file is wanted. | none. The scripted clicks exist but jump, with no cursor and no timing. | L (the video file: M more) | A1, the `ui` space (C.b), `ribbon list` (P8) so a script names a button, not a pixel | S after O's `ui` |
 | A3 | Tutorials like the reference's first projects, each as such a script: a locked block; change it; a tangent model; position parts; reorganise an assembly; reuse a model for a new product; a drawing from a model; a model from an imported drawing; an exploded view. | written lessons with pictures exist in guides/ (nine, docs). | L (six can follow A2; the drawing ones need group R, the exploded view needs E) | A2, C2, C7, R | S |
 | A5 | Claude can use CADaster from its start, silently, no window. Add a button "Connect to Claude" that registers it; try it with a real assistant; later: the open window as a server over a local address. | (run) `cadaster --mcp` works with no window; Claude starts it itself once registered (answers-2026-12-27.md). (docs) "not yet with a real assistant". | S (button, guide), M (server) | - | S |
 | old 17 | Command form `space:verb { name = value }` for every command (stays readable; `.cdf` keeps the old words). | stage 1 built; rest inside the `.cdc` work | M left | - | O |

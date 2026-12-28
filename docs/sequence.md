@@ -20,7 +20,7 @@ S = Sonnet, O = Opus. Size: S hours, M a day, L several days. "after" = steps ne
 17. [O M] RELEASE 0.0.99 (the gate): builds, installer, file types, fork name in title and About, licence notices of what it is built with {old 19, G1, L.n} (after all above)  
 18. [O L] The frame tool, slice 1: faces follow their neighbours; drag a frame, type a distance {K.mf, C2} (after 17)  
 19. [O M] See-through drawing; green preview; a part can be see-through {K.see, B11, B12} (after 17)  
-20. [S L] The window looks pressable; tabs light up; darker style {B20b} (after 17, 5, 10)  
+20. [O L] RUNNING since 2026-12-28, moved to the front by the owner: the window as he showed it: smooth proportional font, raised and sunk, darker style, tabs light up {B20b}  
 21. [O L] Nothing else is merged meanwhile. The app is split into crates {P5b} (after 6, 5, 17)  
 22. [S L] Trim, extend, corners; turn, mirror, copy lines; helper circles and points {S.a, S.b, N15} (after 17, 1)  
 23. [O M] Edges and corners can be picked {M.sel} (after 18)  

@@ -20,7 +20,9 @@ The same for every work. The brief (BRIEF.md) holds only the task; this file hol
 5. **The window.** Draw with `plates.rs` and `letters.rs`; a number of the window is a `gn!` entry, a colour comes
    from the look table (both themes); a key is a named action `keys.<action>`, none is hard-wired; a tool works both
    ways round: tool first, or the thing picked first.
-6. **Files.** A file over 2000 lines does not get longer: new code goes into a new file. A used function is changed
+6. **Files.** A file over 2000 lines does not get longer: new code goes into a new file. Before you write a small
+   helper, look whether it exists: the vector functions are public in `crates/kernel/src/geom.rs` (`dot3`, `cross3`,
+   `sub3`, ...); a copy of an existing function is refused at the merge (`tools/work/dups.py` finds it). A used function is changed
    in place only when there is no other way; the report names each one.
 7. **Tests.** Find things by NAME where the tree can (`ribbon list`, a button by tab, group and label), not by
    pixels; compare what was built (bodies, lists), not the letters of a file. Change no test of geometry to make it

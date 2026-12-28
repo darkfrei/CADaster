@@ -1,7 +1,7 @@
 # finds functions that are the same or nearly the same, and counts by how many functions each function is called.
 # usage: python3 -I tools/work/dups.py crates /tmp/dups ; python3 -I tools/work/dups_report.py /tmp/dups.pkl
 # (tests are told apart by file name, by #[test] and by #[cfg(test)] mod; vendored code is left out)
-import re, sys, os, hashlib, collections, difflib, json, time
+import re, sys, os, hashlib, collections, difflib, json, time, zlib
 root, out = sys.argv[1], sys.argv[2]
 TOK = re.compile(r'''
   (?P<bc>/\*.*?\*/) | (?P<lc>//[^\n]*) |
@@ -124,7 +124,7 @@ for i in big:
     bt = funcs[i]["btok"]
     s = set()
     for p in range(len(bt) - K + 1):
-        v = hash(tuple(bt[p:p+K]))
+        v = zlib.crc32("\x00".join(bt[p:p+K]).encode())      # the same on every run (hash() is not)
         if v % 3 == 0: s.add(v)
     fp[i] = s
     for v in s: inv[v].append(i)

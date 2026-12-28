@@ -15,13 +15,18 @@ The lead keeps this file up to date; the reasons are in DECISIONS.md. Written 20
 
 | What | Who | State |
 |---|---|---|
-| **A1. `.cdc` = CADaster Code** (step 2): built and merged into the main tree on 2026-12-28, not yet given out (no version of its own: it goes with the next packet). 965 app tests, the kernel tests and all 59 examples as before; a small model wrote 11 of 12 and then 12 of 12 test scripts right at the first try from the card alone. Open: the owner confirms the worker's choices (the Lua engine as a dependency, what a code may not do), the window panel was tried only under a virtual screen, the .exe was built but not started. | O | done, waits for the owner's look |
+| **A1. `.cdc` = CADaster Code** (step 2): DONE, handed out as version 0.0.99 on 2026-12-28. | O | done |
 | **Fault: two-spiral vases** that fail at heights where whole sections coincide. The plainest one (5 lobes, golden ratio) is a pair in 0.0.99 pre 3, not one body. | O, paused | Cause found; with finer walls 2 of 120 random pairs still refused. Goes on when the Opus place is free |
 | **The look of the window, as the owner showed it** (step 20, B20b, moved to the front by his order of 2026-12-28: "make the interface as I showed you, yours looks much worse"): a smooth proportional font instead of the tiny one-width one (a baked atlas of the open font Inter: a third-party piece, its licence goes into the tree), raised tabs and buttons, sunk fields, engraved group lines, boxed status texts, one table for the look, the light theme kept. The hover on ribbon tabs goes with it (taken out of packet 1). Not in it: the small second view of his picture (a feature), a title bar of our own (the dark one of the system is asked for). | O | started 2026-12-28 morning |
 | **Packet 1: the window faults the owner hit** (B2, B7, B13, B4, B10, B19, B17, B1, `ribbon list`, wheel and hover on the tabs). No version of its own: it goes out as a packet. | S | PAUSED a few minutes after its start (2026-12-27; it is step 1): the owner wants the plan finished and put into the right order first; the copy and its first build are kept |
 | **This plan**, the quick wins (docs/quick-wins.md) and the checked answers (docs/answers-2026-12-27.md) | S | 2026-12-28: finished, with ONE order of steps (see The sequence) |
 
 ## The sequence
+
+> **Changed by the owner on 2026-12-28.** The gate is version **1.0.0**, not 0.0.99: 1.0.0 gets the licence; before it "we make as many changes as we like".
+> So "before the release" and "after the release" below mean before and after 1.0.0, and the gate stands where the owner puts it, not at a number of steps.
+> Every finished work gets a version of its own again and is handed out: 0.0.99 (`.cdc`), 0.0.100, 0.0.101, ... The rule of packets of 2026-12-27 is withdrawn.
+
 
 ONE order in which features are added. The groups below are the reference; the numbers there are items, the numbers
 here are steps. A step is one packet for one worker (S = hours, M = a day, L = several days). Lane S = Sonnet, lane O =
@@ -114,7 +119,7 @@ old 18b2 the later slices of old 18b.
 
 *Then debts day 2 (lead, both lanes stop): docs and notes; old words in commands.md.*
 
-**17. [O, M] RELEASE 0.0.99 (the gate): builds, installer, file types, fork name in title and About**
+**17. [O, M] RELEASE 1.0.0 (the gate: the licence with paid commercial use starts here): builds, installer, file types, fork name in title and About**
 - built: old 19, G1, L.n; needs: 1, 3, 7, 10, 11, 14, 13, 15, 16, 12, 9, 2, 4, 6, 8; unlocks: 18, 19, 20, 21, 22, 25, 26, 31, 34, 37, 38, 68, 70, 71, 73, 80, 82, 83, 85
 - done when: you install it on your Windows and it opens your files
 
@@ -656,8 +661,8 @@ Each one is a test of the tools and later a showing script.
 |---|---|---|---|---|
 | B6 | No new version number for every trifle: changes are gathered into packets; a version carries as many works as are ready. | rule | - | lead |
 | G2 | At most one Sonnet and one Opus, medium effort. | rule | - | lead |
-| G1 | Licence from 0.0.100: every FORK must be called "CADaster: <own name>" (e.g. "CADaster: Spanline"). Still to do: README, the About text and the fork name in the title. | (docs) point 4c of LICENSE-from-0.0.100.md was turned round on 2026-12-27 (it said "another name"). (run) the title shows "CADaster 0.0.99 main", so a place for the fork name exists. | S | S |
-| old 19 | Release build of 0.0.99: Windows, Linux, macOS if it builds; installer; file types. | none | M | O |
+| G1 | Licence from 1.0.0 (owner, 2026-12-28; it was 0.0.100): every FORK must be called "CADaster: <own name>" (e.g. "CADaster: Spanline"). Still to do: README, the About text and the fork name in the title. | (docs) point 4c of LICENSE-from-0.0.100.md was turned round on 2026-12-27 (it said "another name"). (run) the title shows "CADaster 0.0.99 main", so a place for the fork name exists. | S | S |
+| old 19 | Release build of 1.0.0: Windows, Linux, macOS if it builds; installer; file types. | none | M | O |
 | L.n | A file with the licence notices of what the program is built with (the window crates, Lua and its binding), shipped with every build and shown in About. | (run 2026-12-28) there is none: the texts of the project's own licences only. The lead is no lawyer: the owner should have the list looked at. | S | S |
 
 ## P. Architecture debts (H2): closed once a week

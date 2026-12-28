@@ -138,4 +138,4 @@ Bugs and wishes are welcome as GitHub issues.
 
 Up to and including version 0.0.99: open source, MIT or Apache-2.0, as you choose (see `LICENSE-MIT` and `LICENSE-APACHE`). These versions stay so for ever.
 
-From version 0.0.100: the source code stays open and private use stays free; commercial use needs a paid licence from the author (12 euro per year for each person), and forks stay open under the same terms and are called "CADaster: <own name>" (for example "CADaster: Spanline"). The text is published now, so that nobody is surprised later: `LICENSE-from-0.0.100.md`.
+From version 1.0.0 (every version before it stays open source under MIT or Apache 2.0): the source code stays open and private use stays free; commercial use needs a paid licence from the author (12 euro per year for each person), and forks stay open under the same terms and are called "CADaster: <own name>" (for example "CADaster: Spanline"). The text is published now, so that nobody is surprised later: `LICENSE-from-1.0.0.md`.

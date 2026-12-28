@@ -1,4 +1,4 @@
-CADaster 0.0.99 pre 3   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.99   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
@@ -35,10 +35,10 @@ I WANT TO ...                          -> READ
   make the lines thicker or calmer     -> New in 0.0.91 ; Settings
   change keys, colours, the look       -> New in 0.0.41 ; File > Settings
   work by typed commands or scripts    -> docs\commands.md
-  write a project as code, parameters  -> New in 0.0.9x (CADaster Code)
+  write a project as code, parameters  -> New in 0.0.99 (CADaster Code)
   pictures of parts, an atlas          -> guides\pictures.md ; New in 0.0.96 (pictures)
 
-New in 0.0.9x: CADaster Code (.cdc), a project written as a program
+New in 0.0.99: CADaster Code (.cdc), a project written as a program
   What    A file .cdc is code in Lua. You write it in your own editor, CADaster runs it and shows the result:
               params.holes = 5
               sketch:new { on = "xy" }

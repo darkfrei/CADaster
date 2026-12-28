@@ -1,7 +1,7 @@
-# CADaster licence from version 0.0.100
+# CADaster licence from version 1.0.0
 
-Versions up to and including 0.0.99 are open source under MIT or Apache 2.0, at your
-choice, and stay so for ever. From version 0.0.100 the source code stays open, and this
+Every version before 1.0.0 (0.0.99, 0.0.100 and so on) is open source under MIT or
+Apache 2.0, at your choice, and stays so for ever. From version 1.0.0 the source code stays open, and this
 text applies.
 
 "The author" is darkfrei and, after him, his heirs and legal successors.

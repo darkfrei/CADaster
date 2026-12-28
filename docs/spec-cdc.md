@@ -1,6 +1,6 @@
 # CADaster Code (.cdc)
 
-State: built (0.0.9x). The owner's decision: a `.cdf` stays the list of commands of a project; a `.cdc` is code. The table of the commands and their names is that of [spec-luaml-commands.md](spec-luaml-commands.md), which is the base of this file.
+State: built (0.0.99). The owner's decision: a `.cdf` stays the list of commands of a project; a `.cdc` is code. The table of the commands and their names is that of [spec-luaml-commands.md](spec-luaml-commands.md), which is the base of this file.
 
 ## 1. The three files
 

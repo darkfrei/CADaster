@@ -2,7 +2,7 @@
 S = Sonnet, O = Opus. Size: S hours, M a day, L several days. "after" = steps needed first. Release gate: step 17. Item numbers are those of PLAN.md.
 
 1. [S L] Window faults you hit (paused packet) {B1, B2, B4, B7, B10, B13, B14, B17, B19, P8}  
-2. [O L] `.cdc` code files (running) {A1, old 17}  
+2. [O L] DONE = version 0.0.99: `.cdc` code files {A1, old 17}  
 3. [S L] Quick wins, show switches, "Delete" on a part row, the undo crash; origin lines, U and V, sketch refusals {B15, W.c, W.h, KF10, B3, B5, S.d} (after 1)  
 4. [O M] Two-spiral vases that fail at whole sections (paused) {KF3} (after 2)  
 5. [S M] Measure build times, test script, built files; a look sheet and the sketching study (documents only) {P5a, B20a, B8} (after 1) -- then DEBTS DAY 1  
@@ -17,7 +17,7 @@ S = Sonnet, O = Opus. Size: S hours, M a day, L several days. "after" = steps ne
 14. [S L] Editor of the vase profile; tool assembly for live cutting tools (simple form) {old 15, old 14} (after 10, 6)  
 15. [O L] Settings and logs not beside the program; tune the default numbers; look over the numbers page {old 18c, T.a, I.d} (after 8, 13, 11, 9, 6)  
 16. [S L] Guides and commands up to date, small script and file faults, "Connect to Claude" {C.e, I.g, C.c, C.d, KF12, KF15, I.f, A5} (after 7, 10, 12, 3, 2, 6) -- then DEBTS DAY 2  
-17. [O M] RELEASE 0.0.99 (the gate): builds, installer, file types, fork name in title and About, licence notices of what it is built with {old 19, G1, L.n} (after all above)  
+17. [O M] RELEASE 1.0.0 (the gate: the licence starts here; its place is the owner's call): builds, installer, file types, fork name in title and About, licence notices of what it is built with {old 19, G1, L.n} (after all above)  
 18. [O L] The frame tool, slice 1: faces follow their neighbours; drag a frame, type a distance {K.mf, C2} (after 17)  
 19. [O M] See-through drawing; green preview; a part can be see-through {K.see, B11, B12} (after 17)  
 20. [O L] RUNNING since 2026-12-28, moved to the front by the owner: the window as he showed it: smooth proportional font, raised and sunk, darker style, tabs light up {B20b}  

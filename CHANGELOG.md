@@ -2,7 +2,10 @@
 
 All notable changes to CADaster, newest version first. Russian version: [CHANGELOG.ru.md](CHANGELOG.ru.md).
 
-## 0.0.9x (not released)
+## 0.0.99
+
+- THE LICENCE GATE MOVES: the licence with paid commercial use starts with version 1.0.0, not with 0.0.100. The file is `LICENSE-from-1.0.0.md` now. Every version before 1.0.0 stays open source (MIT or Apache 2.0). Versions are counted on as before: 0.0.99, 0.0.100, 0.0.101, one for every finished work.
+- The guide: the section on the vase of two spirals stood in the middle of the list "I want to"; it is back in its place.
 
 ### Added
 - **CADaster Code (`.cdc`)**: a project written as a program in Lua 5.4, with parameters, loops, functions and questions whose answers the code goes on with. Every command of the program is a call `space:verb { name = value }`; the result is an ordinary project. `--open x.cdc`, `--param name=value`, File > Open, the panel Code (runs again when an editor writes the file), the tool `cad_code` for language models, `run()` for saved projects and other codes. Examples in `examples/code`.

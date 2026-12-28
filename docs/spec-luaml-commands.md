@@ -1,6 +1,6 @@
 # The commands of CADaster: `space:verb { name = value, ... }`
 
-> State (0.0.9x): the owner decided that a `.cdf` keeps its lines of name value pairs and that code gets a file of its own, `.cdc` ([spec-cdc.md](spec-cdc.md)). This table of the commands is the base of it, and all commands of 8.2 and 8.3 are in the table now (`cadaster --commands table`). The form `space:verb { }` is READ everywhere and written with the setting `files.commands luaml`; chapters 9 (handles) and 10 (parameters) are built for such texts, but their home is the `.cdc`, where they are Lua. Chapters that speak of converting the examples are not carried out.
+> State (0.0.99): the owner decided that a `.cdf` keeps its lines of name value pairs and that code gets a file of its own, `.cdc` ([spec-cdc.md](spec-cdc.md)). This table of the commands is the base of it, and all commands of 8.2 and 8.3 are in the table now (`cadaster --commands table`). The form `space:verb { }` is READ everywhere and written with the setting `files.commands luaml`; chapters 9 (handles) and 10 (parameters) are built for such texts, but their home is the `.cdc`, where they are Lua. Chapters that speak of converting the examples are not carried out.
 
 Specification, version 0.0.99 (stage 1). Decided by the owner: docs/DECISIONS.md, the rows on LuaML, Polish notation, "no hidden state", "what a thing IS and what it is CALLED". What those rows left open and is decided here is marked **[open]** and gathered at the end.
 

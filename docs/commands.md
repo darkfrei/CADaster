@@ -119,7 +119,7 @@ Example (run, in a folder with `plate.step`): `step.open file "plate.step" name 
 
 Example (run): `part name A; rect from 0 0 to 10 10; extrude height 5; list; detail holes off; detail sinks off chamfer 0.5; detail; undo`
 
-## CADaster Code (.cdc) (0.0.9x)
+## CADaster Code (.cdc) (0.0.99)
 
 A `.cdc` is a program in Lua 5.4 that builds a project. Its commands are those of this file in another writing: `space:verb { name = value, ... }`, a call with ONE table of names. The language on one page: `cadaster --commands card`; all commands: `cadaster --commands`; one space or one command with all its names: `cadaster --commands body`, `cadaster --commands body:extrude`; which command stands for which line of this file: `cadaster --commands table`. The full description: [spec-cdc.md](spec-cdc.md).
 

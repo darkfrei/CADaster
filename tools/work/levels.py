@@ -104,3 +104,86 @@ for k in top:
     files = collections.Counter(funcs[j]["file"].split("/")[0] for j, _ in many[k])
     print("  in %3d functions, up to %3d tokens, %s  e.g. %s line %d:" % (nf, frag_len[k], dict(files), lab(i), l1))
     for s in src: print("        " + s.strip()[:150])
+
+# ---------- every level: how high a function stands over the ones that call nothing, and how much of each level repeats
+sys.setrecursionlimit(100000)
+calls = {}
+uniq_ws = {n: l[0] for n, l in by_name.items() if len(l) == 1}
+for i in prog:
+    f = funcs[i]; bt, bk = f["btok"], f["bkind"]; s = set()
+    for p in range(len(bt) - 1):
+        if bk[p] == "id" and bt[p+1] == "(" and bt[p] not in KW:
+            l = by_file_name.get((f["path"], bt[p]))
+            j = l[0] if l and len(l) == 1 else uniq_ws.get(bt[p])
+            if j is not None and j != i: s.add(j)
+    calls[i] = s
+height = {}; onpath = set()
+def hgt(i):
+    if i in height: return height[i]
+    if i in onpath: return 0                      # a ring of calls: counted from here
+    onpath.add(i)
+    v = 0
+    for j in calls[i]: v = max(v, 1 + hgt(j))
+    onpath.discard(i); height[i] = v
+    return v
+for i in prog: hgt(i)
+def pieces(canon_of, W, minf):
+    occ = collections.defaultdict(list); cs = {}
+    for i in prog:
+        if i in copyset: continue
+        c = canon_of(i); cs[i] = c
+        for p in range(0, len(c) - W + 1): occ[zlib.crc32("\x00".join(c[p:p+W]).encode())].append((i, p))
+    cov = collections.defaultdict(set); best = {}
+    for k, v in occ.items():
+        fs = {i for i, _ in v}
+        if len(fs) >= minf:
+            for i, p in v: cov[i].update(range(p, p + W))
+            best[k] = (len(fs), v[0])
+    return cs, cov, best
+def skeleton(i):
+    f = funcs[i]; bt, bk = f["btok"], f["bkind"]; out = []; n = len(bt)
+    for p in range(n):
+        t, k = bt[p], bk[p]
+        if k == "id" and t not in KW:
+            prev = bt[p-1] if p else ""; nxt = bt[p+1] if p + 1 < n else ""
+            if nxt == "!": out.append(t)
+            elif prev == "." and nxt == "(": out.append(t if t in STD else "m")
+            elif nxt == "(": out.append("f")
+            elif t[0].isupper(): out.append("T")
+            else: out.append("v")
+        elif k in ("s", "rs"): out.append("S")
+        elif k == "num": out.append("N")
+        else: out.append(t)
+    return out
+STD = set("iter map filter collect len push unwrap unwrap_or unwrap_or_else is_empty is_some is_none clone get first last any all find sum min max abs sqrt sin cos to_string as_str contains ok_or ok_or_else map_err and_then enumerate zip rev chain flatten extend insert remove sort_by retain clamp hypot powi floor ceil round into_iter iter_mut get_mut starts_with ends_with split trim parse copied cloned fold position windows flat_map take skip then_some map_or".split())
+cs1, cov1, _ = pieces(lambda i: canon(i, alpha=False), 28, 4)
+cs2, cov2, best2 = pieces(skeleton, 45, 6)
+rows = collections.defaultdict(lambda: [0, 0, 0, 0, 0, 0])
+for i in prog:
+    lv = min(height[i], 6); r = rows[lv]; f = funcs[i]
+    r[0] += 1; r[1] += f["lines"]
+    if i in copyset: r[5] += 1; continue
+    r[2] += len(cs1[i]); r[3] += len(cov1.get(i, ())); r[4] += len(cov2.get(i, ()))
+print("\nBY LEVEL (0 = calls no function of the program; n = the highest level it calls is n-1; the last line is 6 and more)")
+print("  level  functions  lines   same code inside   same skeleton inside   whole copies")
+for lv in sorted(rows):
+    r = rows[lv]; t = max(r[2], 1)
+    print("   %d      %5d   %6d       %4.1f%%               %4.1f%%            %4d" % (lv, r[0], r[1], 100.0 * r[3] / t, 100.0 * r[4] / t, r[5]))
+tt = sum(r[2] for r in rows.values())
+print("  all             %6d       %4.1f%%               %4.1f%%" % (sum(r[1] for r in rows.values()), 100.0 * sum(r[3] for r in rows.values()) / tt, 100.0 * sum(r[4] for r in rows.values()) / tt))
+# the skeletons that stand in most functions of level 2 and above
+print("\nSAME SKELETON (calls, names, numbers and texts put aside; 45 tokens or more; in 6 or more functions), the widest spread, with the levels they stand on:")
+seen = set(); shown = 0
+for k, (nf, (i, p)) in sorted(best2.items(), key=lambda kv: -kv[1][0]):
+    f = funcs[i]
+    key = (f["path"], f["name"])
+    if key in seen: continue
+    seen.add(key)
+    L = lines_of[f["path"]]; base = f["body"][0]
+    # token p of the skeleton is token p of the body
+    l1 = L[base + p]
+    src = open(f["path"], encoding="utf-8", errors="replace").read().split("\n")[l1-1:l1+1]
+    print("  in %3d functions  e.g. %s (level %d) line %d:" % (nf, lab(i), height[i], l1))
+    for s in src: print("        " + s.strip()[:140])
+    shown += 1
+    if shown >= 22: break

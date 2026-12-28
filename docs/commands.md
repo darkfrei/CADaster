@@ -1171,3 +1171,12 @@ working project), projects\, parts\, logs\, exports\.
 ## The look of the window (0.0.100)
 No new command. New names for `set`: `colors.ribbon|captions|tree|chosen|strip|frame|text_on`, `layout.icon_large_most`,
 `layout.icon_small_most`, `numbers.gui.look.*`, `numbers.gui.window.hints`, `numbers.gui.ribbon.names`.
+
+## Added in 0.0.101
+| Heading | Command | What it does | Example |
+|---|---|---|---|
+| Sketch | `delete line <n> [<n>...] [circle <n>...]` | removes lines, arcs and circles of the open sketch; the outline stays open; a size on a removed piece goes with it; refused for a sketch that is pulled | `delete line 1` |
+| Sketch | `delete circle <n> [<n>...]` | the same for circles alone | `delete circle 0` |
+| Interface commands and macros | `ribbon list [<set>]` | every button of a set (the one shown): tab, group, label, what it sends, state (built, not built, grey and why) | `ribbon list direct` |
+
+New names for `set`: `view.show_axes`, `view.show_sizes`, `view.show_sketches`, `view.show_aux` (on|off), `mouse.tab_wheel normal|inverted`.

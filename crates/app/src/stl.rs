@@ -305,6 +305,7 @@ impl App {
         };
         if made.is_ok() {
             self.note += &warning;
+            self.say_thread(node, true);
         }
         made.is_ok()
     }
@@ -350,6 +351,7 @@ impl App {
             Ok(()) => format!("saved {}{warning}", path.display()),
             Err(e) => format!("! not saved: {e}"),
         };
+        self.say_thread(node, false);
     }
 
     /// the button "STL of everything": every shown part at its place, in one file

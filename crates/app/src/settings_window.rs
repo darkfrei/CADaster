@@ -459,6 +459,8 @@ pub(crate) fn check_value(key: &str, default: &str, typed: &str) -> Result<Strin
         "profiles.off" | "profiles.on" if v.is_empty() => Ok(String::new()),
         "view.theme" => one_of(&["dark", "light"]),
         "view.seams" | "view.active_outline" => one_of(&["on", "off"]),
+        "view.show_axes" | "view.show_sizes" | "view.show_sketches" | "view.show_aux" => one_of(&["on", "off"]),
+        "mouse.tab_wheel" => one_of(&["normal", "inverted"]),
         "view.right_menu" => one_of(&["tools", "list"]),
         "view.active_and_selected" => one_of(&["both", "selected", "active"]),
         "sketch.through" | "delete.takes_whole_band" | "model.keep_tool" | "negative.follow" => one_of(&["on", "off"]),

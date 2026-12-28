@@ -4,6 +4,8 @@ S = Sonnet, O = Opus. Size: S hours, M a day, L several days. "after" = steps ne
 1. [S L] Window faults you hit (paused packet) {B1, B2, B4, B7, B10, B13, B14, B17, B19, P8}  
 2. [O L] DONE = version 0.0.99: `.cdc` code files {A1, old 17}  
 3. [S L] Quick wins, show switches, "Delete" on a part row, the undo crash; sketch refusals {B15, W.c, W.h, KF10, S.d} (after 1)
+0a. [S] RUNNING: a study of the chapter on making and changing 3D models (documents)
+0b. [S M] NEXT (owner wants to record a teaching video): step 32, a code file drives the window on a stage of its own; then step 33, the drawn mouse
 1a. [S M] NEXT FOR THE SONNET (owner, 2026-12-28): 20 different toy bricks and a small assembly made by USING the program, with a record of every tool and value; from it the first `.cdc` {F.bricks first slice, A4} (after 1)
 1b. [S M] THEN: key sets: several sets of keys and mouse; the first new one, "direct", as the owner knows it {W.j} (after 1a)
 1c. [S M] THEN: preselect for every tool: pick first, then the tool; both orders work {W.l} (after 1b)

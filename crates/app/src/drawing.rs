@@ -287,6 +287,9 @@ impl App {
                         if self.way.end.take().is_none() {
                             self.pending.pop();
                         }
+                        if self.way.line == 1 && self.pending.len() < 2 {
+                            self.way.line = 0;
+                        }
                         self.draw = Drawing::default();
                     }
                 }
@@ -430,6 +433,13 @@ impl App {
 
     // ---- modes
 
+    /// the way of the line tool (0 Line, 1 Arc on, 2 Arc 3 points): for the tests of mends.rs
+    #[cfg(test)]
+    pub(crate) fn line_way(&mut self, set: Option<usize>) -> usize {
+        self.way.line = set.unwrap_or(self.way.line);
+        self.way.line
+    }
+
     fn ways(&self) -> Option<(&'static str, &'static [&'static str], usize)> {
         if self.mode != Mode::Sketch || panels::now(self).is_some() {
             return None;
@@ -456,6 +466,11 @@ impl App {
             return false;
         }
         if let Some(k) = tab_at(x, y + 27.0, names, sx, sy) {
+            if k == 1 && self.arc_on_grey() {
+                self.note = String::from("! Arc on goes on from a piece of the line, and there is none yet: draw a straight piece first, or take Arc 3 points");
+                self.click = None;
+                return true;
+            }
             match self.tool {
                 Tool::Line => (self.way.line, self.way.end) = (k, None),
                 Tool::Rect => self.way.rect = k,
@@ -480,6 +495,46 @@ impl App {
         self.window_box(c, (x, y, panels::WIDE - 2.0, tall - 2.0), 23.0);
         c.letters_bold(x as isize + 10, y as isize + 4, title, self.col("text"));
         self.tabs_paint(c, x, y + 27.0, names, now);
+        // (Arc on with no piece to go on from: grey, a click says why)
+        if self.arc_on_grey() {
+            let b = mode_tabs(x, y + 27.0, names).0[1];
+            c.rect(b.0, b.1, b.2, crate::forms::TAB_H, self.col("button"));
+            c.letters(b.0 as isize + 5, b.1 as isize + 3, names[1], self.col("text_hidden"));
+        }
+    }
+
+    /// the line tool has no piece yet that an arc could go on from
+    pub(crate) fn arc_on_grey(&self) -> bool {
+        self.tool == Tool::Line && self.pending.len() < 2
+    }
+
+    /// a line ended (closed, left open, or the tool was changed): the next one begins on the way Line
+    pub(crate) fn line_new(&mut self) {
+        (self.way.line, self.way.end) = (0, None);
+    }
+
+    /// a middle click while the line tool draws: the chain ends as it is, an open one stays open. false: no line is being
+    /// drawn, or a number is typed (then the click is Enter, as before)
+    pub(crate) fn line_middle_end(&mut self) -> bool {
+        let typed = !self.typed.is_empty() || self.draw_now().is_some_and(|d| !d.typed.is_empty());
+        if self.mode != Mode::Sketch || self.tool != Tool::Line || self.pending.is_empty() || self.typing_name() || typed {
+            return false;
+        }
+        if self.pending.len() >= 2 && self.draw_has_arcs() {
+            self.note = String::from("! an open chain has no arcs: close the outline (Enter, or a click on its first point); Backspace takes a piece back");
+            return true;
+        }
+        if self.pending.len() >= 2 {
+            let cmd = self.pending.iter().fold(String::from("chain points"), |s, p| format!("{s} {} {}", p[0], p[1]));
+            self.pending.clear();
+            self.run(&cmd);
+        } else {
+            self.pending.clear();
+            self.note = String::from("the line is given up: it had one point only");
+        }
+        (self.draw, self.way.arcs) = (Drawing::default(), vec![]);
+        self.line_new();
+        true
     }
 
     /// the corner a rectangle begins in: the first click, or its mirror image when that was the centre

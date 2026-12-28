@@ -227,6 +227,8 @@ pub(crate) fn command(app: &mut App, rest: &str) -> bool {
             true
         }
         ["set", name] => switch(app, name),
+        ["list"] => buttons(app, None),
+        ["list", name] => buttons(app, Some(name)),
         ["less", word] => app.ribbon_less_word(word),
         ["fold", word] => app.ribbon_fold_word(word),
         ["reset", name] => reset(app, name),
@@ -240,10 +242,46 @@ pub(crate) fn command(app: &mut App, rest: &str) -> bool {
             }
         }
         _ => {
-            app.note = String::from("! ribbon: ribbon (the list), ribbon set <name>, ribbon next, ribbon less on|off|switch, ribbon fold on|off|switch, ribbon tab [<name>], ribbon reset <built-in set>");
+            app.note = String::from("! ribbon: ribbon (the list), ribbon set <name>, ribbon next, ribbon less on|off|switch, ribbon fold on|off|switch, ribbon tab [<name>], ribbon reset <built-in set>, ribbon list [<set>]");
             false
         }
     }
+}
+
+/// `ribbon list [<set>]`: every button of a set (the one shown): tab | group | label | what it sends | state. The lines of a
+/// corner menu stand under their button as "button > line"
+fn buttons(app: &mut App, name: Option<&str>) -> bool {
+    let name = name.map_or_else(|| app.ribbon.name.clone(), String::from);
+    let rows = if name == app.ribbon.name {
+        app.ribbon.entries.clone()
+    } else if names(app).contains(&name) {
+        match read_set(app, &name) {
+            Ok(read) => crate::ribbon_addons::merge(app, &name, read.entries).0,
+            Err(e) => {
+                app.note = format!("! ribbon list: {e}");
+                return false;
+            }
+        }
+    } else {
+        app.note = format!("! ribbon list: there is no set {name}; the sets: {}", names(app).join(", "));
+        return false;
+    };
+    let state = |e: &Entry| match ribbon::line_why(app, e) {
+        _ if e.soon => String::from("not built"),
+        _ if e.is_more() => String::from("opens a list"),
+        Some(why) => format!("grey: {why}"),
+        None => String::from("built"),
+    };
+    let line = |e: &Entry, label: &str, x: &Entry| format!("{} | {} | {label} | {} | {}", e.tab, e.group, if x.run.trim().is_empty() { "-" } else { x.run.trim() }, state(x));
+    let mut out = vec![];
+    for e in rows.iter().filter(|e| !e.off) {
+        out.push(line(e, &e.label, e));
+        for m in crate::ribbon_addons::lines_on(app, e.menu.clone()) {
+            out.push(line(e, &format!("{} > {}", e.label, m.label), &m));
+        }
+    }
+    app.note = format!("buttons of the set {name} (tab | group | label | sends | state), {} lines:\n{}", out.len(), out.join("\n"));
+    true
 }
 
 /// `ribbon tab` says which tab is open; `ribbon tab <name>` opens one

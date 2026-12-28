@@ -20,6 +20,9 @@ use crate::view::Canvas;
 /// the room of the sort mark after the name of a column
 const MARK: f64 = 12.0;
 
+/// the highest a list may be dragged: its grip reaches this far above it
+const LIST_TOP: f64 = 10.0;
+
 /// a list to choose from, with a slider when it is long
 pub(crate) struct Popup {
     pub kind: &'static str,
@@ -209,8 +212,22 @@ impl App {
         // the tabs must fit
         let w = w.max(pages.iter().map(|g| Self::page_wide(&g.0)).sum::<f64>() + 4.0);
         let x = x.min(self.size.0 as f64 - w - 4.0).max(4.0);
-        let y = y.min(self.size.1 as f64 - rows as f64 * self.row_h() - 14.0).max(self.bar_h() + 2.0);
+        // (a place the person dragged it to may be anywhere in the window, also over the ribbon)
+        let top = if kept.len() >= 2 { LIST_TOP } else { self.bar_h() + 2.0 };
+        let y = y.min(self.size.1 as f64 - rows as f64 * self.row_h() - 14.0).max(top);
         self.popup = Some(Popup { kind, items, x, y, w, rows, top: 0, drag: 0, pages, page, tables: vec![], order: vec![], sort: None, icons: vec![] });
+    }
+
+    /// a list that belongs to a button: it opens with its top left corner at x, y (right under the button), whatever place
+    /// was kept for it; the width and the number of rows are the kept ones
+    pub(crate) fn popup_open_under(&mut self, kind: &'static str, items: Vec<String>, width: Option<f64>, x: f64, y: f64) {
+        self.popup_open_w(kind, items, width);
+        let (wide, tall, row_h) = (self.size.0 as f64, self.size.1 as f64, self.row_h());
+        if let Some(p) = self.popup.as_mut().filter(|p| p.kind == kind) {
+            p.x = x.min(wide - p.w - 4.0).max(4.0);
+            p.y = y;
+            p.rows = p.rows.min((((tall - y - 14.0) / row_h) as usize).max(3));
+        }
     }
 
     /// the corner menu of a ribbon button: a list of its lines, each with its picture, right
@@ -270,14 +287,14 @@ impl App {
 
     /// a corner of the open list is dragged: it moves or changes its size. true: used
     pub(crate) fn popup_moved(&mut self, sx: f64, sy: f64, dx: f64, dy: f64) -> bool {
-        let (row_h, bar, size) = (self.row_h(), self.bar_h(), self.size);
+        let (row_h, size) = (self.row_h(), self.size);
         // the bars of a table list (table_list.rs) take room too
         let (xt, xb) = self.popup.as_ref().map_or((0.0, 0.0), |p| self.list_extra(p.kind));
         if let Some(p) = self.popup.as_mut().filter(|p| p.drag != 0) {
             match p.drag {
                 1 => {
                     p.x = (p.x + dx).clamp(0.0, size.0 as f64 - 40.0);
-                    p.y = (p.y + dy).clamp(bar + 10.0, size.1 as f64 - 40.0);
+                    p.y = (p.y + dy).clamp(LIST_TOP, size.1 as f64 - 40.0);
                 }
                 _ => {
                     p.w = (sx - p.x).clamp(120.0, size.0 as f64 - p.x - 4.0);

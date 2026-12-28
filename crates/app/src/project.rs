@@ -2665,6 +2665,10 @@ impl Project {
                 true => self.doc_mut().run(cmd_given).map(|said| self.show_drawn(said)),
                 false => Err(format!("{}: no sketch is open: open one (activate row \"Sketch.1\") or draw one", if word.starts_with("aux") { "aux" } else { word })),
             },
+            Some("delpiece") => match self.sketch_open() {
+                true => self.doc_mut().run(cmd_given).map(|said| self.show_drawn(said)),
+                false => Err(String::from("delete: no sketch is open: open one (activate row \"Sketch.1\")")),
+            },
             // a box folded from one sheet draws its own profile: a part without a sketch
             Some("tray") => {
                 let to = self.empty_part();

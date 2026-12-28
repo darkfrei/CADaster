@@ -189,7 +189,7 @@ fn the_set_default_is_the_ribbon_of_before() {
         ("Sheet", "Sheet | From block | Flange L | Flange Z | Flat | Unfold view | Bend Anim | By numbers | Material | Undo"),
         ("Structure", "Part | Assembly | Standard | Bearings | Profiles | Vase | Gear | Pins | Move | Array | Copy | Negative | End negative | Fix | Join | Place | Properties | Replace"),
         ("Print", "Z is up | Lean | Lean deg | Save STL | All as STL | As placed"),
-        ("View", "At sketch | Corner | Fit | Section | Holes | Sinks | Chamfers | Lists | Program | Commands"),
+        ("View", "At sketch | Corner | Fit | Section | Axes | Sizes | Sketches | Aux lines | Holes | Sinks | Chamfers | Lists | Program | Commands"),
     ];
     // the core rows, the rows of the sheet-metal add-on after the tab Model, the button Standard of
     // the fasteners library where it always stood, and the buttons of the libraries bearings and pins

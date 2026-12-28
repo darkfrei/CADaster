@@ -2,6 +2,21 @@
 
 All notable changes to CADaster, newest version first. Russian version: [CHANGELOG.ru.md](CHANGELOG.ru.md).
 
+## 0.0.101
+
+The faults of the window the owner ran into himself.
+
+- The list of ribbon sets opens directly under its button and may be moved anywhere inside the window.
+- A middle click while the line tool is drawing ends the chain as it is (an open chain stays open); it no longer closes the outline. Enter does what it did: it closes an outline of three points or more.
+- Every new line starts on the way Line. While there is no piece yet, the tab Arc on is grey and says why when pressed.
+- Move: a click on a line or circle of a sketch in the view picks that sketch, as a click on its row does.
+- View > Show: Axes, Sizes, Sketches, Auxiliary lines can be switched off (settings `view.show_axes`, `view.show_sizes`, `view.show_sketches`, `view.show_aux`; all on by default, kept between starts).
+- Set direct: the group New has the button Sketch (a new sketch: the list of all ways to make one), beside Part and Assembly.
+- `stl` and `step` say first what became of the thread of a threaded standard part; the window shows the same in a box until the next click or key.
+- Delete (the key, the scissors, the command `delete line <n>`) removes lines, arcs and circles of the open sketch. The outline stays as open pieces, a size on a removed piece goes with it, the pieces behind are numbered anew.
+- `ribbon list [<set>]` lists every button of a set.
+- The wheel over the ribbon tabs changes the tab (wheel down: the next one to the right); `set mouse.tab_wheel inverted` turns only this.
+
 ## 0.0.100
 
 The look of the window, as the owner showed it.

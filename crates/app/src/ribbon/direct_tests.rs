@@ -233,10 +233,12 @@ fn sixteen_tabs_scroll_and_the_shown_tab_is_in_view() {
     let before = a.tab_offset();
     a.script(&format!("click {} {}", right.0 + 3.0, right.1 + 3.0)).unwrap();
     assert!(a.tab_offset() > before);
-    a.script("move 300 10; wheel 5").unwrap();
-    assert_eq!(a.tab_offset(), 0.0);
+    // (the wheel changes the tab, one a notch; the strip follows the shown tab)
+    a.show_tab(0);
+    a.script("move 300 10; wheel -1").unwrap();
+    assert_eq!(a.tab_now(), 1);
     a.script("move 300 10; wheel -50").unwrap();
-    assert!(a.tab_in_view(15));
+    assert!(a.tab_now() == 15 && a.tab_in_view(15));
     // a click on a tab shows it; a click on the set list still opens the list
     let (x, w) = a.tab_spans()[14];
     a.script(&format!("click {} 10", x + w / 2.0)).unwrap();

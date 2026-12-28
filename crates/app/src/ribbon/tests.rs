@@ -175,7 +175,8 @@ fn a_ui_function_that_no_row_calls_is_added_to_its_tab_and_group() {
     let r = read(&text_of(&rows), registry());
     assert_eq!(r.entries.last().unwrap().tab, "View");
     // Holes, Sinks, Chamfers, Lists, Program, Commands and the three views (Section stands in the tab Model too)
-    assert_eq!(r.added.len(), 9, "{:?}", r.added);
+    // (and the four Show switches)
+    assert_eq!(r.added.len(), 13, "{:?}", r.added);
     // the actions of an add-on are added only to the add-on's own file, never to the core's
     assert!(r.added.iter().all(|a| !a.starts_with("sheet.")));
     let sheet: Vec<Entry> = registry().addon_entries("sheet").into_iter().filter(|e| e.run != "ui sheet.flat").collect();

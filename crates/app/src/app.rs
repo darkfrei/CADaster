@@ -275,6 +275,10 @@ pub struct App {
     pub(crate) ribbon: crate::ribbon::State,
     /// what the tool panels share: header, help, field, table lists (panel_head.rs)
     pub(crate) pui: crate::panel_head::PanelUi,
+    /// parts of a notch of the wheel over the tab strip that did not make a whole one yet (ribbon_strip.rs)
+    pub(crate) tab_wheel: f64,
+    /// a notice in the middle of the view until the next click or key (mends.rs); empty: none
+    pub(crate) notice: String,
 }
 
 /// the name of a row as the name of a file: letters a-z, digits, - and _
@@ -364,6 +368,8 @@ impl App {
             screen: Default::default(),
             mesh_nets: Default::default(),
             pui: Default::default(),
+            tab_wheel: 0.0,
+            notice: String::new(),
             sheet_material: String::new(),
             step_big: None,
             open_which: None,
@@ -1370,13 +1376,16 @@ impl App {
     /// no sketch to draw: what it was made of is its history
     pub(crate) fn sketch_lines(&self) -> Vec<(usize, [f64; 3], [f64; 3])> {
         let mut out = vec![];
+        if !self.shows(crate::mends::SHOW_SKETCHES) {
+            return out;
+        }
         for (i, node) in self.project.nodes.iter().enumerate() {
             let Kind::Part(d) = &node.kind else { continue };
             if !d.free || !self.project.visible(i) {
                 continue;
             }
             let (t, s) = self.project.pose_of(i);
-            let (f, lines, circles) = d.drawn();
+            let (f, lines, circles) = d.drawn_with(self.shows(crate::mends::SHOW_AUX));
             let put = |p: [f64; 2]| {
                 let q = project::apply(&t, f.at(p[0], p[1], 0.0));
                 [q[0] + s[0], q[1] + s[1], q[2] + s[2]]
@@ -1394,7 +1403,7 @@ impl App {
     }
 
     // the sketch whose line lies under the mouse
-    fn sketch_under(&self, sx: f64, sy: f64) -> Option<usize> {
+    pub(crate) fn sketch_under(&self, sx: f64, sy: f64) -> Option<usize> {
         let mut best = (self.set.n("sketch.pick_pixels"), None);
         for (i, a, b) in self.sketch_lines() {
             let (a, b) = (self.view.at(&a, self.size.0, self.size.1), self.view.at(&b, self.size.0, self.size.1));
@@ -1414,7 +1423,13 @@ impl App {
         if !self.project.sketch_open() || !self.project.visible(self.project.open) {
             return best.1;
         }
+        if !self.open_sketch_seen() {
+            return best.1;
+        }
         for i in 0..self.sketch_doc().line_count() {
+            if self.hidden_aux(Sel::Line(i)) {
+                continue;
+            }
             for w in self.sketch_doc().line_points(i).windows(2) {
                 let (a, b) = (self.px(w[0]), self.px(w[1]));
                 let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
@@ -1427,6 +1442,9 @@ impl App {
         }
         let Some(m) = self.on_sketch(sx, sy) else { return best.1 };
         for i in 0..self.sketch_doc().circle_count() {
+            if self.hidden_aux(Sel::Circle(i)) {
+                continue;
+            }
             let (c, r) = self.sketch_doc().circle(i);
             let d = (dist(m, c) - r).abs() * self.view.scale(self.size.0, self.size.1);
             // the point of the circle nearest to the mouse
@@ -1872,6 +1890,9 @@ impl App {
                 self.drag = Drag::None;
                 self.click = None;
                 if self.typing_name() || !crate::panels::middle(self) {
+                    if self.line_middle_end() {
+                        return;
+                    }
                     self.key('\n');
                 }
                 return;
@@ -1995,6 +2016,9 @@ impl App {
                     self.measure_start();
                 }
             }
+            return;
+        }
+        if self.move_takes_sketch(sx, sy) {
             return;
         }
         self.select_at(sx, sy, true);
@@ -2873,6 +2897,7 @@ impl App {
             return;
         }
         self.mouse = (sx, sy);
+        self.notice.clear();
         self.tip_off = self.tip_spot();
         if button == "left" && self.hold_waits() {
             self.hold_end();
@@ -3101,6 +3126,7 @@ impl App {
         let cmd = self.draw_poly();
         self.pending.clear();
         self.run(&cmd);
+        self.line_new();
     }
 
     pub fn wheel(&mut self, notches: f64) {
@@ -3251,6 +3277,7 @@ impl App {
         self.sel = Sel::None;
         self.sel_more.clear();
         self.typed.clear();
+        self.line_new();
     }
 
     // a new sketch on the selected flat face; what is pulled from it is a part of its own
@@ -3272,6 +3299,7 @@ impl App {
             return;
         }
         self.tip_off = self.tip_spot();
+        self.notice.clear();
         // a key ends a playing animation and does nothing else
         if crate::addons::sheet::unfold_play::finish(self) {
             return;
@@ -3372,6 +3400,7 @@ impl App {
                     let cmd = self.pending.iter().fold(String::from("chain points"), |s, p| format!("{s} {} {}", p[0], p[1]));
                     self.pending.clear();
                     self.run(&cmd);
+                    self.line_new();
                 } else if self.tool != Tool::Select {
                     self.tool(Tool::Select);
                 } else {
@@ -3563,6 +3592,7 @@ impl App {
                 self.run("undo");
                 self.forget();
             }
+            '\x7f' if self.delete_drawn() => {}
             '\x7f' => {
                 if self.delete_picked() || self.delete_chosen() {
                     // faces first; a part goes when it was picked in the tree
@@ -3614,6 +3644,7 @@ impl App {
             }
             '\u{e03d}' => self.mesh_lines_next(),
             '\u{e037}' => self.note = String::from("shaded with edges: the only look of the view today (Render is not built yet)"),
+            c if self.show_key(c) => {}
             _ => {}
         }
     }
@@ -3657,6 +3688,7 @@ impl App {
             Ok(()) => format!("saved {file}.step in {}: one file, every part at its place{warning}", crate::places::exports(&dir).display()),
             Err(e) => format!("! not saved: {e}"),
         };
+        self.say_thread(node, false);
     }
 
     /// one STEP file where the person wants it: a part alone, an assembly or the whole project (stl.rs)
@@ -3701,6 +3733,7 @@ impl App {
             (false, 0) => format!("saved {} in {}", made.join(", "), crate::places::exports(&dir).display()),
             (false, n) => format!("saved {} in {}; {n} without a body skipped", made.join(", "), crate::places::exports(&dir).display()),
         } + &warning;
+        self.say_thread(Some(node), false);
     }
 
     /// commands split by ';': those of the project, and for tests: size w h, click x y,
@@ -3837,6 +3870,7 @@ impl App {
                 let text = crate::stepasm::write(&self.project, &self.lib, &self.set, None, "Project", &self.export_turn()).map_err(|e| left.as_ref().map_or(e.clone(), |l| format!("{e}; {l}")))?;
                 std::fs::write(&file, &text).map_err(|e| format!("{file}: {e}"))?;
                 self.note = crate::export_said::step(&file, "every part that is shown", &text) + &left.map_or(String::new(), |l| format!("; {l}")) + &failed.map_or(String::new(), |w| format!("   ! {w}"));
+                self.say_thread(None, false);
             }
             "stlall" => {
                 let file = crate::pairs::file_of(cmd)?;
@@ -3860,6 +3894,7 @@ impl App {
                     let text = crate::step_paint::step_text(&self.project, node, &self.lib, &self.set, &self.project.nodes[node].name).ok_or("step: the row has no body")?;
                     std::fs::write(&file, &text).map_err(|e| format!("{file}: {e}"))?;
                     self.note = crate::export_said::step(&file, &self.project.nodes[node].name, &text) + &warning.map_or(String::new(), |w| format!("   ! {w}"));
+                    self.say_thread(Some(node), false);
                 }
             }
             // a value of the look that is wrong stops the script

@@ -322,6 +322,11 @@ const DEFAULTS: &[(&str, &str, &str)] = &[
     ("keys.view_fit", "Home", "show the whole active part"),
     ("keys.command_line", "F4", "opens the command line at the bottom of the window (every command of docs/commands.md can be typed there)"),
     ("keys.mark", "", "a named point in the open sketch, for fix and join"),
+    ("view.show_axes", "on", "off: the axes of the world are not drawn (set view.show_axes on|off, button Axes in View > Show)"),
+    ("view.show_sizes", "on", "off: the numbers of the sizes are not written on the lines and circles of a sketch (set view.show_sizes on|off, button Sizes in View > Show)"),
+    ("view.show_sketches", "on", "off: sketches are not drawn among the bodies and cannot be clicked there; a sketch that is drawn in or pulled is shown all the same (set view.show_sketches on|off, button Sketches in View > Show)"),
+    ("view.show_aux", "on", "off: auxiliary, centre and helper lines of sketches are not drawn (set view.show_aux on|off, button Aux lines in View > Show)"),
+    ("mouse.tab_wheel", "normal", "the wheel over the tabs of the ribbon: normal = wheel down goes to the next tab to the right; inverted = to the left. It turns only this (set mouse.tab_wheel normal|inverted)"),
 ];
 
 /// the action of keys.<name> as the letter app.rs knows it by

@@ -6,8 +6,8 @@
 // From left to right: [<] tabs [>] ... version | set list | fold. A tab of the set default is at
 // least layout.tab_width wide (as before); in a compact set (captions in a strip: the set direct)
 // a tab is as wide as its name and a padding. When the tabs do not fit before the set list, an
-// arrow at each end of their room scrolls them (so does the wheel over the strip); the tab that
-// is shown is scrolled into view when it changes.
+// arrow at each end of their room scrolls them; the tab that is shown is scrolled into view when
+// it changes. The wheel over the strip goes from tab to tab.
 use crate::app::App;
 use crate::icons_paint::mix;
 use crate::letters::wide;
@@ -17,7 +17,7 @@ use crate::view::Canvas;
 /// the width of one scroll arrow at an end of the tabs
 #[allow(dead_code)]
 pub(crate) const STRIP_ARROW: f64 = crate::gui_numbers::default::ribbon::strip_arrow;
-/// how far one notch of the wheel or one click on an arrow scrolls the tabs
+/// how far one click on an arrow scrolls the tabs
 #[allow(dead_code)]
 const STEP: f64 = crate::gui_numbers::default::ribbon::scroll_step;
 
@@ -129,12 +129,23 @@ impl App {
         self.tab_scroll = off.clamp(0.0, self.most_scroll());
     }
 
-    /// the wheel over the tab strip scrolls the tabs. true: used
+    /// the wheel over the tab strip goes to the next or the previous tab, one tab a notch: wheel down (towards the person)
+    /// to the right; the setting mouse.tab_wheel inverted turns only this round. A tab that did not fit is scrolled into
+    /// view. true: used
     pub(crate) fn strip_wheel(&mut self, notches: f64) -> bool {
-        if self.mouse.1 >= self.set.n("layout.tabs_height") || self.strip_arrows().is_none() {
+        if self.mouse.1 >= self.set.n("layout.tabs_height") {
             return false;
         }
-        self.tab_scroll = (self.tab_offset() - notches * gn!(ribbon.scroll_step)).clamp(0.0, self.most_scroll());
+        let way = if self.set.s("mouse.tab_wheel") == "inverted" { 1.0 } else { -1.0 };
+        // (a touchpad sends parts of a notch: they add up)
+        self.tab_wheel += way * notches;
+        let steps = self.tab_wheel.trunc();
+        self.tab_wheel -= steps;
+        let last = self.ribbon.layout.tabs.len().saturating_sub(1);
+        let to = (self.tab_now() as f64 + steps).clamp(0.0, last as f64) as usize;
+        if steps != 0.0 && to != self.tab_now() {
+            self.show_tab(to);
+        }
         true
     }
 
@@ -148,7 +159,7 @@ impl App {
         let ((bx, by, bw, bh), _) = self.set_box();
         if inside((bx, by, bw, bh)) {
             let names = crate::ribbon_sets::names(self);
-            self.popup_open_w("ribbon", names, Some(bw.max(160.0)));
+            self.popup_open_under("ribbon", names, Some(bw.max(160.0)), bx, by + bh);
             return;
         }
         if let Some((left, right)) = self.strip_arrows() {

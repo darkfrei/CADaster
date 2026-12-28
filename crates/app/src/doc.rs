@@ -22,6 +22,8 @@ pub(crate) use doc_face::Replays;
 mod doc_fillet;
 #[path = "doc_delete.rs"]
 mod doc_delete;
+#[path = "doc_pieces.rs"]
+mod doc_pieces;
 #[path = "doc_join.rs"]
 mod doc_join;
 #[path = "doc_lean.rs"]
@@ -443,7 +445,8 @@ impl Step {
         self.closed.iter().find_map(|c| match c {
             Closed::Open(p) if self.lines_of(p).iter().any(|&l| !self.straight(l)) => None,
             Closed::Open(p) => {
-                let flags: Vec<bool> = self.lines_of(p).iter().map(|&l| self.aux_lines[l] != 0).collect();
+                // (in the order of the points: a chain left by a deleted line need not count its lines in that order)
+                let flags: Vec<bool> = p.windows(2).map(|w| self.lines_of(p).iter().any(|&l| self.lines[l] == [w[0], w[1]] && self.aux_lines[l] != 0)).collect();
                 let from = flags.iter().position(|a| !a)?;
                 let to = flags[from..].iter().position(|a| *a).map_or(flags.len(), |n| from + n);
                 Some(p[from..=to.min(p.len() - 1)].iter().map(|&i| self.sk.at(i)).map(|q| [q.0, q.1]).collect())
@@ -1473,8 +1476,14 @@ impl Doc {
     /// a sketch for drawing: its plane, its lines and its circles
     #[allow(clippy::type_complexity)]
     pub fn drawn(&self) -> (Frame, Vec<([f64; 2], [f64; 2])>, Vec<([f64; 2], f64)>) {
+        self.drawn_with(true)
+    }
+
+    /// the same, with the auxiliary lines and circles or without them
+    #[allow(clippy::type_complexity)]
+    pub(crate) fn drawn_with(&self, aux: bool) -> (Frame, Vec<([f64; 2], [f64; 2])>, Vec<([f64; 2], f64)>) {
         let s = self.step();
-        (self.frame(), (0..s.lines.len()).flat_map(|i| s.side(i).points(num!(angle.mesh_step.model_arc_step)).windows(2).map(|w| (w[0], w[1])).collect::<Vec<_>>()).collect(), (0..s.circles.len()).map(|i| s.circle(i)).collect())
+        (self.frame(), (0..s.lines.len()).filter(|&i| aux || self.line_state(i) == 0).flat_map(|i| s.side(i).points(num!(angle.mesh_step.model_arc_step)).windows(2).map(|w| (w[0], w[1])).collect::<Vec<_>>()).collect(), (0..s.circles.len()).filter(|&i| aux || self.circle_state(i) == 0).map(|i| s.circle(i)).collect())
     }
 
     /// the closed outlines of the open sketch as separate pieces: each an outer outline
@@ -2497,6 +2506,7 @@ impl Doc {
             "fillet" => self.fillet_words(args),
             "deface" => self.delete_words(args),
             "shiftface" => self.move_words(args),
+            "delpiece" => self.delete_pieces(args),
             "clear" => {
                 let old = self.step().clone();
                 *self.step_mut() = Step::new(old.frame, &old.plane, old.op);

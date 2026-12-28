@@ -96,7 +96,7 @@ pub(crate) struct Filling {
 #[allow(dead_code)]
 const FIELD: f64 = crate::gui_numbers::default::panel::field_row;
 const TABS_AT: f64 = 30.0;
-const TAB_H: f64 = 22.0;
+pub(crate) const TAB_H: f64 = 22.0;
 
 pub(crate) static PANEL: Panel = Panel {
     name: "form",

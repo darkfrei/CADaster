@@ -494,6 +494,16 @@ pub(crate) const VERBS: &[Verb] = &[
     ], NONE, &[], "takes a named point away", "sketch:remove_mark { name = \"A\" }"),
     verb!("sketch":"clear", "clear", [], &[IN_SKETCH], NONE, &[], "empties the sketch", "sketch:clear {}"),
     verb!("sketch":"regions", "regions", [], &[IN_SKETCH], NONE, &[], "a question: the outlines and the regions of the sketch", "sketch:regions {}"),
+    // (the lines or the circles must be said: `delete` alone is row:delete)
+    verb!("sketch":"delete_lines", "delete", [], &[
+        must("lines", Wholes, Old::As("line"), "their numbers, from 0"),
+        may("circles", Wholes, Old::As("circle"), "circles that go with them"),
+        IN_SKETCH,
+    ], NONE, &[], "deletes lines and arcs of the sketch", "sketch:delete_lines { lines = {0, 1} }"),
+    verb!("sketch":"delete_circles", "delete", [], &[
+        must("circles", Wholes, Old::As("circle"), "their numbers, from 0"),
+        IN_SKETCH,
+    ], NONE, &[], "deletes circles of the sketch", "sketch:delete_circles { circles = {0} }"),
     // ---- body
     verb!("body":"extrude", "extrude", [], &[
         may("height", Num, Old::As("height"), "mm; below 0 to the other side"),
@@ -971,6 +981,7 @@ pub(crate) const VERBS: &[Verb] = &[
     verb!("ribbon":"less", "ribbon less $state", [], &[STATE], NONE, &[], "only the main tools", "ribbon:less { state = \"on\" }"),
     verb!("ribbon":"fold", "ribbon fold $state", [], &[STATE], NONE, &[], "only the tabs stay", "ribbon:fold { state = \"switch\" }"),
     verb!("ribbon":"reset", "ribbon reset $set", [], &[must("set", Text, Old::Here, "its name")], NONE, &[], "the built-in layout again", "ribbon:reset { set = \"direct\" }"),
+    verb!("ribbon":"buttons", "ribbon list $set", [], &[may("set", Text, Old::Here, "of this set; left out: the one shown")], NONE, &[], "a question: every button of a set", "ribbon:buttons {}"),
     // ---- tables of the program
     verb!("table":"tables", "table", [], &[], NONE, &[], "a question: the tables", "table:tables {}"),
     verb!("table":"list", "table $table list", [], &[TABLE], NONE, &[], "a question: its rows", "table:list { table = \"thickness\" }"),

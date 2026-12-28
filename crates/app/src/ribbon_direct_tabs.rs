@@ -3,7 +3,7 @@
 // menu. A tool CADaster has is mapped to its action or command; the rest is `soon` with a tip
 // that says what it will do. The builders and the group Utilities are in ribbon_direct.rs.
 use crate::ribbon::{Entry, Size};
-use crate::ribbon_direct::{ic, line, list_row, main, more, run, soon, soon_line, ui, ui_icon, ui_line, utilities, with_menu, ASSEMBLY, MIRROR_COPY};
+use crate::ribbon_direct::{ic, line, list_row, main, more, run, soon, soon_line, ui, ui_as, ui_icon, ui_line, utilities, with_menu, ASSEMBLY, MIRROR_COPY};
 
 /// the three base sketches at the origin and, in the menu of the first, the other ways to make a sketch (a
 /// sketch is its plane: there are no planes without one). `others`: with that menu (the tab
@@ -48,6 +48,8 @@ pub(crate) fn modeling(o: &mut Vec<Entry>) {
     // New
     let g = "New";
     base_sketches(o, t, g, false);
+    // (New > Sketch, as New > Part beside it: with the word New in it the tab did not fit into 1600 pixels)
+    ui_as(o, t, g, "sketch.new", "Sketch", Row);
     ui_icon(o, t, g, "new.part", "Part", ic("new.part", "tree.part"), Row);
     main(o);
     run(o, t, g, "Assembly", ic("new.assembly", "tree.assembly"), ASSEMBLY, "macro new-assembly", Row);
@@ -416,11 +418,11 @@ pub(crate) fn view(o: &mut Vec<Entry>) {
     soon(o, t, g, "Hidden edges", ic("show.hidden", "view.wire"), "hidden edges dashed on or off", Icon);
     soon(o, t, g, "Wire", ic("show.wire", "view.wire"), "the bodies as wire only", Icon);
     soon(o, t, g, "Workplanes", ic("show.planes", "tree.plane"), "workplanes on or off", Icon);
-    soon(o, t, g, "Sketches", ic("show.sketches", "tree.sketch_in_part"), "the sketches among the bodies on or off", Icon);
-    soon(o, t, g, "Auxiliary lines", ic("show.aux", "sketch.aux"), "auxiliary and helper lines on or off", Icon);
+    ui_icon(o, t, g, "view.show_sketches", "Sketches", ic("show.sketches", "tree.sketch_in_part"), Icon);
+    ui_icon(o, t, g, "view.show_aux", "Auxiliary lines", ic("show.aux", "sketch.aux"), Icon);
     ui_icon(o, t, g, "aids.grid", "Grid", ic("show.grid", "aids.grid"), Icon);
     ui_icon(o, t, g, "aids.snap", "Snap", ic("show.snap", "aids.snap"), Icon);
     ui_icon(o, t, g, "view.section", "Section", ic("show.section", "view.section"), Icon);
-    soon(o, t, g, "Axes", ic("show.axes", "view.up_axis"), "the axes of the world on or off", Icon);
-    soon(o, t, g, "Sizes", ic("show.sizes", "sketch.dimension"), "the sizes of the sketch on or off", Icon);
+    ui_icon(o, t, g, "view.show_axes", "Axes", ic("show.axes", "view.up_axis"), Icon);
+    ui_icon(o, t, g, "view.show_sizes", "Sizes", ic("show.sizes", "sketch.dimension"), Icon);
 }

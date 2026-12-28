@@ -71,6 +71,14 @@ pub(crate) fn picked(app: &App) -> Result<(), &'static str> {
     }
 }
 
+/// Delete: a row, or a line or circle that is selected in the open sketch
+pub(crate) fn picked_or_drawn(app: &App) -> Result<(), &'static str> {
+    match app.mode == crate::app::Mode::Sketch && app.sel != crate::app::Sel::None {
+        true => Ok(()),
+        false => picked(app),
+    }
+}
+
 // ---------------------------------------------------------------- switches
 
 /// the words on, off and switch: the new state, or None for another word

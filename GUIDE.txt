@@ -1,4 +1,4 @@
-CADaster 0.0.100   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.101   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
@@ -37,6 +37,12 @@ I WANT TO ...                          -> READ
   work by typed commands or scripts    -> docs\commands.md
   write a project as code, parameters  -> New in 0.0.99 (CADaster Code)
   pictures of parts, an atlas          -> guides\pictures.md ; New in 0.0.96 (pictures)
+
+New in 0.0.101: an open line, Delete in a sketch, what is shown
+  - To draw an open line: draw the pieces and click the middle button (or press Esc).
+  - To take one side out of an outline: select it in the open sketch and press Delete. Draw the side again, or use what is left as open chains.
+  - To have a cleaner view: View > Show switches axes, sizes, sketches and auxiliary lines. The sketch you draw in is always shown.
+  - A bolt or nut with its real thread: save STL. STEP holds the smooth one; the answer says so.
 
 New in 0.0.100: the look of the window
   The look of the window. Everything that can be pressed stands out of its ground, everything you type into lies in. The field that

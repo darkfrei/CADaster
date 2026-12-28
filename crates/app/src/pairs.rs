@@ -1805,6 +1805,11 @@ pub(crate) fn normalize(cmd: &str, c: &Ctx) -> Result<Option<Norm>, String> {
         return crate::project::parts_line(if name == "part" { "part set" } else { "replace" }, &args[usize::from(name == "part")..], c).map(Some);
     }
     // faces of a body, not rows of the tree (deleting.rs)
+    // lines and circles of the open sketch (mends.rs, doc_pieces.rs)
+    if name == "delpiece" || (name == "delete" && args.first().is_some_and(|a| matches!(a.as_str(), "line" | "circle"))) {
+        let words = args.join(" ");
+        return Ok(Some(Norm { canon: format!("delete {words}"), pos: format!("delpiece {words}"), defaults: vec![] }));
+    }
     if name == "deface" || (name == "delete" && crate::deleting::is_ours(args)) {
         return crate::deleting::line(args).map(Some);
     }

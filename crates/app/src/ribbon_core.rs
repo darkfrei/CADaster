@@ -149,6 +149,18 @@ pub(crate) fn register(r: &mut Registry) {
     r.add(Action::new("view.seams", "Seams", icon_or("show.edges", "view.wire"), '\u{e039}',
         "draw and pick the seam edges of round faces (command set view.seams on|off)")
         .lit(|a: &App| a.seams_on()));
+    r.add(Action::new("view.show_axes", "Axes", icon_or("show.axes", "view.up_axis"), '\u{e0d4}',
+        "the axes of the world shown or hidden (command set view.show_axes on|off)")
+        .lit(|a: &App| a.shows(crate::mends::SHOW_AXES)));
+    r.add(Action::new("view.show_sizes", "Sizes", icon_or("show.sizes", "sketch.dimension"), '\u{e0d5}',
+        "the numbers of the sizes on a sketch shown or hidden (command set view.show_sizes on|off)")
+        .lit(|a: &App| a.shows(crate::mends::SHOW_SIZES)));
+    r.add(Action::new("view.show_sketches", "Sketches", icon_or("show.sketches", "tree.sketch_in_part"), '\u{e0d6}',
+        "the sketches among the bodies shown or hidden; the one you draw in is always shown (command set view.show_sketches on|off)")
+        .lit(|a: &App| a.shows(crate::mends::SHOW_SKETCHES)));
+    r.add(Action::new("view.show_aux", "Aux lines", icon_or("show.aux", "sketch.aux"), '\u{e0d7}',
+        "auxiliary, centre and helper lines shown or hidden (command set view.show_aux on|off)")
+        .lit(|a: &App| a.shows(crate::mends::SHOW_AUX)));
     r.add(Action::new("view.mesh_lines", "Mesh", icon_or("show.wire", "view.wire"), '\u{e03d}',
         "draw the triangles over the bodies: those of an STL file, once more: those of the picture, once more: none (command set view.mesh_lines off|stl|screen)")
         .lit(|a: &App| a.mesh_lines().is_some()));
@@ -179,7 +191,7 @@ pub(crate) fn register(r: &mut Registry) {
     // functions that only other sets than default place (0.0.45): the default set stays as it was
     r.add(Action::new("edit.delete", "Delete", icon_or("util.delete", "tree.error_row"), '\x7f',
         "delete the row that was clicked last (Undo brings it back)")
-        .usable(crate::ribbon_more::picked));
+        .usable(crate::ribbon_more::picked_or_drawn));
     r.add(Action::new("rows.copy", "Copy", icon_or("struct.copy", "model.copy"), '\u{e030}',
         "a copy of the selected rows: a part of its own, no tie to the first; of an assembly: its tree with instances of its parts (command copy)")
         .usable(crate::ribbon_more::selected));
@@ -319,6 +331,10 @@ pub(crate) fn register(r: &mut Registry) {
     r.place("View", "Look", "view.corner");
     r.place("View", "Look", "view.fit");
     r.place("View", "Look", "view.section");
+    r.place_small("View", "Show", "view.show_axes");
+    r.place_small("View", "Show", "view.show_sizes");
+    r.place_small("View", "Show", "view.show_sketches");
+    r.place_small("View", "Show", "view.show_aux");
     r.place("View", "Detail", "detail.holes");
     r.place("View", "Detail", "detail.sinks");
     r.place("View", "Detail", "detail.chamfers");

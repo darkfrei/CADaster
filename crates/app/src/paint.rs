@@ -293,10 +293,16 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
         if self.project.sketch_open() && !self.project.visible(self.project.open) {
             return;
         }
+        if !self.open_sketch_seen() {
+            return;
+        }
         let sketch = self.mode == Mode::Sketch;
         let color = |picked: bool| if picked { self.col("selected") } else { self.col("sketch") };
         // an auxiliary thing is dash-dot in the colour of the helper lines (thin); a real one is solid
         for i in 0..self.sketch_doc().line_count() {
+            if self.hidden_aux(Sel::Line(i)) {
+                continue;
+            }
             let way = self.sketch_doc().line_points(i);
             match self.sketch_doc().line_aux(i) {
                 true => self.dash_chain(c, &way, if sketch && self.is_selected(Sel::Line(i)) { self.col("selected") } else { self.col("helper_line") }, self.sketch_doc().line_state(i) == 2),
@@ -304,6 +310,9 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
             }
         }
         for i in 0..self.sketch_doc().circle_count() {
+            if self.hidden_aux(Sel::Circle(i)) {
+                continue;
+            }
             let (o, r) = self.sketch_doc().circle(i);
             match self.sketch_doc().circle_aux(i) {
                 true => self.dash_chain(c, &self.ring(o, r), if sketch && self.is_selected(Sel::Circle(i)) { self.col("selected") } else { self.col("helper_line") }, self.sketch_doc().circle_state(i) == 2),
@@ -319,22 +328,25 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
         }
         // helper lines run over the whole piece of the plane
         let far = self.plane_half() * 3.0;
-        for (p, d) in self.sketch_doc().aux() {
+        for (p, d) in self.sketch_doc().aux().iter().filter(|_| self.shows(crate::mends::SHOW_AUX)) {
             self.dash_chain(c, &[[p[0] - d[0] * far, p[1] - d[1] * far], [p[0] + d[0] * far, p[1] + d[1] * far]], self.col("helper_line"), false);
         }
-        if !sketch {
+        if !sketch || !self.shows(crate::mends::SHOW_SIZES) {
             return;
         }
         let tone = |set: bool| if set { self.col("size_set") } else { self.col("text_dim") };
         for i in 0..self.sketch_doc().line_count() {
             let (a, b) = self.sketch_doc().line(i);
-            if self.sketch_doc().curve_kind(i).is_some() {
+            if self.sketch_doc().curve_kind(i).is_some() || self.hidden_aux(Sel::Line(i)) {
                 continue;
             }
             let size = self.sketch_doc().arc_radius(i).map_or_else(|| short(dist(a, b)), |r| format!("R{}", short(r)));
             self.label(c, self.sketch_doc().line_middle(i), &size, tone(self.sketch_doc().line_sized(i)));
         }
         for i in 0..self.sketch_doc().circle_count() {
+            if self.hidden_aux(Sel::Circle(i)) {
+                continue;
+            }
             let (o, r) = self.sketch_doc().circle(i);
             self.label(c, o, &format!("D{}", short(r * 2.0)), tone(self.sketch_doc().circle_sized(i)));
         }
@@ -1175,7 +1187,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
         let [below, above, margin, part] = self.plane_numbers();
         let open = self.project.sketch_open().then_some(self.project.open);
         match open {
-            Some(i) if self.project.visible(i) => {
+            Some(i) if self.project.visible(i) && self.open_sketch_seen() => {
                 let d = self.sketch_doc();
                 self.plane(&mut c, &self.sketch_frame(), d.plane_box(below, above, margin, part), &format!("{} on {}", d.name, d.plane_name()), true)
             }
@@ -1184,7 +1196,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
         }
         for (i, node) in self.project.nodes.iter().enumerate() {
             let Kind::Part(d) = &node.kind else { continue };
-            if !d.free || Some(i) == open || !self.project.visible(i) || d.line_count() + d.circle_count() > 0 {
+            if !d.free || Some(i) == open || !self.project.visible(i) || d.line_count() + d.circle_count() > 0 || !self.shows(crate::mends::SHOW_SKETCHES) {
                 continue;
             }
             self.plane(&mut c, &self.frame_of(i), [-below, -below, above, above], &node.name, false)
@@ -1203,7 +1215,9 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
             }
         }
         c.on = None;
-        c.axes(&self.view, self.plane_half() * 0.6, [self.col("axis_x"), self.col("axis_y"), self.col("axis_z")]);
+        if self.shows(crate::mends::SHOW_AXES) {
+            c.axes(&self.view, self.plane_half() * 0.6, [self.col("axis_x"), self.col("axis_y"), self.col("axis_z")]);
+        }
         c.on = self.slope(&self.sketch_frame());
         self.sketch(&mut c);
         self.regions_paint(&mut c);
@@ -1232,6 +1246,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
         crate::settings_window::paint(self, &mut c);
         // a list that was opened from the settings window lies on top of it
         self.popup_paint(&mut c);
+        self.notice_paint(&mut c);
         // the help box, the row editor and the question of a table list (panel_head.rs)
         self.frame_paint(&mut c);
         self.overlay_paint(&mut c);

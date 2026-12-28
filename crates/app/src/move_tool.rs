@@ -126,6 +126,31 @@ impl App {
         self.note = String::from(if self.movers().is_empty() { "move: click a part (Shift+click adds more), then drag an arrow or a ball" } else { "move: drag an arrow or a ball, or type numbers in the panel" });
     }
 
+    /// a click in the view with Move on, on a line or circle of a sketch: that sketch is selected, as a click on its row in
+    /// the tree does it (Ctrl or Shift: added, or taken out). true: used
+    pub(crate) fn move_takes_sketch(&mut self, sx: f64, sy: f64) -> bool {
+        if !self.move_open() {
+            return false;
+        }
+        let Some(node) = self.sketch_under(sx, sy) else { return false };
+        (self.face, self.chosen.faces) = (None, vec![]);
+        match self.picks.iter().position(|p| *p == node) {
+            _ if !(self.ctrl || self.shift) => self.picks = vec![node],
+            Some(at) => {
+                self.picks.remove(at);
+            }
+            None => self.picks.push(node),
+        }
+        self.picked = self.picks.last().copied();
+        self.pull_follows();
+        self.show_in_tree(node);
+        self.note = match self.picks.is_empty() {
+            true => String::from("nothing selected"),
+            false => format!("move: {} selected; drag an arrow or a ball, or type numbers in the panel", self.selected_words()),
+        };
+        true
+    }
+
     /// the tool was opened (or another command came in between): Cancel goes back to here
     pub(crate) fn move_begin(&mut self) {
         (self.mv.from, self.mv.poses) = (self.project.recipe().len(), self.project.poses());

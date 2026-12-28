@@ -4,6 +4,7 @@ S = Sonnet, O = Opus. Size: S hours, M a day, L several days. "after" = steps ne
 1. [S L] Window faults you hit (paused packet) {B1, B2, B4, B7, B10, B13, B14, B17, B19, P8}  
 2. [O L] DONE = version 0.0.99: `.cdc` code files {A1, old 17}  
 3. [S L] Quick wins, show switches, "Delete" on a part row, the undo crash; sketch refusals {B15, W.c, W.h, KF10, S.d} (after 1)
+1a. [S M] NEXT FOR THE SONNET (owner, 2026-12-28): 20 different toy bricks and a small assembly made by USING the program, with a record of every tool and value; from it the first `.cdc` {F.bricks first slice, A4} (after 1)
 3a. [O L] NEXT FOR THE OPUS (owner, 2026-12-28): sketches made right: Line/Arc, Delete, one Move, regions for pulling; then origin lines, U and V {B1, B7, B13, B3, B5} (after 20)  
 4. [O M] Two-spiral vases that fail at whole sections (paused) {KF3} (after 2)  
 5. [S M] Measure build times, test script, built files; a look sheet and the sketching study (documents only) {P5a, B20a, B8} (after 1) -- then DEBTS DAY 1  

@@ -5,6 +5,7 @@ S = Sonnet, O = Opus. Size: S hours, M a day, L several days. "after" = steps ne
 2. [O L] DONE = version 0.0.99: `.cdc` code files {A1, old 17}  
 3. [S L] Quick wins, show switches, "Delete" on a part row, the undo crash; sketch refusals {B15, W.c, W.h, KF10, S.d} (after 1)
 1a. [S M] NEXT FOR THE SONNET (owner, 2026-12-28): 20 different toy bricks and a small assembly made by USING the program, with a record of every tool and value; from it the first `.cdc` {F.bricks first slice, A4} (after 1)
+1b. [S M] THEN: key sets: several sets of keys and mouse; the first new one, "direct", as the owner knows it {W.j} (after 1a)
 3a. [O] SKETCHING, by docs/plan-sketching.md (owner, 2026-12-28), one version each: S1 what he complained of (chain of lines and arcs, Delete, one Move, regions, the one arrow of a pull) -> S2 the guide while drawing (numbers at the cursor, marks of what is caught, lock and skip) -> S3 the ways of Line, the tool Point -> S4 arcs, circles, helper lines -> S5 the check of an outline with marks -> S6 change (trim, stretch, round a corner) -> S7 the rest {B1, B7, B13, B11n, B3, B5, S.a, S.b, S.e to S.j} (S1 after 20)
 4. [O M] Two-spiral vases that fail at whole sections (paused) {KF3} (after 2)  
 5. [S M] Measure build times, test script, built files; a look sheet and the sketching study (documents only) {P5a, B20a, B8} (after 1) -- then DEBTS DAY 1  

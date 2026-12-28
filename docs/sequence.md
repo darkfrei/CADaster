@@ -3,7 +3,8 @@ S = Sonnet, O = Opus. Size: S hours, M a day, L several days. "after" = steps ne
 
 1. [S L] Window faults you hit (paused packet) {B1, B2, B4, B7, B10, B13, B14, B17, B19, P8}  
 2. [O L] DONE = version 0.0.99: `.cdc` code files {A1, old 17}  
-3. [S L] Quick wins, show switches, "Delete" on a part row, the undo crash; origin lines, U and V, sketch refusals {B15, W.c, W.h, KF10, B3, B5, S.d} (after 1)  
+3. [S L] Quick wins, show switches, "Delete" on a part row, the undo crash; sketch refusals {B15, W.c, W.h, KF10, S.d} (after 1)
+3a. [O L] NEXT FOR THE OPUS (owner, 2026-12-28): sketches made right: Line/Arc, Delete, one Move, regions for pulling; then origin lines, U and V {B1, B7, B13, B3, B5} (after 20)  
 4. [O M] Two-spiral vases that fail at whole sections (paused) {KF3} (after 2)  
 5. [S M] Measure build times, test script, built files; a look sheet and the sketching study (documents only) {P5a, B20a, B8} (after 1) -- then DEBTS DAY 1  
 6. [O L] Nothing else is merged meanwhile. Each feature declares its own things; the four big files split {P1, P4, P9} (after 2, 4, 5)  

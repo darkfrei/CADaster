@@ -74,6 +74,10 @@ pub(crate) fn copy_aside(path: &Path) -> std::io::Result<String> {
 
 /// why this text is no project this program can read (before any line of it is run)
 pub(crate) fn unreadable(text: &str) -> Option<String> {
+    // (commands space:verb { ... }: a text that is not whole is not opened)
+    if crate::verbs_files::is_new(text) {
+        return crate::verbs_files::unreadable(text);
+    }
     let format = text.lines().next()?.trim().strip_prefix("# CADaster project, format ")?;
     match format.split(|c: char| !c.is_ascii_digit()).next().and_then(|n| n.parse::<u32>().ok()) {
         Some(1) => Some(String::from("a project from before 0.0.52: sketches, parts and planes were kept in another way then, it cannot be opened (a new project is empty)")),
@@ -211,6 +215,10 @@ impl App {
     /// project.cadaster goes to project-old.cadaster; an error: it could not be kept, so nothing
     /// may take its place
     pub(crate) fn keep_old(&self) -> Result<(), String> {
+        // (a script that is run again: the project before it is its own, and the one that is kept stays)
+        if crate::code::held(&self.code).again.is_some() {
+            return Ok(());
+        }
         let Some(path) = &self.home else { return Ok(()) };
         let said = |e: std::io::Error| format!("the open project could not be kept as project-old.cadaster: {e}");
         match std::fs::read(path) {
@@ -226,7 +234,7 @@ impl App {
         match &all[..] {
             [] => String::new(),
             [(line, why)] => format!("; WHAT IS SHOWN IS UNFINISHED: 1 line was refused and is kept in the project, marked: \"{line}\" ({why})"),
-            [(line, why), ..] => format!("; WHAT IS SHOWN IS UNFINISHED: {} lines were refused and are kept in the project, marked (the command refused lists them), the first: \"{line}\" ({why})", all.len()),
+            [(line, why), ..] => format!("; WHAT IS SHOWN IS UNFINISHED: {} lines were refused and are kept in the project, marked (the command refused lists them). Look at the first one, the others may only follow from it: \"{line}\" ({why})", all.len()),
         }
     }
 

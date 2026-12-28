@@ -399,13 +399,23 @@ impl App {
         TABS_AT + mode_tabs(0.0, 0.0, &self.form_tabs()).1 + 6.0
     }
 
+    /// these texts into the fields of the open mode, and the last of them is the marked one
+    pub(crate) fn form_fill(&mut self, v: &[String]) {
+        if let Some(f) = self.panel.get_mut::<Filling>() {
+            for (k, v) in v.iter().enumerate().take(f.values[f.mode].len()) {
+                f.values[f.mode][k] = v.clone();
+                (f.now, f.fresh) = (k, true);
+            }
+        }
+    }
+
     fn form_about(&self) -> Vec<String> {
         self.filling().map_or(vec![], |f| crate::panel_head::wrap(f.tool.modes[f.mode].about, ((gn!(panel.width) - 20.0) / CHAR_W as f64) as usize))
     }
 
     fn form_tall(&self) -> f64 {
         let n = self.filling().map_or(0, |f| f.tool.modes[f.mode].fields.len());
-        self.form_top() + n as f64 * gn!(panel.field_row) + self.form_about().len() as f64 * 16.0 + 12.0
+        self.form_top() + n as f64 * gn!(panel.field_row) + self.form_about().len() as f64 * 16.0 + 12.0 + self.params_tall()
     }
 
     /// the box of field k
@@ -424,6 +434,9 @@ impl App {
             return true;
         }
         let n = self.filling().map_or(0, |f| f.tool.modes[f.mode].fields.len());
+        if self.params_press(sy, y + self.form_tall() - self.params_tall() - 4.0) {
+            return true;
+        }
         let hit = (0..n).find(|k| sy >= self.form_box(*k).1 && sy < self.form_box(*k).1 + 22.0);
         let Some(k) = hit else { return true };
         let Some(f) = self.panel.get_mut::<Filling>() else { return true };
@@ -585,6 +598,7 @@ impl App {
         for (k, l) in self.form_about().iter().enumerate() {
             c.letters(x as isize + 10, (y + below) as isize + 16 * k as isize, l, self.col("text_dim"));
         }
+        self.params_paint(c, x, y + tall - self.params_tall() - 4.0);
         // the point that was clicked or typed, as a cross in space
         for (k, d) in m.fields.iter().enumerate().filter(|(_, d)| matches!(d.kind, Kind::Space | Kind::Own)) {
             if k > 0 && m.fields[k - 1].word == d.word {

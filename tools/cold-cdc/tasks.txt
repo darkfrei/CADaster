@@ -1,0 +1,12 @@
+1. A plate 80 x 50 mm, params.thickness = 6 mm thick, on the XY plane, one corner at the origin.
+2. A plate 100 x 60 x 8 mm with one corner at the origin; in its top face a round pocket of radius 4 mm, 2 mm deep, centre at x = 40, y = 25.
+3. A block 40 x 30 x 20 mm (20 high). Round its four upright edges with radius 3.
+4. A solid vase whose section is a star with 8 points, inner radius 20, corners rounded by 1.5; the radius is 30 at height 0, 42 at height 70, 24 at height 140; twist 90 degrees; name it Night Star.
+5. A hexagon bolt M10, 45 mm long, strength class 10.9, and beside it, 30 mm away in x, a hexagon nut M10.
+6. A flange: a disc of diameter 120, 12 mm thick, centre at the origin, a bore of diameter 40 in the middle, and params.holes = 6 holes of diameter 10 through it, evenly on a circle of diameter 90.
+7. A round peg of radius 3, 20 mm high, standing 30 mm away from the z axis, and five of them in all, evenly around the z axis.
+8. A staircase as ONE part, built by a loop: 5 steps, each 20 mm deep (x), 60 mm wide (y), and 10 mm higher than the one before; the first step is 10 mm high.
+9. A gear: 36 teeth, module 2, 10 mm wide, bore 12 mm. Print its volume and its size.
+10. An open box: outside 60 x 40 x 30 mm (30 high), all walls and the floor 2 mm thick, open at the top.
+11. A plate 90 x 60 x 10 mm with a grid of 3 x 2 through holes of diameter 5, each with a countersink of diameter 10 and 90 degrees at the top face. The holes stand 30 mm apart in both directions, the grid is centred on the plate.
+12. A tube, outer diameter 30, inner diameter 20, 50 mm long. If its volume is more than 15000 mm3 print "heavy", else "light". Write the tube to tube.step.

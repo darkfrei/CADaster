@@ -476,6 +476,7 @@ pub(crate) fn check_value(key: &str, default: &str, typed: &str) -> Result<Strin
         "sweep.keep" => one_of(&["square", "upright"]),
         "sketch.direction_axes" => one_of(&["nearest", "horizontal"]),
         "run.refused" => one_of(&["fail", "ignore", "stop"]),
+        "code.keep_on_error" | "code.write_anywhere" | "code.reload" => one_of(&["on", "off"]),
         "offset.corners" => one_of(&["round", "sharp"]),
         "shell.side" => one_of(&["in", "out"]),
         "mesh.path" => one_of(&["relative", "full", "name"]),
@@ -496,6 +497,8 @@ pub(crate) fn check_value(key: &str, default: &str, typed: &str) -> Result<Strin
         "names.number" => one_of(&["always", "on_clash"]),
         "files.dialog" => one_of(&["system", "typed"]),
         "files.default_kind" => one_of(&["cdf", "cdg"]),
+        "files.handles" => one_of(&["on", "off"]),
+        "files.commands" => one_of(&["luaml", "old"]),
         k if k.starts_with("addons.") => one_of(&["on", "off"]),
         "model.up_axis" => one_of(&["y", "z"]),
         "model.fillet_tolerance" => match v.parse::<f64>() {

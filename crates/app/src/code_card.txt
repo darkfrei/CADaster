@@ -1,0 +1,60 @@
+CADASTER CODE (.cdc): a program in Lua 5.4 that builds a CAD project. Millimetres and degrees. Z is up in these examples.
+
+A command is a call with ONE table of names:   space:verb { name = value, ... }
+What makes something returns a HANDLE. Keep it in a variable and use it where a row is asked for. A question returns numbers.
+
+  params.length = 80                                   -- a parameter: its default; given from outside: --param length=100
+  sketch:new { on = "xy" }                             -- a new sketch; it is the open one
+  sketch:rect { from = {0, 0}, to = {params.length, 50} }
+  local plate = body:extrude { height = 6, name = "Plate" }
+  for i = 1, 4 do
+    negative:hole { row = plate, diameter = 5, through = true, at = {i * params.length / 5, 25, 6}, normal = {0, 0, 1} }
+  end
+  print(measure:volume { row = plate })
+
+SKETCH (points are {x, y} in its plane; an outline inside another one is a hole of what is pulled)
+  sketch:new { on = "xy" }  "xz"  "yz"    on = {"top", of = plate}  or {"bottom", of = plate}: on that face of a part; its zero point and axes are those of the part's own sketch
+                                          (on the bottom y runs the other way: the place {60, 10} is {60, -10} there)
+  on = {"plane", origin = {0, 0, 40}, x_axis = {1, 0, 0}, y_axis = {0, 1, 0}, normal = {0, 0, 1}}     any plane
+  sketch:rect { from = {0, 0}, size = {80, 50} }    sketch:circle { at = {20, 10}, radius = 5 }    sketch:polygon { at = {0, 0}, count = 6, across = 17 }
+  sketch:outline { path = {{0, 0}, {20, 0}, {"arc", to = {20, 10}, center = {20, 5}, turn = "left"}, {0, 10}} }     closed by itself; turn left = counter-clockwise
+  sketch:text { text = "M8", at = {5, 12}, height = 8 }
+  Take a new sketch for every body.
+BODY
+  body:extrude { height = 10, name = "Plate" }                        a new part from the open sketch;  lean = 5: the walls lean inwards;  twist = 45
+  body:extrude { height = 4, mode = "cut", row = plate, anywhere = true }    taken out of plate, from the sketch along its normal ("add": joined to it). height below 0: the other way
+     with row = always write anywhere = true, also for "add" (a block beside or on the part); without it the outline must lie inside ONE face of the part
+     into a face: sketch:new { on = {"top", of = plate}, mode = "cut" }, draw, body:extrude { height = 3, mode = "cut" }: 3 deep
+  body:revolve { name = "Knob" }     round the line x = 0 of the sketch (its y axis): draw at x >= 0
+  body:rod { from = {0, 0, 0}, to = {30, 0, 40}, diameter = 10, inner_diameter = 6 }     a rod or a tube
+  body:loft { through = {s1, s2} }     body:sweep { profile = s1, along = {"sketch", row = s2} }     (s1, s2: handles of sketches)
+  body:cut { row = a, tool = b }     body:fuse { row = a, tool = b }     body:common { row = a, tool = b }     b changes a and goes on belonging to it
+  negative:hole { row = plate, diameter = 6, depth = 12, at = {35, 0, 10}, normal = {0, 0, 1}, mouth = {"countersink", diameter = 12, angle = 90} }
+     at: the middle of its mouth; normal: the way OUT of the hole; through = true instead of depth; other mouths: {"counterbore", diameter, depth}, {"chamfer", size}
+  body:fillet { row = a, radius = 3, edges = {4, 5} }     body:chamfer { row = a, size = 1, edges = {7} }
+     which edges: near = {x, y, z} (the nearest one; or a list of points), or between = {{"top"}, {"side", line = 2}} (two faces: top, bottom, side over line n of the sketch from 0, round over circle n)
+     body:edges { row = a } returns a list; each: id, kind ("line", "circle", ...), length, from, to, center, radius, side ("outer", "inner")
+  body:shell { row = a, thickness = 2, open = {"near", at = {20, 10, 15}} }     hollow; the face near this point gets no wall
+ROWS (parts, sketches, assemblies)
+  row:place { row = a, by = {0, 15, 40} }     moves it by this way     row:turn { row = a, axis = "z", angle = 90 }     row:mirror { row = a, plane = "yz" }
+  row:copy { row = a }     row:instance { row = a } (follows every change of a)     row:rename { row = a, name = "Leg" }     row:color { row = a, color = "#c04020" }     row:delete { row = a }
+  array:line { row = a, by = {20, 0, 0}, count = 4 }     array:around { row = a, axis = "z", count = 6 }     count: with the first one
+  assembly:new { name = "Frame" }  new things go into it, until row:activate_top {}     row:move { row = {a, b}, into = frame }
+  A thing of the project that has no handle is named by its label in quotes: row = "Part.1". A name gets a number: name = "Plate" makes "Plate.1"; plate.name says it.
+READY THINGS
+  fasteners:bolt { size = "M8", length = 30, strength = "8.8" }     fasteners:nut { size = "M8" }     fasteners:washer { size = "M8" }     bearings:ball { designation = "6204" }
+  gears:make { teeth = 24, module = 2, width = 10, bore = 8 }     gears:pair { teeth = {20, 35}, module = 2, width = 10 }     (a pair returns a list of two)
+  vase:make { section = {"star", count = 8, inner_radius = 20, corner_radius = 1.5}, radius_at = {{0, 30}, {70, 42}, {140, 24}}, twist = 90, wall = 0, name = "Star" }
+     radius_at: {height, radius}; or height = 140, radius = 30; other sections {"lobes", count, depth}, {"polygon", count}, "circle"; wall = 0: solid
+  sheet:tray { width = 200, depth = 120, thickness = 4, bends = {{90, 50}, {90, 15}} }
+QUESTIONS
+  measure:volume { row = a } -> mm3          measure:size { row = a } -> a list of three: s[1] along x, s[2] along y, s[3] along z (no s.x)          measure:lean { row = a } -> degrees from the vertical
+  measure:box { row = a } -> {min = , max = , size = , middle = }, each such a list of three          measure:distance { between = {{"row", row = a}, {"row", row = b}} } -> mm
+FILES (a script writes beside itself)
+  file:step { row = a, file = "plate.step" }     file:stl { row = a, file = "plate.stl" }     file:save { file = "all.cdf" }
+  local foot = run("foot.cdf")          a saved project is added: the handle of what it brought, or a list
+  local leg = run("leg.cdc", { length = 80 })     another script with its parameters; it gives what that one returns
+LUA
+  Variables, loops, functions, tables, string, math, print, pcall are there; os, io, require are not. print goes to the answer.
+  Do not call a variable like a space (row, part, body, sketch, file, vase, array, view, measure ...): it hides those commands.
+  A refused command is an error with its line, the names it takes and an example; nothing of the script is kept then.

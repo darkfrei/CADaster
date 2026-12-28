@@ -462,7 +462,7 @@ impl Project {
         self.of_file = true;
         // (lines that come behind what is there go on with what is there)
         if self.recipe().is_empty() {
-            self.began = of_head(text).unwrap_or(table::ZERO);
+            self.began = of_head(&crate::verbs_files::old_notes(text)).unwrap_or(table::ZERO);
             self.with = With { zero: self.began, ..With::default() };
             self.logged = self.with.clone();
         }

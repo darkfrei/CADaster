@@ -569,7 +569,7 @@ pub(crate) fn notes(app: &App) -> String {
 
 /// reads them back
 pub(crate) fn read_notes(app: &mut App, text: &str) {
-    for name in text.lines().filter_map(|l| l.trim().strip_prefix(NOTE)) {
+    for name in crate::verbs_files::old_notes(text).lines().filter_map(|l| l.trim().strip_prefix(NOTE)) {
         let name = name.trim().trim_matches('"').to_string();
         if app.project.nodes.iter().any(|n| n.name == name) && !app.unfold.flat.contains(&name) {
             app.unfold.flat.push(name);

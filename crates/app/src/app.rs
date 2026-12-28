@@ -134,6 +134,8 @@ pub struct App {
     /// of `--run` (answers.rs)
     pub(crate) refused: Vec<String>,
     pub(crate) refusals: Option<crate::answers::Refused>,
+    /// the values `--param` gives to parameters in this run (params.rs)
+    pub(crate) params: Vec<(String, crate::luaml::Node)>,
     pub(crate) scripts_stop: bool,
     pub(crate) mouse: (f64, f64),
     /// the tip of the ribbon is gone until the mouse leaves this button (a click or a key)
@@ -160,6 +162,8 @@ pub struct App {
     /// measuring: the row and the edge that were clicked and the point taken from it, then the finished measure (from, to, mm)
     pub(crate) measure_from: Option<(usize, usize, [f64; 3])>,
     pub(crate) measured: Option<([f64; 3], [f64; 3], f64)>,
+    /// the script that was run last (code.rs, code_files.rs)
+    pub(crate) code: crate::code::Shared,
     /// the tool Angle: what was clicked, the angle that is drawn (measure.rs)
     pub(crate) angles: crate::measure::Angles,
     /// the open tool panel (panels.rs): at most one
@@ -302,7 +306,7 @@ impl App {
             snapping: set.n("sketch.snap") != 0.0,
             hold: false,
             typed: String::new(),
-            note: String::new(), refused: vec![], refusals: None, scripts_stop: false,
+            note: String::new(), refused: vec![], refusals: None, params: vec![], scripts_stop: false,
             mouse: (0.0, 0.0),
             tip_off: None,
             drag: Drag::None,
@@ -318,6 +322,7 @@ impl App {
             hover_edge: None,
             measure_from: None,
             measured: None,
+            code: Default::default(),
             angles: Default::default(),
             panel: Default::default(),
             pull_raw: None,
@@ -684,7 +689,7 @@ impl App {
         self.set.n("layout.row_height")
     }
 
-    fn limits(&self) -> (f64, f64) {
+    pub(crate) fn limits(&self) -> (f64, f64) {
         (self.set.n("view.zoom_min"), self.set.n("view.zoom_max"))
     }
 
@@ -767,6 +772,9 @@ impl App {
         if crate::building::busy(self) {
             return false;
         }
+        if crate::verbs_files::is_new(cmd) && !crate::verbs_files::is_param(cmd) {
+            return self.run_new(cmd);
+        }
         // a command of an add-on that is switched off is refused (a project that is read
         // again does not come here: App::load runs its lines with run_quiet)
         if let Some(line) = crate::addons::refused(self, cmd) {
@@ -783,6 +791,9 @@ impl App {
         // the body an open panel works on goes away with an undo: the panel is cancelled first
         if cmd.split_whitespace().next() == Some("undo") {
             crate::panels::leave_bodies(self);
+            if let Some(ok) = self.undo_params().filter(|_| cmd.trim() == "undo") {
+                return ok;
+            }
         }
         // the selection decides on which part a fillet, a chamfer or a deleted face goes (through_panel.rs)
         if let Err(e) = self.work_on_chosen(cmd) {
@@ -796,7 +807,7 @@ impl App {
         self.after_command(was);
         self.section_follow(rows);
         crate::addons::sheet::unfold_play::after(self, cmd, ok, &names);
-        self.record(&format!("  command: {cmd}"));
+        self.record(&format!("  command: {}", crate::verbs_files::said(cmd, &self.set)));
         if ok {
             crate::panels::ran(self, cmd);
             self.keep();
@@ -810,6 +821,14 @@ impl App {
 
     /// the text of a project file: the head, every command, the view state as notes
     pub(crate) fn project_text(&self) -> String {
+        match crate::verbs_files::writes_new(&self.set) {
+            true => self.project_text_new(),
+            false => self.project_text_old(),
+        }
+    }
+
+    /// the same in name value pairs (setting files.commands = old)
+    pub(crate) fn project_text_old(&self) -> String {
         format!("{}\n{}{}{}\n{}", Self::FILE_HEAD, crate::about::head(&self.clock), crate::built_with::head(&self.project), self.project.recipe().join("\n"), crate::addons::sheet::unfold_play::notes(self))
     }
 
@@ -839,11 +858,20 @@ impl App {
     /// refused is kept with a mark and the reading goes on (project_held.rs). The number of lines
     /// that were run
     pub(crate) fn read_project(&mut self, text: &str) -> Result<usize, String> {
+        // (code: it is run, code_files.rs)
+        if crate::code::is_text(text) {
+            return self.code_read(text);
+        }
         if let Some(why) = crate::keeping::unreadable(text) {
             return Err(why);
         }
         // a STEP copy that is gone does not stop the reading (Project::again)
         self.project.replaying = true;
+        // (what the parameters are set to counts from the first command; what the command line says goes before it)
+        let ahead = std::mem::take(&mut self.project.hands.params.ahead);
+        let mut sets = crate::verbs_files::sets_in(text);
+        sets.retain(|s| !ahead.iter().any(|a| a.0.eq_ignore_ascii_case(&s.0)));
+        self.project.hands.params.ahead = [ahead, sets].concat();
         let n = self.read_lines(text);
         self.project.replaying = false;
         self.after_reading(text);
@@ -886,7 +914,9 @@ impl App {
                 if let Err(why) = self.project.run(line) {
                     self.project.hold(line, &why);
                 }
-            } else if let Some(why) = self.project.waits(line) {
+            } else if line.starts_with("param:set ") {
+                // (`ahead` has it)
+            } else if let Some(why) = self.project.waits(&self.project.inner_of(line)) {
                 self.project.hold(line, &why);
             } else {
                 #[cfg(test)]
@@ -1011,7 +1041,11 @@ impl App {
         rows.into_iter().filter(|i| *i < count).map(|i| self.project.nodes[i].name.clone()).collect()
     }
 
-    fn run_quiet(&mut self, cmd: &str) -> bool {
+    pub(crate) fn run_quiet(&mut self, cmd: &str) -> bool {
+        // (a command of a file that says something wrong: verbs_files.rs `old_text` left it as it is written)
+        if crate::verbs_files::is_new(cmd) && !crate::verbs_files::is_param(cmd) {
+            return self.run_commands(cmd, &mut |a, l| a.run_quiet(l), &mut |_, _| true);
+        }
         let up = self.project.up;
         let ok = self.run_line(cmd);
         if self.project.up != up {
@@ -2857,7 +2891,7 @@ impl App {
             return crate::settings_window::press(self, sx, sy, button);
         }
         // the row editor and the question of a table list, the help box
-        if self.overlay_press(sx, sy, button) {
+        if self.overlay_press(sx, sy, button) || self.code_press(sx, sy, button) {
             return;
         }
         if button == "left" && self.draw_mode_press(sx, sy) {
@@ -3076,6 +3110,9 @@ impl App {
                 return;
             }
             return crate::settings_window::wheel(self, notches);
+        }
+        if self.popup.is_none() && self.code_wheel(notches) {
+            return;
         }
         if self.popup_wheel(notches) {
             return;
@@ -3671,6 +3708,10 @@ impl App {
     /// key <l|enter|tab|esc|back|...>, shot file.ppm, step file.step
     pub fn script(&mut self, text: &str) -> Result<(), String> {
         use crate::answers::Refused;
+        // (commands space:verb { ... }: verbs_files.rs)
+        if crate::verbs_files::is_new(text) {
+            return self.script_new(text);
+        }
         for cmd in crate::pairs::commands_of(text).into_iter().map(str::trim).filter(|c| !c.is_empty()) {
             let (done, said) = self.answered(|a| a.script_line(cmd));
             let said = match &done { Err(e) => format!("! {}", e.trim_start_matches("! ")), _ => said };
@@ -3687,7 +3728,7 @@ impl App {
     }
 
     // one line of a script; Err: the script ends here (a number, a file)
-    fn script_line(&mut self, cmd: &str) -> Result<(), String> {
+    pub(crate) fn script_line(&mut self, cmd: &str) -> Result<(), String> {
         let w: Vec<&str> = cmd.split_whitespace().collect();
         let n = |i: usize| w.get(i).and_then(|s| s.parse::<f64>().ok()).ok_or(format!("{cmd}: a number is missing"));
         match w[0] {
@@ -3774,7 +3815,7 @@ impl App {
             }
             // log: every command of the project so far, one per line (tests)
             "log" => {
-                self.note = self.project.recipe().join("\n");
+                self.note = self.project.recipe().iter().map(|l| crate::verbs_files::said(l, &self.set)).collect::<Vec<_>>().join("\n");
             }
             "shot" => {
                 let file = crate::pairs::bare_file(cmd, 1)?;

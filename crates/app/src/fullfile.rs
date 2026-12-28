@@ -12,7 +12,7 @@ use crate::project::{Kind, Project};
 use std::path::{Path, PathBuf};
 
 /// the endings of a project file that open; the first two are the ones that are written
-pub(crate) const PROJECTS: [&str; 4] = [".cdf", ".cdg", ".cadaster", ".txt"];
+pub(crate) const PROJECTS: [&str; 5] = [".cdf", ".cdg", ".cadaster", ".txt", crate::code::ENDING];
 const FULL: &str = ".cdg";
 
 /// does the name end with one of these (large or small letters)
@@ -25,7 +25,7 @@ pub(crate) fn ends(name: &str, list: &[&str]) -> bool {
 
 /// the first eight bytes, made as those of PNG: a byte that is no text, the name, and line ends that a copy "as text"
 /// would spoil
-const MAGIC: [u8; 8] = [0x89, b'C', b'D', b'G', b'\r', b'\n', 0x1a, b'\n'];
+pub(crate) const MAGIC: [u8; 8] = [0x89, b'C', b'D', b'G', b'\r', b'\n', 0x1a, b'\n'];
 /// how the container itself is laid out
 const LAYOUT: u32 = 1;
 /// magic, layout, number of sections, length of the whole file
@@ -212,6 +212,9 @@ impl App {
         all.push(("state", 0, w.bytes));
         all.push(("bodies", 0, join(&w.blobs)));
         all.push(("numbers", 0, self.project.put_with().into_bytes()));
+        if self.project.has_hands() || crate::verbs_files::writes_new(&self.set) {
+            all.push(("hands", 0, self.project.put_hands().into_bytes()));
+        }
         pack(&all)
     }
 
@@ -221,6 +224,10 @@ impl App {
         let mut w = Out::default();
         self.project.put_state(&mut w);
         let mut all = vec![("info", 0, self.info_of(&text).into_bytes()), ("formula", 0, text.into_bytes()), ("state", 0, w.bytes), ("bodies", 0, join(&w.blobs)), ("answers", 0, crate::once::put()), ("numbers", 0, self.project.put_with().into_bytes())];
+        // (a file says what it always said, unless a handle, a parameter or a written command is in it)
+        if self.project.has_hands() || crate::verbs_files::writes_new(&self.set) {
+            all.push(("hands", 0, self.project.put_hands().into_bytes()));
+        }
         if let Some(s) = &self.copy.source {
             all.push(("source", 0, s.clone().into_bytes()));
         }
@@ -297,7 +304,12 @@ impl App {
         let blobs = split(bodies).ok_or_else(|| aside(true, "its bodies are damaged"))?;
         // the STEP copies of the program, for an undo later (it runs the commands again)
         (self.project.imports.dir, self.project.imports.write) = (Some(self.folder()), self.swin.files);
-        let log = Project::log_of(text);
+        // (since 0.0.99 the lines inside and what stands beside them are a section of their own: the text says commands)
+        let hands = match section(b, all, "hands") {
+            Some(Ok(t)) => Some(String::from_utf8_lossy(t).into_owned()),
+            _ => None,
+        };
+        let log = hands.as_deref().and_then(Project::log_in).unwrap_or_else(|| Project::log_of(text));
         let n = log.iter().filter(|l| !l.starts_with('#')).count();
         let up = self.project.up;
         // (a file from before 0.0.99 has none: the starting values)
@@ -312,6 +324,12 @@ impl App {
             true => aside(false, format!("version {by} kept its bodies in another way ({e})")),
             false => aside(true, format!("its bodies cannot be read: {e}")),
         })?;
+        if let Some(t) = &hands {
+            if self.project.take_hands(t).is_none() {
+                self.project = self.project.beside();
+                return Err(aside(true, "what it says of its commands is damaged"));
+            }
+        }
         self.project.place_meshes();
         self.corner_follows(up);
         crate::addons::sheet::unfold_play::read_notes(self, text);
@@ -323,7 +341,7 @@ impl App {
     }
 
     // the bodies of a full file into the EMPTY project, else built from the formula in it: why, when it was
-    fn fill_full(&mut self, b: &[u8]) -> Result<Option<Aside>, String> {
+    pub(crate) fn fill_full(&mut self, b: &[u8]) -> Result<Option<Aside>, String> {
         let (all, total) = table(b)?;
         if let Some(e) = all.iter().find(|e| e.flags & NEEDED != 0) {
             return Err(format!("its section {} is needed and this program does not know it: a newer one made the file", e.name));
@@ -370,7 +388,8 @@ impl App {
     /// a project file of either kind is opened: into an empty project as the working project, into one that holds something as the
     /// setting files.open_into says: added to it, or in its place. (Who asks is `open_project_file`; a typed line is not asked: added)
     pub(crate) fn open_file(&mut self, path: &Path, name: &str) -> bool {
-        match self.project.nodes.is_empty() || self.set.s("files.open_into") == "replace" {
+        // (code makes a project of its own: it is run again and again, and takes the place of what it made before)
+        match self.project.nodes.is_empty() || crate::code::is_code(name) || self.set.s("files.open_into") == "replace" {
             true => self.open_in_place(path, name),
             false => self.open_beside(path, name),
         }
@@ -386,6 +405,8 @@ impl App {
             _ if ends(name, &[FULL]) => Err(String::from("it is not a full CADaster file (.cdg), or its beginning is damaged")),
             _ => String::from_utf8(b).map_err(|_| String::from("it is not text")).and_then(|t| {
                 let t = t.trim_start_matches('\u{feff}');
+                let code = if crate::code::is_code(name) { crate::code::as_text(path, t) } else { String::new() };
+                let t = if code.is_empty() { t } else { &code };
                 self.read_beside(&mut |app| app.read_project(t).map(|_| None))
             }),
         });
@@ -438,6 +459,9 @@ impl App {
             // (an editor of Windows may put a mark before the first letter)
             _ => String::from_utf8(b).map_err(|_| String::from("it is not text")).and_then(|t| {
                 let t = t.trim_start_matches('\u{feff}');
+                // (a .cdc: its text goes on with its path in front, code.rs)
+                let code = if crate::code::is_code(name) { crate::code::as_text(path, t) } else { String::new() };
+                let t = if code.is_empty() { t } else { &code };
                 if self.builds_beside && crate::building::worth(t) {
                     later = Some((t.to_string(), None));
                     return Err(String::new());
@@ -471,12 +495,20 @@ impl App {
             }
             Err(e) => format!("! {name} was not opened, the open project is as it was: {e}"),
         };
+        if crate::code::is_code(name) {
+            self.code_opened(ok);
+        }
+        crate::code::held(&self.code).again = None;
         ok
     }
 
     /// writes the project where the person says; the kind follows the ending
     pub(crate) fn save_project_to(&mut self, path: &Path) -> bool {
         if crate::building::busy(self) {
+            return false;
+        }
+        if crate::code::is_code(&path.to_string_lossy()) {
+            self.note = format!("! not saved: {} would be code, and what is saved is a project: .cdf (the commands) or .cdg (with the bodies)", path.display());
             return false;
         }
         let full = ends(&path.to_string_lossy(), &[FULL]);

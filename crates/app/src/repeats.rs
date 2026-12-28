@@ -1716,6 +1716,7 @@ impl Project {
             }
         }
         self.arrays_renamed(&old, &new);
+        self.hands.relabelled(&old, &new);
     }
 
     /// the array becomes ordinary rows: the source as it is, every member a copy of its own that cuts what it cut. A

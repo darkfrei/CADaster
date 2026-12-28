@@ -114,6 +114,7 @@ fn parts(v: &str) -> Vec<u64> {
 
 /// a plain word for a file of another fork or of a newer version; None: nothing to say
 pub(crate) fn maker_note(text: &str) -> Option<String> {
+    let text = &crate::verbs_files::old_notes(text);
     let (version, fork) = written_by(text);
     let other = fork.is_some_and(|f| f != FORK);
     let newer = version.is_some_and(|v| parts(v) > parts(VERSION));

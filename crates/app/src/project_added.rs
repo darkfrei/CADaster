@@ -27,6 +27,14 @@ pub(crate) fn is_added(line: &str) -> bool {
 
 /// the lines of a project text (trimmed, none empty, notes too); the lines of an added file belong to the one that says so
 pub(crate) fn entries(text: &str) -> Vec<String> {
+    // (a file of commands space:verb { ... }: its lines as they are inside, verbs_files.rs)
+    match crate::verbs_files::old_text(text) {
+        Some(t) => entries_old(&t),
+        None => entries_old(text),
+    }
+}
+
+pub(crate) fn entries_old(text: &str) -> Vec<String> {
     let mut out: Vec<String> = vec![];
     for l in text.lines().map(str::trim).filter(|l| !l.is_empty()) {
         match out.last_mut().filter(|e| l.starts_with(INNER) && (is_added(e) || e.strip_prefix(REFUSED).is_some_and(is_added))) {
@@ -65,7 +73,10 @@ impl Project {
         if !names.is_empty() {
             entry += &format!(" names{}", names.iter().map(|(a, b)| format!(" \"{a}\" \"{b}\"")).collect::<String>());
         }
-        for l in sub.log.iter().flat_map(|e| e.lines()) {
+        // (with handles or parameters in it: the commands as they are written)
+        let more = !sub.hands.params.all.is_empty() || sub.hands.said.iter().any(|s| s.cmd.is_some());
+        let lines = if more { sub.written_commands(false) } else { sub.log.clone() };
+        for l in lines.iter().flat_map(|e| e.lines()) {
             entry += &format!("\n{INNER}{l}");
         }
         let said = self.absorb(sub, &names, &file);
@@ -87,12 +98,14 @@ impl Project {
         let mut sub = self.beside();
         sub.replaying = true;
         let text: Vec<&str> = inner.lines().map(|l| l.trim_start().strip_prefix('|').map_or(l, |l| l.strip_prefix(' ').unwrap_or(l))).collect();
-        for line in entries(&text.join("\n")) {
+        let text = text.join("\n");
+        sub.hands.params.ahead = crate::verbs_files::sets_in(&text);
+        for line in entries(&text) {
             if held::is_mark(&line) {
                 sub.keep_mark(&line);
             } else if !line.starts_with('#') {
                 // (`run`, not `apply`: some lines ask where the bodies before them stand, and the file was read so)
-                sub.run(&line).map_err(|e| format!("{file}: \"{line}\": {e}"))?;
+                sub.run_written(&line).map_err(|e| format!("{file}: \"{line}\": {e}"))?;
             }
         }
         sub.settle();

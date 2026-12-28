@@ -639,3 +639,12 @@ What is not yours to decide or to publish:
 What the lead wants in the report (it saves a round of questions): files changed (new / changed), the commands and settings added with one run each
 (the line and the answer), what was NOT checked, used functions edited in place, and the two answers: what information would have made the work easier,
 and what you did that was not needed.
+
+## After the `.cdc` work (2026-12-28)
+- A worker cannot start other models and the `claude` program on the machine is not signed in. A test "does a small model manage with the card alone"
+  is prepared by the worker as a KIT (a prompt, the tasks, a checker that judges by what was built: see tools/cold-cdc) and run by the lead.
+  Give the checker absolute paths.
+- Commands: there is ONE table of all commands now (verbs_table.rs: 224 entries). A new command word needs its entry there, or a `.cdc` cannot call it
+  and `--commands` does not list it. Say every new word in your report.
+- A code file (.cdc) is run by code.rs through the same door as typed commands; a refusal becomes an error with the line. Texts of refusals are read by
+  language models too: say what to write instead (the cold test failed once on "the outline touches an edge of the face" without the word `anywhere`).

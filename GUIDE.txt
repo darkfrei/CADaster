@@ -16,22 +16,8 @@ I WANT TO ...                          -> READ
   round or bevel edges                 -> New in 0.0.58 (fillets), New in 0.0.65 (chamfers)
   make a vase                          -> guides\vase.md ; by commands: docs\commands.md "Vases"
   join a vase with its mirror image    -> New in 0.0.98
-  write a text, raised or cut in       -> New in 0.0.99: a vase of two spirals
-  Counter   The panel Vase has a row Counter: the same section turned a second time, the other way,
-          and both united into one vase. Take a ready ratio of the two angles (golden = 1.618..,
-          2, 3/2, 1 = the mirrored pair) or an angle of its own; none: one spiral.
-  Preview  Both spirals are shown at once, roughly, one through the other: that is how the vase will
-          look from outside. The exact body is made meanwhile (some seconds); then the panel says
-          its volume and lean. Type another number at any time. Enter before it is ready: the vase
-          is made as soon as it is.
-  As text   vase.make section lobes 5 height 100 radius 30 twist 60 counter ratio golden
-          vase.change row "Vase.1" counter 20        counter off: one spiral again
-  Pair    Seldom the two do not unite. The panel and the answer say NOT UNITED and why, and the vase is
-          a pair: two bodies in one model (setting vase.counter_refused refuse: nothing is made).
-          A few degrees more or less often help.
-  Example two-spirals.cdf.
-
-New in 0.0.99 pre 1 (Text)
+  a vase of two spirals (golden ratio) -> New in 0.0.99 pre 3
+  write a text, raised or cut in       -> New in 0.0.99 pre 1 (Text)
   a rod, a hole from point to point    -> New in 0.0.99 pre 1 (Rod)
   make a gear                          -> New in 0.0.73
   use bolts, nuts, washers, bearings   -> guides\fasteners.md ; New in 0.0.57
@@ -49,7 +35,49 @@ New in 0.0.99 pre 1 (Text)
   make the lines thicker or calmer     -> New in 0.0.91 ; Settings
   change keys, colours, the look       -> New in 0.0.41 ; File > Settings
   work by typed commands or scripts    -> docs\commands.md
+  write a project as code, parameters  -> New in 0.0.9x (CADaster Code)
   pictures of parts, an atlas          -> guides\pictures.md ; New in 0.0.96 (pictures)
+
+New in 0.0.9x: CADaster Code (.cdc), a project written as a program
+  What    A file .cdc is code in Lua. You write it in your own editor, CADaster runs it and shows the result:
+              params.holes = 5
+              sketch:new { on = "xy" }
+              sketch:rect { from = {0, 0}, to = {100, 40} }
+              local plate = body:extrude { height = 6, name = "Plate" }
+              for i = 1, params.holes do
+                negative:hole { row = plate, diameter = 8, through = true,
+                                at = {100 * i / (params.holes + 1), 20, 6}, normal = {0, 0, 1} }
+              end
+          -- begins a comment. A .cdf stays what it was: the list of commands of a project.
+  Open    File > Open, or drop the file on the window. Its result takes the place of the open project (that one is
+          kept as project-old.cadaster) and is an ordinary project: Save as writes it as .cdf or .cdg, and those
+          open without the code.
+  Panel   "Code" (File > arrow of Open) shows the text, marks the line of an error and shows what print said. Save the file
+          in your editor: the code runs again by itself (setting code.reload), the view stays as it is. What you
+          did by hand behind it is never thrown away by that; the button Run again asks once more first.
+  Numbers params.holes = 5 is a parameter. The panel Parameters lists them: another value, Enter, and the code runs
+          with it. From outside: cadaster --open plate.cdc --param holes=7 --run "stepall file plate.step"
+  Error   The answer says file, line and column, what is wrong and how it is written. Nothing of a code that ends
+          with an error is kept (setting code.keep_on_error).
+  Files   run("foot.cdf") adds a saved project; run("leg.cdc", { length = 80 }) runs another code with its numbers.
+          A code reads no other files, writes only beside itself, and an endless loop is stopped (code.steps, code.seconds).
+  Learn   examples\code, five codes from small to large. The language on one page: cadaster --commands card.
+          Every command with its names: cadaster --commands body:extrude. docs\commands.md "CADaster Code".
+
+New in 0.0.99 pre 3: a vase of two spirals
+  Counter   The panel Vase has a row Counter: the same section turned a second time, the other way,
+          and both united into one vase. Take a ready ratio of the two angles (golden = 1.618..,
+          2, 3/2, 1 = the mirrored pair) or an angle of its own; none: one spiral.
+  Preview  Both spirals are shown at once, roughly, one through the other: that is how the vase will
+          look from outside. The exact body is made meanwhile (some seconds); then the panel says
+          its volume and lean. Type another number at any time. Enter before it is ready: the vase
+          is made as soon as it is.
+  As text   vase.make section lobes 5 height 100 radius 30 twist 60 counter ratio golden
+          vase.change row "Vase.1" counter 20        counter off: one spiral again
+  Pair    Seldom the two do not unite. The panel and the answer say NOT UNITED and why, and the vase is
+          a pair: two bodies in one model (setting vase.counter_refused refuse: nothing is made).
+          A few degrees more or less often help.
+  Example two-spirals.cdf.
 
 New in 0.0.99 pre 2: ribbon buttons that reach their tools
   Text    Sketch > arrow of Spline > Text opens the panel Text again (it opened "Part from a mesh"). Part from a mesh > Of a file asks

@@ -137,6 +137,14 @@ impl App {
         }
         let more = self.cline.had.len().saturating_sub(gn!(window.command_kept, usize));
         self.cline.had.drain(..more);
+        if crate::verbs_files::is_new(&line) {
+            self.run_commands(&line, &mut |a, l| a.run_typed(l), &mut |a, _| !a.note.starts_with('!'));
+            self.pui.help = None;
+            if self.note.contains('\n') {
+                self.answer_box(&line);
+            }
+            return;
+        }
         let parts: Vec<String> = crate::pairs::commands_of(&line).into_iter().map(|p| p.trim().to_string()).filter(|p| !p.is_empty() && !p.starts_with('#')).collect();
         for (k, p) in parts.iter().enumerate() {
             if !self.run_typed(p) {

@@ -103,6 +103,11 @@ impl Watch {
         self.shared.lock().unwrap_or_else(|e| e.into_inner())
     }
 
+    /// it shall stop (a loop of a script asks, code.rs)
+    pub(crate) fn stopped(&self) -> bool {
+        self.stop.load(Ordering::Acquire)
+    }
+
     /// the thread is about to run a command: false: it shall stop
     pub(crate) fn before(&self, project: &Project, number: usize, line: &str) -> bool {
         if self.stop.load(Ordering::Acquire) {
@@ -130,10 +135,17 @@ fn same_view(a: &crate::view::View, b: &crate::view::View) -> bool {
 
 /// has the text commands at all (an empty project is read at once)
 pub(crate) fn worth(text: &str) -> bool {
+    if crate::code::is_text(text) {
+        return true;
+    }
     crate::keeping::unreadable(text).is_none() && commands(text) > 0
 }
 
 fn commands(text: &str) -> usize {
+    // (how many commands a script has is known when it is over)
+    if crate::code::is_text(text) {
+        return 0;
+    }
     crate::project::entries(text).iter().filter(|l| !l.starts_with('#')).count()
 }
 
@@ -192,12 +204,14 @@ impl App {
         let mut fresh = Project::new();
         fresh.take_program(&before.project);
         let (set, lib, files, job, of, log) = (self.set.same(), self.lib.clone(), self.swin.files, text.clone(), watch.clone(), crate::start_log::now());
+        let code = self.code.clone();
         let work = move || {
             if let Some(l) = log {
                 crate::start_log::install(l);
             }
             let mut app = App::new(set);
             (app.project, app.lib, app.swin.files, app.watch) = (fresh, lib, files, Some(of.clone()));
+            app.code = code;
             let read = app.read_project(&job);
             let done = read.map(|count| Done { project: std::mem::replace(&mut app.project, Project::new()), count, answers: crate::once::take() });
             of.shared().done = Some(done);
@@ -290,7 +304,7 @@ pub(crate) fn tick(app: &mut App) -> (bool, Option<Instant>) {
         }
     }
     (app.menu, app.popup) = (None, None);
-    app.note = format!("building {}: command {number} of {}, {word}, {:.0} s  (Esc stops it; the view can be turned, all else waits)", b.name, b.total, b.since.elapsed().as_secs_f64());
+    app.note = format!("building {}: command {number}{}, {word}, {:.0} s  (Esc stops it; the view can be turned, all else waits)", b.name, of(b.total), b.since.elapsed().as_secs_f64());
     app.building = Some(b);
     // (drawing takes the time of the thread on a small machine: only when there is something new)
     (grown || app.note != was, Some(Instant::now() + Duration::from_millis(gn!(time.building_look, u64))))
@@ -336,6 +350,10 @@ fn finish(app: &mut App) {
     app.record("built beside the window");
 }
 
+fn of(total: usize) -> String {
+    if total == 0 { String::new() } else { format!(" of {total}") }
+}
+
 /// Esc: the building is given up
 pub(crate) fn stop(app: &mut App) {
     let Some(b) = app.building.take() else { return };
@@ -345,7 +363,8 @@ pub(crate) fn stop(app: &mut App) {
     };
     put_back(app, b.before);
     app.home = b.home;
-    let how = format!("stopped at command {number} of {}", b.total);
+    crate::code::held(&app.code).again = None;
+    let how = format!("stopped at command {number}{}", of(b.total));
     match b.what {
         For::Home(home) => {
             app.home = Some(home);

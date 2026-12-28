@@ -42,7 +42,14 @@ const OFFSET_CORNERS: &[(&str, &str)] = &[("as set", ""), ("round", "corners rou
 const BETWEEN: &[(&str, &str)] = &[("as set", ""), ("smooth", "smooth"), ("ruled", "ruled")];
 const MATCH: &[(&str, &str)] = &[("as set", ""), ("corners", "match corners"), ("length", "match length")];
 
-pub(crate) static TOOLS: [FormTool; 27] = [
+pub(crate) static TOOLS: [FormTool; 28] = [
+    FormTool {
+        id: crate::params_panel::TOOL, title: "Parameters", icon: "tool.properties", key: '\u{e0d1}', help: "param", addon: "", stays: true,
+        tip: "the parameters of the project: numbers that commands name; another value makes the project again with it",
+        modes: &[
+            FormMode { name: "Set", about: "Enter sets it; a new name makes a new one. A formula: {\"mul\", \"wall\", 2}. A click on a line takes it", fields: &[f("name", "Name", Text(true)), f("value", "Value", Raw(""))], go: Some(crate::params_panel::set), ..PLAIN },
+        ],
+    },
     FormTool {
         id: "tool.measure", title: "Measure", icon: "inspect.measure", key: '\u{e0b0}', help: "measure", addon: "", stays: true,
         tip: "measure in modes: a distance, an angle, how far walls lean over (print check), the edge faces of a sheet",

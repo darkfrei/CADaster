@@ -1185,6 +1185,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
         self.tip(&mut c);
         self.menu(&mut c);
         self.tools_paint(&mut c);
+        self.code_paint(&mut c);
         crate::settings_window::paint(self, &mut c);
         // a list that was opened from the settings window lies on top of it
         self.popup_paint(&mut c);

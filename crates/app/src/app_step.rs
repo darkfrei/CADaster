@@ -41,7 +41,7 @@ impl App {
         } else if low.ends_with(".stl") {
             self.mesh_path(path);
         } else {
-            self.note = format!("! {name} is not a project (.cdf, .cdg, .cadaster, .txt) or a STEP file (.step, .stp), nor an STL file (.stl)");
+            self.note = format!("! {name} is not a project (.cdf, .cdg, .cadaster, .txt) or a STEP file (.step, .stp), nor an STL file (.stl) or code (.cdc)");
         }
     }
 

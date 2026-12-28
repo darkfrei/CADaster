@@ -119,6 +119,26 @@ Example (run, in a folder with `plate.step`): `step.open file "plate.step" name 
 
 Example (run): `part name A; rect from 0 0 to 10 10; extrude height 5; list; detail holes off; detail sinks off chamfer 0.5; detail; undo`
 
+## CADaster Code (.cdc) (0.0.9x)
+
+A `.cdc` is a program in Lua 5.4 that builds a project. Its commands are those of this file in another writing: `space:verb { name = value, ... }`, a call with ONE table of names. The language on one page: `cadaster --commands card`; all commands: `cadaster --commands`; one space or one command with all its names: `cadaster --commands body`, `cadaster --commands body:extrude`; which command stands for which line of this file: `cadaster --commands table`. The full description: [spec-cdc.md](spec-cdc.md).
+
+| Word | What it does |
+|---|---|
+| `cadaster --open plate.cdc [--param name=value]... [--run "commands"]` | runs the code; `print` goes to the output; the exit code is 1 after an error. `--param` as often as wanted |
+| `open file plate.cdc` | the same in the program: the result takes the place of the open project |
+| `ui code.panel`, `ui code.again` | the panel Code; the file is read and run again |
+| `param:set { name = value }` | another value for a parameter of the code that made the open project: it runs again |
+| `params.name = 5` (in the code) | declares a parameter with its value; numbers, texts, true and false |
+| `run("part.cdf")`, `run("leg.cdc", { length = 80 })`, `run("motor.step")`, `run("boat.stl")` (in the code) | another file, from the folder of the code; gives a handle or a list of them, of a `.cdc` what it returns |
+| `measure volume [row <name>]...` | the volume of parts, mm3 (new; `measure:volume` in a code) |
+
+What comes back: a command that makes something returns a handle (`plate`, used as `row = plate`; `plate.name` is its label), a list of handles for several; a step of a part is a handle too and stands for its part where a row is asked for. A question returns numbers: `measure:volume`, `distance`, `angle`, `lean`, `compare` one number; `size` a list of three; `box` `{min, max, size, middle}`; `radius` `{outside, inside}`; `body:edges` a list of `{id, kind, side, length, from, to, center, radius, between}`; every other command the words of its answer. Behind the first value always the words: `local d, words = measure:distance { ... }`.
+
+Settings: `code.keep_on_error` off, `code.steps` 100 (million), `code.seconds` 300, `code.memory_mb` 256, `code.write_anywhere` off, `code.reload` on.
+
+Example (run): [examples/code/1-plate-with-holes.cdc](../examples/code/1-plate-with-holes.cdc) with `--param holes=7 --param length=140`.
+
 ## Tree and rows
 
 | Form | What it does |

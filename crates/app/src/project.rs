@@ -214,9 +214,11 @@ pub const NONE: usize = usize::MAX;
 #[path = "project_held.rs"]
 mod held;
 pub(crate) use held::REFUSED;
+#[path = "hands.rs"]
+pub(crate) mod hands;
 #[path = "project_added.rs"]
 mod added;
-pub(crate) use added::{entries, is_added};
+pub(crate) use added::{entries, entries_old, is_added};
 #[path = "repeats.rs"]
 mod repeats;
 pub(crate) use repeats::{cut_rounded, line as repeats_line};
@@ -383,11 +385,13 @@ pub struct Project {
     pub(crate) unknown: Vec<String>,
     /// the section "numbers" of the full file that is being read
     pub(crate) with_read: Option<String>,
+    /// the commands as they were written, handles, parameters (hands.rs)
+    pub(crate) hands: hands::Hands,
 }
 
 impl Project {
     pub fn new() -> Project {
-        Project { items: vec![], densities: vec![], split_one: true, number_names: true, hide_tools: false, loft_ruled: false, loft_by_length: false, sweep_zero: false, sweep_upright: false, mesh_fit: (crate::mesh_outline::Fit::Arcs, 0.02), recognising: Default::default(), offset_sharp: false, shell_out: false, point_level: false, text_stroke: 0.125, text_gap: 0.15, take_apart: false, inner_holes: true, over_edge: true, hiding: false, cuts_wait: false, follow: true, following: false, stood: Default::default(), carried: vec![], left: vec![], ways: Default::default(), numbering: false, pinned: None, tints: 0, nodes: vec![], part: NONE, open: NONE, trial: None, shown_only: vec![], home: None, height: 40.0, quality: [num!(mesh.chord.model_new), num!(mesh.chord.model_new_2)], fillet_tolerance: num!(iterate.residual.fillet_general_tolerance), detail: crate::doc::Detail { holes: true, sinks: true, chamfer: 0.0 }, tie_trouble: vec![], imports: Default::default(), replaying: false, missing: vec![], waiting: 0, held: Default::default(), #[cfg(test)] refuse_at: None, selection: vec![], blank: Box::new(Doc::new("", WORLD, "XY")), up: 'z', names: Default::default(), counts: Default::default(), log: vec![], placed: vec![], with: Default::default(), logged: Default::default(), began: cadaster_kernel::numbers::ZERO, of_file: false, unknown: vec![], with_read: None }
+        Project { items: vec![], densities: vec![], split_one: true, number_names: true, hide_tools: false, loft_ruled: false, loft_by_length: false, sweep_zero: false, sweep_upright: false, mesh_fit: (crate::mesh_outline::Fit::Arcs, 0.02), recognising: Default::default(), offset_sharp: false, shell_out: false, point_level: false, text_stroke: 0.125, text_gap: 0.15, take_apart: false, inner_holes: true, over_edge: true, hiding: false, cuts_wait: false, follow: true, following: false, stood: Default::default(), carried: vec![], left: vec![], ways: Default::default(), numbering: false, pinned: None, tints: 0, nodes: vec![], part: NONE, open: NONE, trial: None, shown_only: vec![], home: None, height: 40.0, quality: [num!(mesh.chord.model_new), num!(mesh.chord.model_new_2)], fillet_tolerance: num!(iterate.residual.fillet_general_tolerance), detail: crate::doc::Detail { holes: true, sinks: true, chamfer: 0.0 }, tie_trouble: vec![], imports: Default::default(), replaying: false, missing: vec![], waiting: 0, held: Default::default(), #[cfg(test)] refuse_at: None, selection: vec![], blank: Box::new(Doc::new("", WORLD, "XY")), up: 'z', names: Default::default(), counts: Default::default(), log: vec![], placed: vec![], with: Default::default(), logged: Default::default(), began: cadaster_kernel::numbers::ZERO, of_file: false, unknown: vec![], with_read: None, hands: Default::default() }
     }
 
     /// the numbers and settings of the program that a project is built with, from another one
@@ -774,6 +778,7 @@ impl Project {
     pub fn take_back(&mut self, len: usize, poses: &[Pose]) {
         if poses.len() == self.nodes.len() {
             self.log.truncate(len);
+            self.hands.cut(len);
             self.set_poses(poses);
             self.settle();
         }
@@ -1242,35 +1247,44 @@ impl Project {
         self.log.iter().rev().find(|c| !c.starts_with("activate ")).map_or("", String::as_str)
     }
 
-    pub fn run(&mut self, cmd: &str) -> Result<String, String> {
+    /// (`run` in hands.rs calls it and notes what it made)
+    fn run_was(&mut self, cmd: &str) -> Result<String, String> {
         self.end_trial();
         if cmd.trim() == "undo" {
             // choosing a row is not a change: it goes together with the change before it
             // (a refused line of a file is kept: it did nothing that could be undone)
             let Some(at) = self.log.iter().rposition(|c| !c.starts_with("activate ") && !held::is_mark(c) && !crate::built_with::is_line(c)) else { return Err(String::from("nothing to undo")) };
             // (what one drag wrote in several lines goes back as one: shifting.rs)
-            let (last, at) = (at, crate::shifting::joined_from(&self.log, at));
+            let (last, mut at) = (at, crate::shifting::joined_from(&self.log, at));
+            // (a command that was several lines goes back as one: hands.rs)
+            self.hands.said.resize(self.log.len(), hands::Said::default());
+            while at > 0 && self.hands.said[at].joined {
+                at -= 1;
+            }
             let gone = self.log[last].clone();
             // all of it is done with copies: a line that cannot be run again changes nothing
             let log: Vec<String> = self.log.iter().enumerate().filter(|(i, c)| *i < at || held::is_mark(c)).map(|(_, c)| c.clone()).collect();
+            let said: Vec<hands::Said> = self.hands.said.iter().zip(&self.log).enumerate().filter(|(i, (_, c))| *i < at || held::is_mark(c)).map(|(_, (s, _))| s.clone()).collect();
+            let sets = self.hands.params.all.iter().filter_map(|p| p.set.clone().map(|n| (p.name.clone(), n))).collect();
             let mut fresh = Project::new();
             (fresh.height, fresh.quality, fresh.detail, fresh.fillet_tolerance) = (self.height, self.quality, self.detail, self.fillet_tolerance);
             (fresh.imports, fresh.replaying, fresh.number_names) = (self.imports.clone(), true, self.number_names);
             (fresh.densities, fresh.split_one) = (self.densities.clone(), self.split_one);
             // (as the file begins; the lines of the log say the rest)
             (fresh.began, fresh.with.zero, fresh.logged.zero, fresh.of_file) = (self.began, self.began, self.began, self.of_file);
-            for c in &log {
+            fresh.again_from(&log, &said, sets, &mut |fresh, c| {
                 if held::is_mark(c) {
                     fresh.run_mark(c);
-                    continue;
+                    return Ok(());
                 }
                 // (a flat pattern is laid beside the bodies as they stand: without this it jumped at every undo)
                 if matches!(c.split_whitespace().next(), Some("sheet.flat" | "flat")) {
                     fresh.settle();
                 }
                 let done = fresh.apply(c);
-                fresh.again(done).map_err(|e| format!("undo: the project cannot be made again without its last line: \"{c}\": {e}. Nothing is changed"))?;
-            }
+                fresh.again(done).map_err(|e| format!("undo: the project cannot be made again without its last line: \"{c}\": {e}. Nothing is changed")).map(|_| ())
+            })?;
+            (fresh.hands.said, fresh.hands.before_set) = (said, std::mem::take(&mut self.hands.before_set));
             (fresh.replaying, fresh.follow) = (self.replaying, self.follow);
             fresh.log = log;
             fresh.settle();
@@ -2281,6 +2295,7 @@ impl Project {
                     }
                 }
                 self.nodes[i].name = name.clone();
+                self.hands.relabelled(&old, &name);
                 self.arrays_renamed(&old, &name);
                 Ok(format!("renamed to {name}"))
             }
@@ -3046,6 +3061,8 @@ impl Project {
             selection: _, imports: _, blank: _,
             // the numbers it was built with: a section of its own in the file (built_with.rs `put_with`)
             with: _, logged: _, began: _, of_file: _, unknown: _, with_read: _,
+            // a section of its own too (hands.rs `put_hands`)
+            hands: _,
             #[cfg(test)]
             refuse_at: _,
         } = self;

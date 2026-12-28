@@ -2,6 +2,17 @@
 
 All notable changes to CADaster, newest version first. Russian version: [CHANGELOG.ru.md](CHANGELOG.ru.md).
 
+## 0.0.9x (not released)
+
+### Added
+- **CADaster Code (`.cdc`)**: a project written as a program in Lua 5.4, with parameters, loops, functions and questions whose answers the code goes on with. Every command of the program is a call `space:verb { name = value }`; the result is an ordinary project. `--open x.cdc`, `--param name=value`, File > Open, the panel Code (runs again when an editor writes the file), the tool `cad_code` for language models, `run()` for saved projects and other codes. Examples in `examples/code`.
+- `cadaster --commands [card | space | space:verb]`: the reference of all commands, from the table the program checks them by.
+- `measure volume`.
+- Commands may be written `space:verb { ... }` wherever a line is typed or read; `--convert old.cdf new.cdf`. Files are written as before (setting `files.commands`).
+
+### Fixed
+- `--open` of a file that cannot be read as a whole said nothing and ended with 0: it says why and ends with 1.
+
 ## 0.0.99 pre 3
 
 ### Added

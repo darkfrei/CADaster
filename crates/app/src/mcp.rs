@@ -446,7 +446,8 @@ impl Reply {
 
 pub const TOOLS: &str = r#"[
 {"name":"cad_command","description":"Run CADaster commands, one per line, in order. Each line is one text command (the same the mouse sends). Stops at the first command that fails and says which and why; the commands before it stay done. Answers one line per command: the command, then what the program said (new names, volume in mm3, number of faces). Units: mm and degrees. Use cad_help for the commands.","inputSchema":{"type":"object","properties":{"commands":{"type":"string","description":"One command per line, for example: part name Plate\nrect from 0 0 to 60 40\nextrude height 10"}},"required":["commands"]}},
-{"name":"cad_help","description":"The commands of CADaster with one example each. Without a topic: the list of topics and the basic way of working. With a topic (sketch, extrude, fillet, chamfer, measure, tree, place, sheet, direct, holes, arrays, marks, files, standard, thread, bearings, profiles, pins): the commands of that topic.","inputSchema":{"type":"object","properties":{"topic":{"type":"string"}}}},
+{"name":"cad_code","description":"Runs a program in Lua that builds the project: loops, functions, numbers that are calculated, parameters, questions whose answers the code goes on with. The better way for everything of more than a few commands; read cad_help with topic code first. All or nothing: after an error the project is as before, and the answer says the line. The result of the last run is replaced by the next one; work of another kind in the open project stays, the result is added to it as one step. Answers what the code printed and what it made.","inputSchema":{"type":"object","properties":{"code":{"type":"string","description":"For example: params.w = 60\nsketch:new { on = \"xy\" }\nsketch:rect { from = {0, 0}, to = {params.w, 40} }\nlocal plate = body:extrude { height = 6, name = \"Plate\" }\nprint(measure:volume { row = plate })"},"params":{"type":"object","description":"Other values for the parameters of the code, for example {\"w\": 80}"},"add":{"type":"boolean","description":"true: add the result to the open project in any case"}},"required":["code"]}},
+{"name":"cad_help","description":"The commands of CADaster with one example each; topic code: the language of cad_code on one page; a topic like body:extrude or body: that command or space with all names. Without a topic: the list of topics and the basic way of working. With a topic (sketch, extrude, fillet, chamfer, measure, tree, place, sheet, direct, holes, arrays, marks, files, standard, thread, bearings, profiles, pins): the commands of that topic.","inputSchema":{"type":"object","properties":{"topic":{"type":"string"}}}},
 {"name":"cad_state","description":"The project as text: every row of the tree with its name and kind, for parts the volume, the number of faces and their history; which part is active, which rows are selected and which sketch is open.","inputSchema":{"type":"object","properties":{}}},
 {"name":"cad_measure","description":"Measures; nothing is changed. Without of: exact numbers of parts from the geometry kernel: volume (mm3), number of faces, and the box the part fills in space (min and max corner, mm), of one part or of all. With of: the words after the command measure. of angle ...: angle edge 8 (between the two faces of an edge: through the material and from outside), angle face 1 top face 1 side 0 (two flat faces), angle edge 8 edge 5 or edge 8 face 3 (lines and planes), angle face 3 of a cone alone (half and full angle) or two round faces (their axes), angle line 0 line 1 (lines of the open sketch), angle point 0 0 0 point 10 0 0 point 10 5 0 (the middle one is the vertex). of distance edge 8 face 3: from the middle of an edge (the center of a circle) square to a flat face. of edgefaces: a sheet part, every edge face with its angle to the main surface, and those that are not exactly 90. Behind each thing the row in quotes when it is not the active part: face 3 \"Plate.2\". cad_help measure tells more.","inputSchema":{"type":"object","properties":{"part":{"type":"string","description":"The name of a part for volume, faces and box; leave out for all parts"},"of":{"type":"string","description":"What to measure instead, for example: angle edge 8, or: distance edge 8 face 3, or: edgefaces"}}}},
 {"name":"cad_view","description":"A picture of the model as the program draws it (PNG). view: corner (from the front, right and above), front (straight at the plane of the open sketch) or current. Costs many tokens: use cad_state and cad_measure for checking numbers, the picture for checking shape.","inputSchema":{"type":"object","properties":{"view":{"type":"string","enum":["corner","front","current"]},"fit":{"type":"boolean","description":"show the whole active part (default true)"}}}},
@@ -671,7 +672,10 @@ fn state(app: &App) -> String {
         0 => String::new(),
         n => format!("\n{n} lines of the project file were refused when it was opened and are not run (the command refused lists them)"),
     };
-    format!("{list}\nactive part: {part}; selected: {sel}; open sketch: {sketch}{refused}")
+    let hands = &p.hands;
+    let params = if hands.params.all.is_empty() { String::new() } else { format!("\nparameters (param:set {{ name = value }} changes one and builds anew):\n{}", hands.params.said()) };
+    let bound = if hands.bound.is_empty() { String::new() } else { format!("\nhandles: {}", p.handles_said()) };
+    format!("{list}\nactive part: {part}; selected: {sel}; open sketch: {sketch}{params}{bound}{refused}")
 }
 fn measure(app: &App, only: Option<&str>) -> Reply {
     let mut out = vec![];
@@ -702,11 +706,55 @@ fn measure(app: &App, only: Option<&str>) -> Reply {
         _ => Reply::ok(out.join("\n")),
     }
 }
+/// `cad_command` with commands space:verb { ... }: read whole first, then run up to the first that is refused
+fn commands_new(app: &mut App, text: &str) -> Reply {
+    let mut out = vec![];
+    let done = app.run_commands(
+        text,
+        &mut |a, l| {
+            let (ok, said) = a.answered(|a| a.run(l));
+            a.note = said;
+            ok
+        },
+        &mut |a, cmd| {
+            out.push(format!("{cmd} -> {}", a.note.trim_start_matches("! ")));
+            !a.note.starts_with('!')
+        },
+    );
+    match (done, out.is_empty()) {
+        (true, true) => Reply::no(String::from("no command given")),
+        (true, false) => Reply::ok(out.join("\n")),
+        _ => {
+            out.push(String::from("STOPPED here: this command failed and changed nothing; the commands before it are done. cad_help with a space (sketch, body, row, vase) or a command (body:extrude) as its topic says how it is written."));
+            Reply::no(out.join("\n"))
+        }
+    }
+}
+
 /// runs one tool on the program
 pub fn call(app: &mut App, name: &str, args: &J) -> Reply {
     match name {
+        "cad_code" => {
+            let Some(text) = args.text("code") else { return Reply::no(String::from("cad_code needs code: a text in Lua")) };
+            let mut given = vec![];
+            if let Some(J::Obj(all)) = args.get("params") {
+                for (k, v) in all.iter() {
+                    let is = match v {
+                        J::Num(n) => crate::luaml::Datum::Num(crate::code::plain(*n)),
+                        J::Str(s) => crate::luaml::Datum::Str(s.clone()),
+                        J::Bool(b) => crate::luaml::Datum::Bool(*b),
+                        _ => return Reply::no(format!("cad_code: the parameter {k} is a number, a text, or true or false")),
+                    };
+                    given.push((k.clone(), crate::luaml::Node { at: Default::default(), is }));
+                }
+            }
+            app.code_text(text, given, args.get("add") == Some(&J::Bool(true))).map_or_else(Reply::no, Reply::ok)
+        }
         "cad_command" => {
             let Some(text) = args.text("commands") else { return Reply::no(String::from("cad_command needs commands: a text with one command per line")) };
+            if crate::verbs_files::is_new(text) {
+                return commands_new(app, text);
+            }
             let mut out = vec![];
             for cmd in text.lines().flat_map(crate::pairs::commands_of).map(str::trim).filter(|c| !c.is_empty() && !c.starts_with('#')) {
                 let (ok, said) = app.answered(|a| a.run(cmd));
@@ -721,6 +769,12 @@ pub fn call(app: &mut App, name: &str, args: &J) -> Reply {
                 false => Reply::ok(out.join("\n")),
             }
         }
+        // (a command or a space of the new form: from the table of the commands)
+        "cad_help" if args.text("topic").is_some_and(|t| t.contains(':')) => {
+            let topic = args.text("topic").unwrap_or("");
+            crate::verbs::reference(topic).map_or_else(|| Reply::no(format!("there is no command {topic}. The spaces: {}", crate::verbs::spaces().join(", "))), Reply::ok)
+        }
+        "cad_help" if args.text("topic").is_some_and(|t| t.trim() == "code") => Reply::ok(String::from(crate::code::CARD)),
         "cad_help" => Reply::ok(help(app, args.text("topic").unwrap_or(""))),
         "cad_state" => Reply::ok(state(app)),
         "cad_measure" => match args.text("of") {

@@ -730,6 +730,11 @@ impl Doc {
         self.at == 0 && (self.read.is_some() || self.missing.is_some())
     }
 
+    /// how many steps its history has
+    pub(crate) fn step_count(&self) -> usize {
+        self.steps.len()
+    }
+
     fn step(&self) -> &Step {
         &self.steps[self.at]
     }

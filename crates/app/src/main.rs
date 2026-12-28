@@ -29,6 +29,12 @@ mod arc_tests;
 mod aux_tests;
 #[cfg(test)]
 mod colour_tests;
+mod code;
+mod code_answers;
+mod code_files;
+mod code_panel;
+#[cfg(test)]
+mod code_tests;
 mod combining;
 mod built_with;
 mod command_line;
@@ -82,6 +88,13 @@ mod library;
 mod library_edit;
 mod macros;
 mod luaml;
+mod params;
+mod params_panel;
+mod verbs;
+mod verbs_files;
+#[cfg(test)]
+mod hands_tests;
+mod verbs_table;
 mod mcp;
 mod measure;
 mod menus;
@@ -348,7 +361,12 @@ impl ApplicationHandler for Win {
         }
         // the working project with its bodies, for the next start (home_copy.rs)
         let copy = home_copy::wake(&mut self.app, std::time::Instant::now());
-        let next = next.into_iter().chain(look).chain(built).chain(proves).chain(unites).chain(copy).min();
+        // the file of the code was written by an editor (code_files.rs)
+        let (ran, code) = if self.held { (false, None) } else { code_files::wake(&mut self.app, std::time::Instant::now()) };
+        if ran {
+            self.redraw();
+        }
+        let next = next.into_iter().chain(look).chain(built).chain(proves).chain(unites).chain(copy).chain(code).min();
         el.set_control_flow(next.map_or(ControlFlow::Wait, ControlFlow::WaitUntil));
     }
 
@@ -637,20 +655,51 @@ fn open_instead(app: &mut App, file: &std::path::Path, home: std::path::PathBuf)
     true
 }
 
+/// every `--param` must name a parameter that this text declares: else nothing is run
+fn params_declared(app: &App, text: &str) -> Result<(), String> {
+    let known = verbs_files::declared_in(text);
+    match app.params.iter().find(|p| !known.iter().any(|k| k.eq_ignore_ascii_case(&p.0))) {
+        None => Ok(()),
+        Some((n, _)) => {
+            let near = verbs::nearest(n, known.iter().map(String::as_str)).map(|k| format!("; is it {k}?")).unwrap_or_default();
+            Err(format!("--param {n}: there is no such parameter{near} {}. Nothing was run", if known.is_empty() { String::from("(none is declared: params.x = 5)") } else { format!("(declared: {})", known.join(", ")) }))
+        }
+    }
+}
+
 /// opens the file of `--open`: a full file with its bodies, the commands of a text file as if they were typed; and says what it brought
 /// with it. An error also when a step of it was refused: what is shown is unfinished then
 fn open_given(app: &mut App, file: &str, dir: &std::path::Path) -> Result<(), String> {
     if fullfile::ends(file, &[".cdg"]) {
         app.open_any(std::path::Path::new(file));
+        if !app.note.starts_with('!') && !app.params.is_empty() {
+            let values = app.params.clone();
+            app.set_params(&values);
+            println!("--param -> {}", app.note);
+        }
         return if app.note.starts_with('!') { Err(app.note.trim_start_matches("! ").to_string()) } else { Ok(()) };
+    }
+    // code (code.rs): the parameters are its own matter
+    if code::is_code(file) {
+        let beside = dir.join(file);
+        return app.code_given(if std::path::Path::new(file).exists() { std::path::Path::new(file) } else { &beside });
     }
     // (the examples were .txt before 0.0.72: a .bat file that names one still finds it)
     let now = file.strip_suffix(".txt").map_or(file.to_string(), |n| format!("{n}.cdf"));
     let text = std::fs::read_to_string(file).or_else(|_| std::fs::read_to_string(dir.join(file))).or_else(|_| std::fs::read_to_string(dir.join(&now))).map_err(|e| format!("{file}: {e}"))?;
     app.project.imports.beside = std::path::Path::new(file).parent().and_then(|p| std::path::absolute(p).ok());
-    let lines: Vec<String> = project::entries(&text).into_iter().filter(|l| !l.starts_with('#')).collect();
+    if let Some(why) = verbs_files::unreadable(&text) {
+        return Err(format!("{file}: {why}"));
+    }
+    params_declared(app, &text).map_err(|e| format!("{file}: {e}"))?;
+    // (a file of commands space:verb { ... }: every command as it is written; those that only set numbers and added files as they are inside)
+    let lines: Vec<String> = verbs_files::steps(&text).unwrap_or_else(|| project::entries(&text).into_iter().filter(|l| !l.starts_with('#')).collect());
     let mut refused: Vec<(usize, String, String)> = vec![];
     app.project.begins(&text);
+    // the values of the command line, and what the file sets its parameters to, count from the first command
+    let mut sets = verbs_files::sets_in(&text);
+    sets.retain(|s| !app.params.iter().any(|a| a.0.eq_ignore_ascii_case(&s.0)));
+    app.project.hands.params.ahead = [app.params.clone(), sets].concat();
     // (an added file is one entry of several lines: it is run whole)
     let done = lines.iter().enumerate().try_for_each(|(k, l)| {
         app.note.clear();
@@ -675,7 +724,7 @@ fn open_given(app: &mut App, file: &str, dir: &std::path::Path) -> Result<(), St
     let brought = built_with::brought(&app.project);
     if let Some((k, line, why)) = refused.first() {
         let n = refused.len();
-        return Err(format!("{file}: WHAT IS SHOWN IS UNFINISHED: {n} of its {} steps {} refused. {}tep {k}, \"{line}\": {why}{brought}", lines.len(), if n == 1 { "was" } else { "were" }, if n == 1 { "S" } else { "The first is s" }));
+        return Err(format!("{file}: WHAT IS SHOWN IS UNFINISHED: {n} of its {} steps {} refused. {}tep {k}, \"{line}\": {why}{}{brought}", lines.len(), if n == 1 { "was" } else { "were" }, if n == 1 { "S" } else { "The first is s" }, if n == 1 { String::new() } else { format!(". Mend this one first: the {} refused after it may only follow from it", if n == 2 { String::from("one") } else { format!("{} others", n - 1) }) }));
     }
     if !brought.is_empty() {
         app.note = format!("{file} opened{brought}");
@@ -687,6 +736,54 @@ fn open_given(app: &mut App, file: &str, dir: &std::path::Path) -> Result<(), St
 fn main() {
     let t0 = std::time::Instant::now();
     let mut given: Vec<String> = std::env::args().collect();
+    // --param wall=3, any number of them (params.rs): the values of the parameters for this run
+    let mut values = vec![];
+    while let Some(i) = given.iter().position(|w| w == "--param") {
+        match given.get(i + 1).ok_or(String::from("--param needs a name and a value after it: --param wall=3")).and_then(|w| params::given(w)) {
+            Ok(v) => values.push(v),
+            Err(e) => {
+                eprintln!("! {e}");
+                std::process::exit(2);
+            }
+        }
+        given.drain(i..i + 2);
+    }
+    // cadaster --convert old.cdf new.cdf; cadaster --commands [space[:verb]] (verbs_files.rs, verbs.rs)
+    if given.get(1).is_some_and(|w| w == "--convert") {
+        match (given.get(2), given.get(3), given.len()) {
+            (Some(from), Some(to), 4) => match verbs_files::convert(from, to) {
+                Ok(said) => println!("{said}"),
+                Err(e) => {
+                    eprintln!("! {e}");
+                    std::process::exit(1);
+                }
+            },
+            _ => {
+                eprintln!("It is: cadaster --convert old.cdf new.cdf   (a file in name value pairs is written anew in commands space:verb {{ ... }}; the old file stays)");
+                std::process::exit(2);
+            }
+        }
+        return;
+    }
+    if given.get(1).is_some_and(|w| w == "--commands") {
+        if given.get(2).is_some_and(|w| w == "table") {
+            println!("{}", verbs::old_and_new());
+            return;
+        }
+        // the language of the scripts on one page (code.rs)
+        if given.get(2).is_some_and(|w| w == "card") {
+            print!("{}", code::CARD);
+            return;
+        }
+        match verbs::reference(given.get(2).map_or("", String::as_str)) {
+            Some(r) => println!("{r}"),
+            None => {
+                eprintln!("! there is no such command or space. The spaces: {}", verbs::spaces().join(", "));
+                std::process::exit(1);
+            }
+        }
+        return;
+    }
     let (a, refusals) = match answers::switch(&mut given).and_then(|r| words(given).map(|a| (a, r))) {
         Ok(a) => a,
         Err(e) => {
@@ -716,6 +813,7 @@ fn main() {
     // the numbers of the interface (gui_numbers.rs)
     let gui_numbers = if a.len() > 2 && a[1] == "--run" { None } else { gui_numbers::load(&dir) };
     let mut app = App::new(set);
+    app.params = values;
     start_log::mark(Files, "folders and settings read", "");
     // a file dropped on the program (or opened with it) comes as the only word
     let dropped = (a.len() == 2 && !a[1].starts_with("--")).then(|| std::path::PathBuf::from(&a[1]));
@@ -773,6 +871,13 @@ fn main() {
         }
         if opened.is_err() && app.project.recipe().is_empty() {
             std::process::exit(1);
+        }
+        if a.get(3).is_none() && !app.params.is_empty() {
+            if let Err(e) = params_declared(&app, &a[2]) {
+                eprintln!("! {e}");
+                std::process::exit(1);
+            }
+            app.project.hands.params.ahead = app.params.clone();
         }
         if let Err(e) = app.script(&a[2]) {
             eprintln!("{e}");
@@ -837,10 +942,14 @@ fn main() {
         app.record("file given at the start");
         start_log::mark(Files, if app.note.starts_with('!') { "file given at the start, with a warning" } else { "file given at the start opened" }, &start_log::file_name(p));
     }
+    let mut failed = false;
     // --open file: the commands of a text file are run, then the window shows the result
     if a.len() > 2 && a[1] == "--open" {
         if let Err(e) = open_given(&mut app, &a[2], &dir) {
+            // (where there is no window the words go here, and the exit code says it)
+            eprintln!("! {e}");
             app.note = format!("! {e}");
+            failed = true;
         }
         start_log::mark(Replay, "file of --open run", &start_log::file_name(std::path::Path::new(&a[2])));
     }
@@ -852,7 +961,11 @@ fn main() {
     let port = app.set.n("mcp.port") as u16;
     let mut win = Win { app, last_click: None, held: false, window: None, gpu: None, soft: None, asked: None, door, later };
     start_log::doing("starting the event loop of the system");
-    if let Ok(el) = EventLoop::new() {
+    let ev = EventLoop::new();
+    if ev.is_err() && failed {
+        std::process::exit(1);
+    }
+    if let Ok(el) = ev {
         start_log::mark(Window, "event loop made", "");
         if let Some(d) = &win.door {
             let proxy = el.create_proxy();

@@ -138,7 +138,7 @@ impl App {
             What::SavePart => (true, "Save the part as", &[("CADaster part (*.cadaster-part)", "*.cadaster-part"), ALL], &[".cadaster-part"], "parts", part),
             What::SaveStep(n) => (true, "Save STEP as", &[("STEP file (*.step, *.stp)", "*.step;*.stp"), ALL], &[".step", ".stp"], "exports", row(n)),
             What::SaveStl(n) | What::SaveStlPlaced(n) => (true, "Save STL as", &[("STL file (*.stl)", "*.stl"), ALL], &[".stl"], "exports", row(n)),
-            What::Open => (false, "Open a project or an example", &[("CADaster project or example (*.cdf, *.cdg, *.cadaster, *.txt)", "*.cdf;*.cdg;*.cadaster;*.txt"), ALL], &crate::fullfile::PROJECTS, "projects", String::new()),
+            What::Open => (false, "Open a project or an example", &[("CADaster project, code or example (*.cdf, *.cdg, *.cdc, *.cadaster, *.txt)", "*.cdf;*.cdg;*.cdc;*.cadaster;*.txt"), ALL], &crate::fullfile::PROJECTS, "projects", String::new()),
             What::OpenStep => (false, "Open a STEP file", &[("STEP file (*.step, *.stp)", "*.step;*.stp"), ALL], &[".step", ".stp"], "import-step", String::new()),
             What::OpenMeshPart => (false, "Make a part of a closed STL file", &[("STL file (*.stl)", "*.stl"), ALL], &[".stl"], "import-stl", String::new()),
             What::OpenMesh => (false, "Show an STL file as a reference", &[("STL file (*.stl)", "*.stl"), ALL], &[".stl"], "import-stl", String::new()),
@@ -165,7 +165,7 @@ impl App {
                 None => self.note = String::from("! not saved: the name of the file is not valid text"),
             },
             // a wrong file must not cost the open project
-            What::Open if !ends(&crate::fullfile::PROJECTS) => self.note = format!("! {name} is not a project or an example (.cdf, .cdg, .cadaster, .txt); Open STEP reads STEP files, Insert reads saved parts"),
+            What::Open if !ends(&crate::fullfile::PROJECTS) => self.note = format!("! {name} is not a project or an example (.cdf, .cdg, .cdc, .cadaster, .txt); Open STEP reads STEP files, Insert reads saved parts"),
             What::Open => self.open_project_file(path, &name),
             What::OpenStep => self.step_path(path),
             What::OpenMesh => self.mesh_path(path),

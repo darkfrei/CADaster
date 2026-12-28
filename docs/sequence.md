@@ -17,7 +17,7 @@ S = Sonnet, O = Opus. Size: S hours, M a day, L several days. "after" = steps ne
 14. [S L] Editor of the vase profile; tool assembly for live cutting tools (simple form) {old 15, old 14} (after 10, 6)  
 15. [O L] Settings and logs not beside the program; tune the default numbers; look over the numbers page {old 18c, T.a, I.d} (after 8, 13, 11, 9, 6)  
 16. [S L] Guides and commands up to date, small script and file faults, "Connect to Claude" {C.e, I.g, C.c, C.d, KF12, KF15, I.f, A5} (after 7, 10, 12, 3, 2, 6) -- then DEBTS DAY 2  
-17. [O M] RELEASE 0.0.99 (the gate): builds, installer, file types, fork name in title and About {old 19, G1} (after all above)  
+17. [O M] RELEASE 0.0.99 (the gate): builds, installer, file types, fork name in title and About, licence notices of what it is built with {old 19, G1, L.n} (after all above)  
 18. [O L] The frame tool, slice 1: faces follow their neighbours; drag a frame, type a distance {K.mf, C2} (after 17)  
 19. [O M] See-through drawing; green preview; a part can be see-through {K.see, B11, B12} (after 17)  
 20. [S L] The window looks pressable; tabs light up; darker style {B20b} (after 17, 5, 10)  

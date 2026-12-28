@@ -103,6 +103,7 @@ table! {
     }
     panel "the panels of the tools at the right edge" {
         width = 252.0, "px", 252 .. 600, "the width of the panel of a tool; the panels, the help and the field boxes move with it";
+        code_width = 620.0, "px", 300 .. 1600, "the width of the panel with the code of a .cdc file";
         list_row = 18.0, "px", 16 .. 60, "the height of a line of the lists of edges and of array members";
         field_row = 24.0, "px", 22 .. 60, "the height of a line of fields";
         pull_row = 20.0, "px", 16 .. 60, "the height of a line of the lists in the panel of a pull";

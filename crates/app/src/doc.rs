@@ -30,6 +30,9 @@ mod doc_join;
 mod doc_lean;
 #[path = "doc_curves.rs"]
 mod doc_curves;
+#[path = "doc_move.rs"]
+mod doc_move;
+pub(crate) use doc_move::Pieces;
 pub(crate) use doc_regions::{read_takes, sketch_commands as region_sketch, takes_in, Name, Pick, TAKES};
 pub(crate) use doc_lean::{curved, first_body, lean_words, piece as lean_piece, read_leans, widens, SideLean, SideOn, LEANS};
 
@@ -366,6 +369,12 @@ pub fn short(v: f64) -> String {
     s.trim_end_matches('0').trim_end_matches('.').to_string()
 }
 
+/// the helper lines of `sketch ... origin_lines on`: U and V through the origin of the sketch
+pub(crate) const ORIGIN_LINES: [([f64; 2], [f64; 2]); 2] = [([0.0; 2], [1.0, 0.0]), ([0.0; 2], [0.0, 1.0])];
+
+/// the state of a line or circle (aux_lines, aux_circles) that was deleted. Programs before this one draw it as an auxiliary one
+pub(crate) const GONE: u8 = 3;
+
 impl Step {
     fn new(frame: Frame, plane: &str, op: Op) -> Step {
         let mut sk = Sketch::new();
@@ -393,10 +402,39 @@ impl Step {
         ([c.0, c.1], self.sk.radius(self.circles[i].1))
     }
 
+    /// The number of a line or a circle is its name for good: one that is deleted keeps its place in the lists with the state GONE, so no other
+    /// one is numbered anew (what names lines by number, the sizes, leans, region picks and the log, stays right).
+    pub(crate) fn line_there(&self, i: usize) -> bool {
+        self.aux_lines.get(i).is_some_and(|s| *s != GONE)
+    }
+
+    pub(crate) fn circle_there(&self, i: usize) -> bool {
+        self.aux_circles.get(i).is_some_and(|s| *s != GONE)
+    }
+
+    pub(crate) fn lines_there(&self) -> impl DoubleEndedIterator<Item = usize> + Clone + '_ {
+        (0..self.lines.len()).filter(|&i| self.line_there(i))
+    }
+
+    pub(crate) fn circles_there(&self) -> impl DoubleEndedIterator<Item = usize> + Clone + '_ {
+        (0..self.circles.len()).filter(|&i| self.circle_there(i))
+    }
+
+    /// is there a line or circle with this number: else why not
+    fn known_piece(&self, circle: bool, i: usize) -> Result<(), String> {
+        let (what, n, there) = if circle { ("circle", self.circles.len(), self.circle_there(i)) } else { ("line", self.lines.len(), self.line_there(i)) };
+        match (there, i < n) {
+            (true, _) => Ok(()),
+            (_, true) => Err(format!("there is no {what} {i} any more: it was deleted")),
+            (_, false) if n == 0 => Err(format!("there is no {what} in this sketch")),
+            _ => Err(format!("there is no {what} {i}: they are 0 to {}", n - 1)),
+        }
+    }
+
     /// the numbers of the lines that belong to a chain of points (they were drawn together:
     /// a line belongs to the chain that holds its first point)
     fn lines_of(&self, ids: &[usize]) -> Vec<usize> {
-        (0..self.lines.len()).filter(|&l| ids.contains(&self.lines[l][0])).collect()
+        self.lines_there().filter(|&l| ids.contains(&self.lines[l][0])).collect()
     }
 
     /// auxiliary things are never part of an outline: a closed chain with one auxiliary line
@@ -479,6 +517,9 @@ impl Step {
             }
             list.extend(a..=b);
         }
+        for &i in &list {
+            self.known_piece(!line, i)?;
+        }
         if list.is_empty() {
             return Err(format!("aux {what} needs the numbers of the {what}s"));
         }
@@ -521,14 +562,19 @@ impl Step {
         let kind = if self.next_aux == 2 { "centre" } else { "auxiliary" };
         let arcs: Vec<String> = (first..self.lines.len()).filter(|&i| self.bulge[i] != 0.0).map(|i| i.to_string()).collect();
         if !arcs.is_empty() {
-            let what = if self.next_aux != 0 { format!("{kind} outline") } else { String::from("outline") };
-            return format!("{what} with {count} sides ({first}..{}), {} {}", self.lines.len() - 1, if arcs.len() == 1 { "arc" } else { "arcs" }, arcs.join(", "));
+            let what = match (self.next_aux != 0, closed) {
+                (true, true) => format!("{kind} outline"),
+                (true, false) => format!("{kind} chain"),
+                (false, true) => String::from("outline"),
+                (false, false) => String::from("open chain"),
+            };
+            return format!("{what} with {count} side{} ({first}..{}), {} {}", if count == 1 { "" } else { "s" }, self.lines.len() - 1, if arcs.len() == 1 { "arc" } else { "arcs" }, arcs.join(", "));
         }
         match (self.next_aux != 0, closed) {
             (true, _) if count == 1 => format!("{kind} line {first}"),
             (true, _) => format!("{kind} lines {first}..{}", self.lines.len() - 1),
             (false, true) => format!("outline with {count} lines ({first}..{})", self.lines.len() - 1),
-            (false, false) => format!("open chain of {count} lines ({first}..{}): Sheet makes a bent sheet of it", self.lines.len() - 1),
+            (false, false) => format!("open chain of {count} line{} ({first}..{})", if count == 1 { "" } else { "s" }, self.lines.len() - 1),
         }
     }
 
@@ -558,6 +604,15 @@ impl Step {
                 let p: Vec<[f64; 2]> = v.chunks(3).map(|c| [c[0], c[1]]).collect();
                 let b: Vec<f64> = v.chunks(3).map(|c| c[2]).collect();
                 self.path_arcs(&p, &b, true)
+            }
+            // the same for an open chain: the bulge of the last point says nothing
+            "chainarc" => {
+                if v.len() < 6 || v.len() % 3 != 0 {
+                    return Err(String::from("chain with arcs needs at least 2 points"));
+                }
+                let p: Vec<[f64; 2]> = v.chunks(3).map(|c| [c[0], c[1]]).collect();
+                let b: Vec<f64> = v.chunks(3).map(|c| c[2]).collect();
+                self.path_arcs(&p, &b, false)
             }
             "ngon" => {
                 need(5)?;
@@ -605,6 +660,7 @@ impl Step {
                 if v[0] < 0.0 || v[0].fract() != 0.0 || i >= if line { self.lines.len() } else { self.circles.len() } {
                     return Err(format!("there is no such {}", if line { "line" } else { "circle" }));
                 }
+                self.known_piece(!line, i)?;
                 // a line takes its whole outline with it: the shape stays, the place changes
                 let mut points = vec![];
                 match line {
@@ -633,6 +689,7 @@ impl Step {
                 if v[0] < 0.0 || v[0].fract() != 0.0 || i >= count {
                     return Err(format!("there is no such {}", if name == "len" { "line" } else { "circle" }));
                 }
+                self.known_piece(name == "dia", i)?;
                 if v[1] <= 0.0 {
                     return Err(String::from("a size must be above 0"));
                 }
@@ -837,7 +894,7 @@ impl Doc {
     fn round(&self, k: usize, circle: usize) -> Option<([f64; 3], [f64; 3], f64, f64, bool)> {
         let s = &self.steps[k];
         let way = self.way(k).filter(|w| *w != 0.0 && s.how == How::Pull)?;
-        if circle >= s.circles.len() {
+        if !s.circle_there(circle) {
             return None;
         }
         let (c, r) = s.circle(circle);
@@ -1318,7 +1375,7 @@ impl Doc {
     /// the middle of the circle that was drawn last
     pub(crate) fn last_circle(&self) -> Option<[f64; 2]> {
         let s = self.step();
-        s.circles.len().checked_sub(1).map(|i| s.circle(i).0)
+        s.circles_there().next_back().map(|i| s.circle(i).0)
     }
 
     /// the lines that put the marks of this sketch into another one
@@ -1443,8 +1500,34 @@ impl Doc {
         self.step().lines.len()
     }
 
+    /// the lines that are there: numbers of deleted ones are left out (line_count is the highest number and one)
+    pub(crate) fn lines_there(&self) -> impl DoubleEndedIterator<Item = usize> + Clone + '_ {
+        self.step().lines_there()
+    }
+
+    pub(crate) fn circles_there(&self) -> impl DoubleEndedIterator<Item = usize> + Clone + '_ {
+        self.step().circles_there()
+    }
+
+    pub(crate) fn line_there(&self, i: usize) -> bool {
+        self.step().line_there(i)
+    }
+
+    pub(crate) fn circle_there(&self, i: usize) -> bool {
+        self.step().circle_there(i)
+    }
+
+    /// no line and no circle is there
+    pub(crate) fn nothing_drawn(&self) -> bool {
+        self.lines_there().next().is_none() && self.circles_there().next().is_none()
+    }
+
     pub fn circle_count(&self) -> usize {
         self.step().circles.len()
+    }
+
+    pub(crate) fn line_piece(&self, i: usize) -> Piece {
+        self.step().side(i)
     }
 
     pub fn line(&self, i: usize) -> ([f64; 2], [f64; 2]) {
@@ -1483,7 +1566,7 @@ impl Doc {
     #[allow(clippy::type_complexity)]
     pub(crate) fn drawn_with(&self, aux: bool) -> (Frame, Vec<([f64; 2], [f64; 2])>, Vec<([f64; 2], f64)>) {
         let s = self.step();
-        (self.frame(), (0..s.lines.len()).filter(|&i| aux || self.line_state(i) == 0).flat_map(|i| s.side(i).points(num!(angle.mesh_step.model_arc_step)).windows(2).map(|w| (w[0], w[1])).collect::<Vec<_>>()).collect(), (0..s.circles.len()).filter(|&i| aux || self.circle_state(i) == 0).map(|i| s.circle(i)).collect())
+        (self.frame(), s.lines_there().filter(|&i| aux || self.line_state(i) == 0).flat_map(|i| s.side(i).points(num!(angle.mesh_step.model_arc_step)).windows(2).map(|w| (w[0], w[1])).collect::<Vec<_>>()).collect(), s.circles_there().filter(|&i| aux || self.circle_state(i) == 0).map(|i| s.circle(i)).collect())
     }
 
     /// the closed outlines of the open sketch as separate pieces: each an outer outline
@@ -1553,6 +1636,11 @@ impl Doc {
         })
     }
 
+    /// a new sketch with origin_lines on: two helper lines, ordinary ones from here on
+    pub(crate) fn put_origin_lines(&mut self) {
+        self.step_mut().aux.extend(ORIGIN_LINES);
+    }
+
     pub fn aux(&self) -> &[([f64; 2], [f64; 2])] {
         &self.step().aux
     }
@@ -1609,10 +1697,10 @@ impl Doc {
     pub fn points(&self) -> Vec<[f64; 2]> {
         let s = self.step();
         let mut out = vec![[0.0, 0.0]];
-        out.extend(s.lines.iter().map(|l| s.sk.at(l[0])).map(|p| [p.0, p.1]));
-        out.extend(s.circles.iter().map(|c| s.sk.at(c.0)).map(|p| [p.0, p.1]));
+        out.extend(s.lines_there().map(|l| s.sk.at(s.lines[l][0])).map(|p| [p.0, p.1]));
+        out.extend(s.circles_there().map(|c| s.sk.at(s.circles[c].0)).map(|p| [p.0, p.1]));
         // (the last point of an open curve begins no line)
-        out.extend((0..s.lines.len()).filter(|&i| s.curve_of(i).is_some()).map(|i| s.line(i).1));
+        out.extend(s.lines_there().filter(|&i| s.curve_of(i).is_some()).map(|i| s.line(i).1));
         out
     }
 
@@ -1636,10 +1724,10 @@ impl Doc {
                 hi[i] = hi[i].max(p[i] + r);
             }
         };
-        for i in 0..self.line_count() {
+        for i in self.lines_there() {
             self.line_points(i).into_iter().for_each(|p| take(p, 0.0));
         }
-        for i in 0..self.circle_count() {
+        for i in self.circles_there() {
             let (c, r) = self.circle(i);
             take(c, r);
         }
@@ -2288,7 +2376,7 @@ impl Doc {
             }
             "thread" => {
                 // thread <circle> <diameter> <pitch> [length]   or   thread <circle> off
-                let circle = args.first().and_then(|s| s.parse::<usize>().ok()).filter(|c| *c < self.step().circles.len()).ok_or("fasteners.thread needs the number of a circle of the open sketch")?;
+                let circle = args.first().and_then(|s| s.parse::<usize>().ok()).filter(|c| self.step().circle_there(*c)).ok_or("fasteners.thread needs the number of a circle of the open sketch")?;
                 if args.get(1) == Some(&"off") {
                     self.step_mut().threads.retain(|t| t.0 != circle);
                     return Ok(String::from("thread tag removed"));
@@ -2505,8 +2593,10 @@ impl Doc {
             }
             "fillet" => self.fillet_words(args),
             "deface" => self.delete_words(args),
-            "shiftface" => self.move_words(args),
+            "movepiece" => self.move_pieces(args),
             "delpiece" => self.delete_pieces(args),
+            "delsize" => self.delete_sizes(args),
+            "shiftface" => self.move_words(args),
             "clear" => {
                 let old = self.step().clone();
                 *self.step_mut() = Step::new(old.frame, &old.plane, old.op);

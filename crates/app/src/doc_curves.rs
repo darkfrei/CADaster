@@ -28,7 +28,7 @@ impl Step {
 
     /// a curve moves as a whole, it never bends: a size that pulls its ends apart is refused
     pub(super) fn curves_kept(&self) -> Result<(), String> {
-        for i in 0..self.curve.len().min(self.lines.len()) {
+        for i in (0..self.curve.len().min(self.lines.len())).filter(|&i| self.line_there(i)) {
             let Some(s) = self.curve[i] else { continue };
             let ((a, b), (p, q)) = (self.line(i), (s.start(), s.end()));
             if (0..2).any(|k| ((b[k] - a[k]) - (q[k] - p[k])).abs() > num!(length.same_geometry.solids) * (1.0 + (q[k] - p[k]).abs())) {
@@ -151,6 +151,7 @@ impl Step {
                 c => format!("there is no line {n} in this sketch: they are 0 to {}", c - 1),
             });
         }
+        self.known_piece(false, n)?;
         let s = self.side(n);
         let near = |q: [f64; 2]| (q[0] - p[0]).hypot(q[1] - p[1]) <= num!(length.same_point.model_find);
         // away from the line where the curve starts, into it where it arrives

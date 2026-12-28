@@ -463,7 +463,7 @@ pub(crate) fn check_value(key: &str, default: &str, typed: &str) -> Result<Strin
         "mouse.tab_wheel" => one_of(&["normal", "inverted"]),
         "view.right_menu" => one_of(&["tools", "list"]),
         "view.active_and_selected" => one_of(&["both", "selected", "active"]),
-        "sketch.through" | "delete.takes_whole_band" | "model.keep_tool" | "negative.follow" => one_of(&["on", "off"]),
+        "sketch.through" | "sketch.origin_lines" | "delete.takes_whole_band" | "model.keep_tool" | "negative.follow" => one_of(&["on", "off"]),
         "sketch.after_pull" => one_of(&["close", "stay"]),
         "sketch.tool_at_start" => one_of(&["none", "rect"]),
         "sketch.inner_outlines" => one_of(&["holes", "ignore"]),

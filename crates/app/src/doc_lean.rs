@@ -294,6 +294,9 @@ impl Step {
     fn check_leans(&self, leans: &[SideLean]) -> Result<(), String> {
         for l in leans {
             let (n, what) = if l.circle { (self.circles.len(), "circle") } else { (self.lines.len(), "line") };
+            if l.n < n {
+                self.known_piece(l.circle, l.n)?;
+            }
             if l.n >= n {
                 return Err(match n {
                     0 => format!("there is no {} in this sketch: it has no {what}s", l.side()),

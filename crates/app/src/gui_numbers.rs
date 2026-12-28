@@ -166,6 +166,7 @@ table! {
         off_fade = 0.55, "part", 0 .. 1, "how far a button that cannot be used now fades into its ground";
     }
     display "how the model is drawn" {
+        region_lift = 0.4, "px", 0 .. 5, "a filled region of a sketch lies this far before its plane, so that the face under it does not show through";
         small_mesh = 600, "count", 0 .. 10000000, "a body of fewer triangles is not thinned when it is far away";
         kept_triangles = 3000000, "count", 10000 .. 100000000, "how many triangles of fine pictures are kept in memory";
         ridge = 12.0, "px", 0 .. 200, "a round face narrower than this on the screen keeps its coarse picture";

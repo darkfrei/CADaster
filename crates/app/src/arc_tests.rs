@@ -180,7 +180,7 @@ fn what_is_refused_says_why() {
         ("poly points 0 0 5 0 arc 3 6 points 0 6", "around"),
         ("poly points 0 0 5 0 left points 0 6", "belongs behind an arc"),
         ("poly points 0 0 5 0 around 1 1 points 0 6", "belongs behind an arc"),
-        ("chain points 0 0 5 0 arc 3 6 around 3 4", "needs a number, not arc"),
+        ("chain points 0 0 5 0 arc 3 6 around 3 4", "fits no circle"),
         ("poly points 5 0 9 0 9 2 arc 7 2 around 8 2 left points 5 2; helix pitch 5 turns 2", "made of lines"),
         ("rect from 5 0 to 9 9; circle at 7 5 radius 1; revolve", "one closed outline"),
     ] {

@@ -572,7 +572,7 @@ Example (run): `rect from 0 0 to 40 30; extrude height 20; measure angle edge 8;
 
 **A cut that leans around an outline.** `angle` makes the taken region narrower on its way from the sketch, so an outline that is a HOLE in it gets wider: `extrude height 3 angle 60 cut regions rest` around a circle leaves a cone, as `conecut angle 30` does (30 degrees to the face are 60 to the pull). Only walls over drawn lines lean, those on the border of the face stand upright. When the cone reaches the border before the height, the height does not matter; else a step is left. Refused in words: a wall partly on the border and partly on the drawing, and a circle that touches the border.
 
-**With the mouse** (Extrude or Sheet is open): the region under the mouse lights up, a click takes it or drops it. A click on a LINE takes more: a run starts there and goes along by itself, at both ends, as long as there is only one way. At a corner where several lines go on they light up with their numbers, and the next click says which one it is. When the run closes it is taken (as the outline, when it was drawn with just these lines). Backspace takes the last piece back, Esc drops the run and leaves the panel open. Enter or a click on the first line closes it when only one of the ways leads back. A click on a circle takes its outline. A run may not cross itself, neither at a corner it went through nor where two of its lines cross: refused with the place. The first outline or run starts a choice of its own (nothing else is taken); the panel lists outlines, runs and cells with their areas, a click on a row sets or takes its tick, the wheel scrolls a long list.
+**With the mouse** (Extrude or Sheet is open): the region under the mouse lights up; a click takes exactly that region, Ctrl + click adds one or drops it (since 0.0.102; a region may also be picked with Select before the tool). A click on a LINE takes more: a run starts there and goes along by itself, at both ends, as long as there is only one way. At a corner where several lines go on they light up with their numbers, and the next click says which one it is. When the run closes it is taken (as the outline, when it was drawn with just these lines). Backspace takes the last piece back, Esc drops the run and leaves the panel open. Enter or a click on the first line closes it when only one of the ways leads back. A click on a circle takes its outline. A run may not cross itself, neither at a corner it went through nor where two of its lines cross: refused with the place. The first outline or run starts a choice of its own (nothing else is taken); the panel lists outlines, runs and cells with their areas, a click on a row sets or takes its tick, the wheel scrolls a long list.
 
 Exactness: ends nearer than 1e-6 mm (more for sketches over 1 m) are one point; a tangent is a touch, not a crossing; a line of no length and a line given twice count once; loose ends and lines that bound nothing are left out (the listing names them). Helper lines (`aux`) never bound a region. Circles and arcs stay exact.
 
@@ -1175,8 +1175,21 @@ No new command. New names for `set`: `colors.ribbon|captions|tree|chosen|strip|f
 ## Added in 0.0.101
 | Heading | Command | What it does | Example |
 |---|---|---|---|
-| Sketch | `delete line <n> [<n>...] [circle <n>...]` | removes lines, arcs and circles of the open sketch; the outline stays open; a size on a removed piece goes with it; refused for a sketch that is pulled | `delete line 1` |
+| Sketch | `delete line <n> [<n>...] [circle <n>...]` | removes lines, arcs and circles of the open sketch; an outline that loses one stays as open chains; the others KEEP their numbers (since 0.0.102); a size on a removed piece goes with it; in a sketch a body is made of, the body is made again without the piece or nothing changes | `delete line 0 2` |
 | Sketch | `delete circle <n> [<n>...]` | the same for circles alone | `delete circle 0` |
 | Interface commands and macros | `ribbon list [<set>]` | every button of a set (the one shown): tab, group, label, what it sends, state (built, not built, grey and why) | `ribbon list direct` |
 
 New names for `set`: `view.show_axes`, `view.show_sizes`, `view.show_sketches`, `view.show_aux` (on|off), `mouse.tab_wheel normal|inverted`.
+
+## Added in 0.0.102 (sketches)
+
+| Group | Command | What it does | Example |
+|---|---|---|---|
+| Sketch | `chain points <u> <v> ... arc <u> <v> around <u> <v> [left\|right] points ...` | an open chain of lines and arcs | `chain points 0 0 40 0 arc 40 20 around 40 10 left points 10 20` |
+| Sketch | `sketch ... origin_lines on\|off` | with every form of `sketch`: two endless helper lines along U and V through the origin of the sketch; none when the pair is left out. One command, one undo. The window always writes the pair, as the setting `sketch.origin_lines` says | `sketch xy origin_lines on` |
+| Sketch | `delete size line <n> [circle <n>]` | takes set sizes away; the pieces stay | `delete size line 3` |
+| Sketch | `movepiece line <n> [<n>...] [circle <n>] [start <n>] [end <n>] by <u> <v>` | moves single pieces, or one end of a line; what hangs on them stretches | `movepiece line 1 by 5 0` |
+
+New names for `set`: `sketch.origin_lines on|off`, `sketch.tangent_hold_degrees` (20), `keys.line_arc` (Space), `keys.close_chain` (F5), `keys.take_back_piece` (Backspace), `colors.helper_axis`, `colors.region`, `colors.region_over`, `numbers.gui.display.region_lift`.
+
+Changed: Enter, a middle click and Esc end a chain OPEN (the outline closes by a click on its first point or by the key of `keys.close_chain`). The sign of a typed height is its way: minus is against the normal of the sketch, so a cut into a face is `-5`. In scripts the names of keys are lower case: `key enter`, `key esc`, `key tab`, `key back`.

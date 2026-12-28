@@ -97,8 +97,9 @@ const WHERE: Kind = Choice(&[
 ]);
 
 /// the sides of an outline that are no straight lines
+const ARC_SIDE: Variant = Variant { kind: "arc", fixed: &[], names: &[must("to", XY, Old::As("arc"), "where it ends"), must("center", XY, Old::As("around"), "the center of its circle"), TURN_SIDE] };
 const SIDES: Kind = Path("points", &[
-    Variant { kind: "arc", fixed: &[], names: &[must("to", XY, Old::As("arc"), "where it ends"), must("center", XY, Old::As("around"), "the center of its circle"), TURN_SIDE] },
+    ARC_SIDE,
     Variant { kind: "spline", fixed: &[], names: &[
         must("through", Points(2, "{x, y}"), Old::As("spline"), "its points behind the last one"),
         may("start_angle", Num, Old::As("start_angle"), "its direction at the start, degrees"),
@@ -356,10 +357,11 @@ pub(crate) const VERBS: &[Verb] = &[
     verb!("sketch":"new", "sketch", [], &[
         may("on", WHERE, Old::Own, "a plane at the origin, a face of a part, or a plane of its own; \"xy\" when left out"),
         may("mode", ADD_CUT, Old::Itself, "on a face: what is pulled from it is added to the part or taken away"),
+        may("origin_lines", OnOff, Old::As("origin_lines"), "two helper lines at once, along its x and y through its zero point; none when left out"),
         may("name", Text, Old::As("name"), "its name"),
         EXACT,
         may("row", Row, Old::Before("activate row"), "the part whose face it lies on; left out: the active one"),
-    ], NONE, &["add", "cut", "xy", "xz", "yz", "on", "face", "at", "direction", "towards", "origin", "x_axis", "y_axis", "normal", "name", "exact_name"],
+    ], NONE, &["add", "cut", "xy", "xz", "yz", "on", "face", "at", "direction", "towards", "origin", "x_axis", "y_axis", "normal", "origin_lines", "name", "exact_name"],
         "a new sketch; it is the open one", "sketch:new { on = {\"top\", step = 1}, mode = \"cut\", name = \"Pocket\" }", Sketch),
     verb!("sketch":"rect", "rect", [], curve_names![
         must("from", XY, Old::As("from"), "a corner"),
@@ -381,8 +383,8 @@ pub(crate) const VERBS: &[Verb] = &[
         must("path", SIDES, Old::Own, "its corners in order; a side that is no straight line is a table with its kind first"),
     ], NONE, &[], "a closed outline of lines, arcs and curves", "sketch:outline { path = {{0, 0}, {20, 0}, {\"arc\", to = {20, 10}, center = {20, 5}, turn = \"left\"}, {0, 10}} }"),
     verb!("sketch":"chain", "chain", [], curve_names![
-        must("path", Path("points", &[]), Old::Own, "its points in order"),
-    ], NONE, &[], "an open chain of lines", "sketch:chain { path = {{0, 0}, {0, 20}, {30, 20}} }"),
+        must("path", Path("points", &[ARC_SIDE]), Old::Own, "its points in order; an arc is a table with its kind first"),
+    ], NONE, &[], "an open chain of lines and arcs", "sketch:chain { path = {{0, 0}, {0, 20}, {30, 20}} }"),
     verb!("sketch":"line", "line", [], curve_names![
         must("from", XY, Old::As("from"), "where it begins"),
         must("to", XY, Old::As("to"), "where it ends"),
@@ -483,6 +485,29 @@ pub(crate) const VERBS: &[Verb] = &[
         must("by", WAY2, Old::As("by"), "mm"),
         IN_SKETCH,
     ], NONE, &[], "moves a circle", "sketch:move_circle { circle = 0, by = {1, 1} }"),
+    verb!("sketch":"move_pieces", "movepiece", [], &[
+        may("lines", Wholes, Old::As("line"), "their numbers, from 0"),
+        may("circles", Wholes, Old::As("circle"), "their numbers, from 0"),
+        may("starts", Wholes, Old::As("start"), "of these lines only the first end moves"),
+        may("ends", Wholes, Old::As("end"), "of these lines only the last end moves"),
+        must("by", WAY2, Old::As("by"), "mm"),
+        IN_SKETCH,
+    ], NONE, &[], "moves single pieces; lines that hang on them stretch", "sketch:move_pieces { lines = {1}, by = {5, 0} }"),
+    // (the lines or the circles must be said: `delete` alone is row:delete)
+    verb!("sketch":"delete_lines", "delete", [], &[
+        must("lines", Wholes, Old::As("line"), "their numbers, from 0"),
+        may("circles", Wholes, Old::As("circle"), "circles that go with them"),
+        IN_SKETCH,
+    ], NONE, &[], "deletes lines and arcs of the sketch", "sketch:delete_lines { lines = {0, 1} }"),
+    verb!("sketch":"delete_circles", "delete", [], &[
+        must("circles", Wholes, Old::As("circle"), "their numbers, from 0"),
+        IN_SKETCH,
+    ], NONE, &[], "deletes circles of the sketch", "sketch:delete_circles { circles = {0} }"),
+    verb!("sketch":"delete_sizes", "delete size", [], &[
+        may("lines", Wholes, Old::As("line"), "of these lines, from 0"),
+        may("circles", Wholes, Old::As("circle"), "of these circles, from 0"),
+        IN_SKETCH,
+    ], NONE, &[], "takes set sizes away; the pieces stay", "sketch:delete_sizes { lines = {0} }"),
     verb!("sketch":"mark", "mark", [], &[
         must("name", Text, Old::As("name"), "its name"),
         must("at", XY, Old::As("at"), "where it is"),
@@ -494,16 +519,6 @@ pub(crate) const VERBS: &[Verb] = &[
     ], NONE, &[], "takes a named point away", "sketch:remove_mark { name = \"A\" }"),
     verb!("sketch":"clear", "clear", [], &[IN_SKETCH], NONE, &[], "empties the sketch", "sketch:clear {}"),
     verb!("sketch":"regions", "regions", [], &[IN_SKETCH], NONE, &[], "a question: the outlines and the regions of the sketch", "sketch:regions {}"),
-    // (the lines or the circles must be said: `delete` alone is row:delete)
-    verb!("sketch":"delete_lines", "delete", [], &[
-        must("lines", Wholes, Old::As("line"), "their numbers, from 0"),
-        may("circles", Wholes, Old::As("circle"), "circles that go with them"),
-        IN_SKETCH,
-    ], NONE, &[], "deletes lines and arcs of the sketch", "sketch:delete_lines { lines = {0, 1} }"),
-    verb!("sketch":"delete_circles", "delete", [], &[
-        must("circles", Wholes, Old::As("circle"), "their numbers, from 0"),
-        IN_SKETCH,
-    ], NONE, &[], "deletes circles of the sketch", "sketch:delete_circles { circles = {0} }"),
     // ---- body
     verb!("body":"extrude", "extrude", [], &[
         may("height", Num, Old::As("height"), "mm; below 0 to the other side"),

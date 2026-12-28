@@ -68,7 +68,7 @@ impl App {
 
     // a spline that is refused stays on the mouse: another point may help
     fn spline_done(&mut self, cmd: &str) {
-        if self.run(cmd) {
+        if self.drawn_run(cmd) {
             self.pending.clear();
             self.curve_ends = [None; 2];
         }
@@ -87,7 +87,7 @@ impl App {
                     self.pending.clear();
                 }
             }
-            '\x1b' | '\x08' => {
+            '\x1b' | '\x08' | 'z' | crate::chain::BACK_KEY => {
                 self.pending.pop();
             }
             _ => return false,

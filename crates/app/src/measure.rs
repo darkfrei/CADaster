@@ -540,6 +540,9 @@ impl App {
         if id as usize >= d.line_count() {
             return Err(format!("measure angle: {name} has {} lines (numbers from 0)", d.line_count()));
         }
+        if !d.line_there(id as usize) {
+            return Err(format!("measure angle: line {id} of {name} was deleted"));
+        }
         let (a, b) = d.line(id as usize);
         let (turn, shift) = self.project.pose_of(node);
         let place = Place { frame: d.frame(), turn, shift };

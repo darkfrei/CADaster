@@ -51,7 +51,7 @@ pub(crate) fn register(r: &mut Registry) {
         "click a line or a circle, type its size, press Enter")
         .lit(|a: &App| a.tool == Tool::Select));
     r.add(Action::new("sketch.line", "Line", "sketch.line", 'l',
-        "click points or type lengths and angles; arcs: the tabs at the right; close on the first point or with Enter; Esc ends the chain open (the profile of a bent sheet)")
+        "click points or type lengths and angles; arcs: Space, or the tabs at the right; a click on the first point closes the outline, Enter ends the chain as it is, open")
         .lit(|a: &App| a.tool == Tool::Line));
     r.add(Action::new("sketch.rect", "Rectangle", "sketch.rect", 'r',
         "click two opposite corners, or the centre and a corner (the tabs at the right); width and height can be typed")

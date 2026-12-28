@@ -57,7 +57,7 @@ impl Doc {
     pub(crate) fn points_for_tools(&self) -> Vec<([f64; 3], [f64; 3])> {
         let f = self.frame_of(0);
         let marks: Vec<[f64; 2]> = self.steps[0].marks.iter().map(|m| m.1).collect();
-        let all = if marks.is_empty() { (0..self.circle_count()).filter(|i| self.steps[0].aux_circles.get(*i) != Some(&2)).map(|i| self.circle(i).0).collect() } else { marks };
+        let all = if marks.is_empty() { self.circles_there().filter(|i| self.steps[0].aux_circles.get(*i) != Some(&2)).map(|i| self.circle(i).0).collect() } else { marks };
         all.into_iter().map(|p| (f.at(p[0], p[1], 0.0), f.n)).collect()
     }
 }

@@ -1,4 +1,4 @@
-CADaster 0.0.101   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.102   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
@@ -12,6 +12,7 @@ I WANT TO ...                          -> READ
   use the tools of the right click     -> New in 0.0.91
   delete a face, a surface or a part   -> New in 0.0.94 (ledges), New in 0.0.91 (Cut), New in 0.0.83
   put several parts together, move     -> guides\several-parts.md
+  draw lines and arcs, change a sketch -> New in 0.0.102 (sketches)
   draw exact sketches                  -> below: "Sketch:" ; docs\commands.md "Sketch"
   round or bevel edges                 -> New in 0.0.58 (fillets), New in 0.0.65 (chamfers)
   make a vase                          -> guides\vase.md ; by commands: docs\commands.md "Vases"
@@ -37,6 +38,36 @@ I WANT TO ...                          -> READ
   work by typed commands or scripts    -> docs\commands.md
   write a project as code, parameters  -> New in 0.0.99 (CADaster Code)
   pictures of parts, an atlas          -> guides\pictures.md ; New in 0.0.96 (pictures)
+
+New in 0.0.102: sketches (lines and arcs, picking, moving, deleting, what a pull takes)
+  Drawing    Line: click the first point, then the next ones. The length and the angle of the piece on the mouse stand
+             beside it: type a number at any moment, Tab goes to the next field (angle 0 is to the right, 90 up).
+             SPACE changes to an arc, which goes on from the piece before it without a corner; Space again draws lines,
+             and the first line behind an arc keeps to the tangent while the mouse is within 20 degrees of it.
+             "Arc 3 points" takes the end of the arc first, then a point it goes through. The word beside the mouse
+             says what the point catches (end, middle, on line, centre, tangent, level, upright, helper line, close);
+             hold Ctrl to catch nothing.
+  Ending     NOTHING CLOSES BY ITSELF. Enter, a middle click or Esc end the chain where it is and leave it open; the
+             tool stays on, a second Esc takes Select. To close the outline click its first point (it has a ring) or
+             press F5. Backspace and Undo take the last click back. Another tool or a pull keeps what is drawn, open.
+  Changing   With Select click a line, an arc, a circle or a corner. Ctrl + click adds one, a frame picks several (from
+             left to right what lies wholly inside, from right to left also what it touches), a double click picks the
+             whole outline, a right click shows the menu of the piece. Then drag it, press Delete, or press Move and
+             type how far it goes along U and V. Lines that hang on what moves stretch, the rest stays. A deleted
+             line leaves the others their numbers. A click on the number of a set size picks the size alone.
+  Pulling    With nothing picked a pull takes every outline (an outline inside another one is a hole). Click a region
+             to take it alone, Ctrl + click adds another or drops it; or click the region first and Extrude then.
+             Taken regions have a plain fill. The arrow has ONE head and points along the normal of the sketch (on a
+             face: out of the body). Plus is along the arrow, minus against it: a cut into a face is typed as -5.
+  U and V    A new sketch has two endless helper lines through its own origin, along U and V, to measure from; an
+             empty project shows them on XY before anything is drawn. They are ordinary helper lines
+             (aux helper 0 off takes one away). Not wanted: set sketch.origin_lines off. By command they come only
+             when asked for: sketch xy origin_lines on.
+  Keys       keys.line_arc (Space), keys.close_chain (F5), keys.take_back_piece (Backspace): Settings, page Program,
+             or by hand: set keys.close_chain F6.
+  Not yet    A helper line cannot be picked with Select, dragged or turned yet (only removed as above); a helper
+             line under the mouse lights up like a drawn one; moving pieces has no turning. A project saved as
+             .cdf by this version is refused by older versions (the word origin_lines); .cdg opens.
 
 New in 0.0.101: an open line, Delete in a sketch, what is shown
   - To draw an open line: draw the pieces and click the middle button (or press Esc).
@@ -1287,8 +1318,8 @@ New in 0.0.42: regions - choose what a tool takes
              circle in a rectangle gives the disc and the rectangle with a hole. Loose ends
              and lines that bound nothing are left out.
   Choose     While Extrude, Sheet (a plate) or a pull of a sketch (make) is open, the
-             region under the mouse lights up and a click takes it or drops it (no Shift).
-             Taken regions are hatched and the preview body follows. Before the first click
+             region under the mouse lights up; a click takes exactly that region, Ctrl + click
+             adds one or drops it. Taken regions have a plain fill and the preview body follows. Before the first click
              the regions the old rule takes are shown (inside an odd number of closed
              outlines). Regions that share a line melt into one piece.
   Commands   regions  lists the regions of the open sketch: id, a point inside, area, the
@@ -1691,8 +1722,8 @@ New in 0.0.25: the tree, names and numbers, sketches
   Mouse   The middle button pressed and let go on one spot confirms what is
           open (a panel, a typed number, a name), like Enter. Held and moved
           it turns the view (setting view.mouse).
-  Open outline: choose Line, click the points, end with Esc: the chain stays
-          open (Enter or a click on the first point closes it). An open chain
+  Open outline: choose Line, click the points, end with Enter, a middle click
+          or Esc: the chain stays open (a click on the first point or F5 closes it). An open chain
           is the profile of a bent sheet (Sheet tab).
   Not done yet: flanges on single sides of a sheet with their own angle and
           length (the kernel block is being written), mirror, cut/fuse with
@@ -2153,7 +2184,7 @@ Angle (I, beside Measure): three ways to click.
 
 Sketch: Rectangle (R) two clicks; Circle (C) center, then rim; Polygon (Y)
 center, then a corner (type the size across flats, Enter); Line (L) click
-points, close on the first point or with Enter. Select (V): click a line or a
+points, Space changes line and arc, close on the first point or with F5 (Enter ends it open). Select (V): click a line or a
 circle, type its size, Enter.
 Helper lines: Parallel (K), Square (J), At angle (U): click a line, then the
 point the helper line goes through. Grid (G), Snap (B), Ctrl holds snap off.

@@ -194,7 +194,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
         crate::icons_paint::Palette::theme(self.set.s("view.theme") == "light", ground)
     }
 
-    fn chain(&self, c: &mut Canvas, pts: &[[f64; 2]], color: u32, thick: bool) {
+    pub(crate) fn chain(&self, c: &mut Canvas, pts: &[[f64; 2]], color: u32, thick: bool) {
         for s in pts.windows(2) {
             c.line(self.px(s[0]), self.px(s[1]), color, None, thick);
         }
@@ -240,7 +240,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
         }
     }
 
-    fn ring(&self, c: [f64; 2], r: f64) -> Vec<[f64; 2]> {
+    pub(crate) fn ring(&self, c: [f64; 2], r: f64) -> Vec<[f64; 2]> {
         let n = self.set.n("sketch.circle_segments").max(8.0) as usize;
         (0..=n).map(|i| i as f64 / n as f64 * std::f64::consts::TAU).map(|a| [c[0] + r * a.cos(), c[1] + r * a.sin()]).collect()
     }
@@ -299,7 +299,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
         let sketch = self.mode == Mode::Sketch;
         let color = |picked: bool| if picked { self.col("selected") } else { self.col("sketch") };
         // an auxiliary thing is dash-dot in the colour of the helper lines (thin); a real one is solid
-        for i in 0..self.sketch_doc().line_count() {
+        for i in self.sketch_doc().lines_there() {
             if self.hidden_aux(Sel::Line(i)) {
                 continue;
             }
@@ -309,7 +309,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
                 false => self.chain(c, &way, color(sketch && self.is_selected(Sel::Line(i))), true),
             }
         }
-        for i in 0..self.sketch_doc().circle_count() {
+        for i in self.sketch_doc().circles_there() {
             if self.hidden_aux(Sel::Circle(i)) {
                 continue;
             }
@@ -326,30 +326,37 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
             self.chain(c, &[[p[0], p[1] - arm], [p[0], p[1] + arm]], self.col("size_set"), true);
             self.label(c, [p[0] + arm * 2.5, p[1] + arm * 2.5], name, self.col("size_set"));
         }
-        // helper lines run over the whole piece of the plane
-        let far = self.plane_half() * 3.0;
-        for (p, d) in self.sketch_doc().aux().iter().filter(|_| self.shows(crate::mends::SHOW_AUX)) {
-            self.dash_chain(c, &[[p[0] - d[0] * far, p[1] - d[1] * far], [p[0] + d[0] * far, p[1] + d[1] * far]], self.col("helper_line"), false);
+        for l in self.helper_lines() {
+            // (one along U or V through the origin stands out a little from the others: told by where it lies)
+            let (p, d) = l;
+            let axis = (d[1] == 0.0 && p[1] == 0.0) || (d[0] == 0.0 && p[0] == 0.0);
+            self.dash_chain(c, &self.helper_run(&l), self.col(if axis { "helper_axis" } else { "helper_line" }), false);
         }
         if !sketch || !self.shows(crate::mends::SHOW_SIZES) {
             return;
         }
         let tone = |set: bool| if set { self.col("size_set") } else { self.col("text_dim") };
-        for i in 0..self.sketch_doc().line_count() {
+        for i in self.sketch_doc().lines_there() {
             let (a, b) = self.sketch_doc().line(i);
             if self.sketch_doc().curve_kind(i).is_some() || self.hidden_aux(Sel::Line(i)) {
                 continue;
             }
             let size = self.sketch_doc().arc_radius(i).map_or_else(|| short(dist(a, b)), |r| format!("R{}", short(r)));
-            self.label(c, self.sketch_doc().line_middle(i), &size, tone(self.sketch_doc().line_sized(i)));
+            self.label(c, self.sketch_doc().line_middle(i), &size, if self.is_selected(Sel::Size(i)) { self.col("selected") } else { tone(self.sketch_doc().line_sized(i)) });
         }
-        for i in 0..self.sketch_doc().circle_count() {
+        for i in self.sketch_doc().circles_there() {
             if self.hidden_aux(Sel::Circle(i)) {
                 continue;
             }
             let (o, r) = self.sketch_doc().circle(i);
-            self.label(c, o, &format!("D{}", short(r * 2.0)), tone(self.sketch_doc().circle_sized(i)));
+            self.label(c, o, &format!("D{}", short(r * 2.0)), if self.is_selected(Sel::Dia(i)) { self.col("selected") } else { tone(self.sketch_doc().circle_sized(i)) });
         }
+    }
+
+    // a helper line as two points: it runs out of the window at every zoom
+    fn helper_run(&self, (p, d): &([f64; 2], [f64; 2])) -> [[f64; 2]; 2] {
+        let far = (self.plane_half() * 3.0).max(2.0 * (self.size.0 + self.size.1) as f64 / self.view.scale(self.size.0, self.size.1).max(num!(guard.division.window)));
+        [[p[0] - d[0] * far, p[1] - d[1] * far], [p[0] + d[0] * far, p[1] + d[1] * far]]
     }
 
     // the shape that is being drawn, up to the mouse
@@ -357,20 +364,32 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
         if self.mode != Mode::Sketch || self.tool == Tool::Select {
             return;
         }
-        let Some(m) = self.snap(self.mouse.0, self.mouse.1) else { return };
+        let Some((m, caught)) = self.catch(self.mouse.0, self.mouse.1) else { return };
         // held to what was typed (drawing.rs)
+        let seen = m;
         let m = self.draw_target(m);
         let pre = self.col("preview");
         let q = self.px(m);
         c.rect(q[0] - 3.0, q[1] - 3.0, 6.0, 6.0, pre);
-        // where the next point will lie, in the mm of the sketch, beside the mouse; with a
-        // point set before also how far it is from that one
-        let mut at = format!("{}, {}", short(m[0]), short(m[1]));
-        if let Some(last) = &(if matches!(self.tool, Tool::Line | Tool::Spline) { self.pending.last().copied() } else { self.draw_first() }) {
-            at += &format!("   d {}, {}   {} mm", short(m[0] - last[0]), short(m[1] - last[1]), short((m[0] - last[0]).hypot(m[1] - last[1])));
+        // what the point caught (catching.rs), beside the mouse; before the first click also where it lies. What hangs on the mouse has
+        // its numbers in the fields
+        let fields = !self.draw_fields().is_empty();
+        let mut at = if fields { String::new() } else { format!("U {}  V {}", short(m[0]), short(m[1])) };
+        if let (false, Tool::Spline, Some(last)) = (fields, self.tool, self.pending.last()) {
+            at += &format!("   {} mm", short(dist(*last, m)));
         }
-        c.text(q[0] as isize + 14, q[1] as isize + 12, &at, pre);
-        self.draw_paint(c, m, [self.mouse.0, self.mouse.1, 0.0]);
+        // (typed numbers may have led the point away from what the mouse caught)
+        let word = if dist(seen, m) < num!(length.same_point.model) { caught.word() } else { "" };
+        if !word.is_empty() {
+            at += if at.is_empty() { "" } else { "   " };
+            at += word;
+        }
+        if !at.is_empty() {
+            c.text(q[0] as isize + 14, q[1] as isize - 24, &at, if word.is_empty() { pre } else { self.col("hover_edge") });
+        }
+        if self.tool == Tool::Line {
+            self.line_marks(c, if word.is_empty() { crate::catching::Caught::Free } else { caught });
+        }
         // a helper line follows the mouse, or waits at its point for the angle
         let degrees = self.typed.parse::<f64>().unwrap_or(0.0);
         if let Some(d) = self.helper_direction(degrees) {
@@ -379,12 +398,12 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
             self.chain(c, &[[p[0] - d[0] * far, p[1] - d[1] * far], [p[0] + d[0] * far, p[1] + d[1] * far]], pre, false);
             return;
         }
-        let Some(first) = &self.draw_first() else { return };
+        let Some(first) = &self.draw_first() else { return self.draw_paint(c, m, [self.mouse.0, self.mouse.1, 0.0]) };
         match self.tool {
             Tool::Line => {
-                self.chain(c, &self.draw_walk(m), pre, false);
-                let last = self.pending[self.pending.len() - 1];
-                self.label(c, [(last[0] + m[0]) / 2.0, (last[1] + m[1]) / 2.0], &short(dist(last, m)), pre);
+                // what is set is thick like a drawn line, what hangs on the mouse is thin
+                self.chain(c, &self.line_walk(), pre, true);
+                self.chain(c, &self.line_hanging(m), pre, false);
             }
             Tool::Spline => {
                 self.chain(c, &self.spline_walk(m), pre, false);
@@ -412,6 +431,8 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
             }
             _ => {}
         }
+        // (the fields lie over what is drawn)
+        self.draw_paint(c, m, [self.mouse.0, self.mouse.1, 0.0]);
     }
 
     fn bar(&self, c: &mut Canvas) {
@@ -817,6 +838,13 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
         let (top, left) = (self.bar_h() + 8.0, self.tree_w() + 8.0);
         let (words, dim) = (self.col("text"), self.col("text_dim"));
         let chosen = match (self.picked, self.face) {
+            // what is picked in the open sketch is what Delete takes and Move moves
+            _ if sketch && self.sel != Sel::None => self.pieces_words(),
+            _ if self.move_pieces().is_some() => self.move_pieces().map(|p| p.words().trim().to_string()).unwrap_or_default(),
+            _ if self.tool == Tool::Select && !self.regions_picked().is_empty() => match self.regions_picked().len() {
+                1 => String::from("1 region"),
+                n => format!("{n} regions"),
+            },
             _ if (self.picks.len() > 1 || self.chosen.faces.len() > 1) && self.picks.iter().all(|i| *i < self.project.nodes.len()) => self.selected_words(),
             (Some(i), Some(_)) => format!("a face of {}", self.project.nodes[i].name),
             (Some(i), None) => match self.mass_of(i) {
@@ -860,15 +888,16 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
             }
             None => {}
         }
+        let line_hint = format!("{}; Enter: end it open, first point: close", self.line_step().hint);
         let hint = match (sketch, self.tool, self.sel) {
-            (true, Tool::Line, _) if !self.pending.is_empty() => "click the next point, or type its length (Tab: angle, X, Y) and press Enter; Enter alone closes the outline, Esc ends it open",
-            (true, Tool::Line | Tool::Rect | Tool::Circle, _) if self.pending.is_empty() => "click the first point, or type its X, Tab, its Y and Enter",
+            (true, Tool::Line, _) if !self.pending.is_empty() => &line_hint,
+            (true, Tool::Line | Tool::Rect | Tool::Circle, _) if self.pending.is_empty() => "click the first point, or type its U, Tab, its V and Enter",
             (true, Tool::Spline, _) if self.pending.is_empty() => "click the first point of the curve; Shift + click on the end of a line: the curve goes on from it without a corner",
             (true, Tool::Spline, _) => "next points; the first point: close, Enter: end it open, Backspace: one back; Shift + click on the end of a line: end smoothly in it",
-            (true, Tool::Rect, _) => "click the opposite corner, or type the width, Tab, the height (Tab: X and Y of the first corner) and press Enter",
-            (true, Tool::Circle, _) => "click a point of the rim, or type the size (Tab: X and Y of the centre) and press Enter",
+            (true, Tool::Rect, _) => "click the opposite corner, or type the width, Tab, the height (Tab: U and V of the first corner) and press Enter",
+            (true, Tool::Circle, _) => "click a point of the rim, or type the size (Tab: U and V of the centre) and press Enter",
             (true, Tool::Mark, _) => "click where the named point goes; bolts and parts are tied to it (right click a part: Fix, Join)",
-            (true, Tool::Line, _) => "click points; click the first point or press Enter to close the outline",
+            (true, Tool::Line, _) => "click the first point of the chain",
             (true, Tool::Parallel | Tool::Square | Tool::Angle, _) if self.base.is_none() => "click the line the helper line refers to",
             (true, Tool::Angle, _) if !self.pending.is_empty() => "type the angle in degrees (counter-clockwise from the line) and press Enter",
             (true, Tool::Parallel | Tool::Square | Tool::Angle, _) => "click the point the helper line goes through; Esc ends",
@@ -877,9 +906,13 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
             (false, Tool::Measure, _) => "measure: click an edge, then a flat face; Esc ends",
             (false, Tool::MeasureAngle, _) => "angle: click an edge, or two things (edge, face, sketch line), or three corners; one more click starts over; Esc ends",
             (true, Tool::Select, Sel::None) if !self.project.sketch_open() => "choose a drawing tool (Sketch tab; R rectangle, C circle, L line), or click a body",
-            (true, Tool::Select, Sel::None) => "click a line or a circle to set its size; or type a height and press Enter to extrude",
-            (true, Tool::Select, Sel::Line(_)) => "type the length in mm and press Enter",
-            (true, Tool::Select, Sel::Circle(_)) => "type the diameter in mm and press Enter",
+            (true, Tool::Select, Sel::None) => "click a line or a circle: size, drag, Delete   Ctrl + click or a frame: several   click in a region, then Extrude",
+            (true, Tool::Select, _) if !self.sel_more.is_empty() => "drag one of them: all go   Move: by numbers   Delete: all go away   Ctrl + click: one more, or one less",
+            (true, Tool::Select, Sel::Line(_)) => "type the length in mm and press Enter   drag: what hangs on it stretches   double click: the whole outline   Delete",
+            (true, Tool::Select, Sel::Circle(_)) => "type the diameter in mm and press Enter   drag: move it   Delete",
+            (true, Tool::Select, Sel::End(..)) => "drag the corner: the lines on it stretch   Move: by numbers",
+            (true, Tool::Select, Sel::Size(_) | Sel::Dia(_)) => "type another size and press Enter   Delete: the size goes, the piece stays",
+            (false, ..) if self.region_tool() => "click a region: it alone is taken; Ctrl + click adds or drops one   drag the arrow, or type a height   Enter: done   Esc: cancel",
             (false, ..) => "click: select   double click a flat face: sketch on it   right click: menu   arrows: turn",
             _ => "",
         };
@@ -902,8 +935,8 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
             let what = match self.sel {
                 _ if self.tool == Tool::Angle => String::from("angle in degrees"),
                 _ if self.tool == Tool::Hex => String::from("size across the flat sides"),
-                Sel::Line(i) if sketch => format!("length of line {i}"),
-                Sel::Circle(i) if sketch => format!("diameter of circle {i}"),
+                Sel::Line(i) | Sel::Size(i) if sketch => format!("length of line {i}"),
+                Sel::Circle(i) | Sel::Dia(i) if sketch => format!("diameter of circle {i}"),
                 _ => String::from("height of the body"),
             };
             self.said_paint(c, left, top, room, &format!("{what}: {}_", self.typed), 1, self.col("preview"));
@@ -936,7 +969,8 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
     // the edge under the mouse with its length, and the measure
     // the three move arrows in the middle of what is selected
     fn moving(&self, c: &mut Canvas) {
-        let Some((mid, len)) = self.mover() else { return };
+        self.pieces_paint(c);
+        let Some((mid, len)) = self.mover().filter(|_| self.move_pieces().is_none()) else { return };
         let (w, h) = self.size;
         let colors = [self.col("axis_x"), self.col("axis_y"), self.col("axis_z")];
         let a = self.view.at(&mid, w, h);
@@ -992,18 +1026,35 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
         let (w, h) = self.size;
         // a line or circle of the sketch under the mouse: its size beside the mouse
         let said = match self.hover_sel {
-            Sel::Line(i) if i < self.sketch_doc().line_count() => {
+            Sel::Line(i) if self.sketch_doc().line_there(i) => {
                 let (a, b) = self.sketch_doc().line(i);
                 self.chain(c, &self.sketch_doc().line_points(i), self.col("hover_edge"), true);
                 Some(self.sketch_doc().curve_kind(i).map(|k| format!("line {i}: a piece of a curve ({k})")).unwrap_or_else(|| self.sketch_doc().arc_radius(i).map_or_else(|| format!("line {} mm", short(dist(a, b))), |r| format!("arc R{} mm", short(r)))))
             }
-            Sel::Circle(i) if i < self.sketch_doc().circle_count() => {
+            Sel::Circle(i) if self.sketch_doc().circle_there(i) => {
                 let r = self.sketch_doc().circle(i).1;
                 Some(format!("circle D{} mm, around {} mm", short(r * 2.0), short(r * 2.0 * std::f64::consts::PI)))
             }
+            // a corner: a small square; a size: its name
+            Sel::End(i, end) if self.sketch_doc().line_there(i) => {
+                let (a, b) = self.sketch_doc().line(i);
+                let q = self.px(if end { b } else { a });
+                c.rect(q[0] - 4.0, q[1] - 4.0, 8.0, 8.0, self.col("hover_edge"));
+                Some(String::from("corner"))
+            }
+            Sel::Size(_) | Sel::Dia(_) => Some(String::from("set size")),
             _ => None,
         };
-        if let Some(text) = said {
+        // (while something is drawn the word of the caught point stands there)
+        for t in self.selected_things().into_iter().filter(|_| self.mode == Mode::Sketch) {
+            if let Sel::End(i, end) = t {
+                if self.sketch_doc().line_there(i) {
+                    let q = self.px(if end { self.sketch_doc().line(i).1 } else { self.sketch_doc().line(i).0 });
+                    c.rect(q[0] - 4.0, q[1] - 4.0, 8.0, 8.0, self.col("selected"));
+                }
+            }
+        }
+        if let Some(text) = said.filter(|_| self.carry.is_none() || !self.far).filter(|_| self.mode != Mode::Sketch || self.tool == Tool::Select) {
             c.text(self.mouse.0 as isize + 14, self.mouse.1 as isize + 14, &text, self.col("hover_edge"));
         }
         if let Some((node, e)) = self.hover_edge {
@@ -1029,14 +1080,18 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
         if let Some((base, _)) = self.pull_arrow() {
             let foot = self.view.at(&base, w, h);
             let Some(arrow) = self.pull_handle() else { return };
-            let (stand, b) = arrow.ends(&self.view, self.size);
             let color = arrow.color;
-            // from the sketch to the place the arrow stands on
-            crate::handle::rod(c, foot, stand, 1.6, color);
+            // from the sketch to the place the pull has reached. Against the normal the arrow stays on the sketch and a ball goes
+            let reached = self.pull_reached().unwrap_or(foot);
+            crate::handle::rod(c, foot, reached, 1.6, color);
             arrow.paint(c, &self.view);
-            // on a face the buttons Add and Cut tell the side; the first body shows it as a sign
-            let shown = if self.pull_first() || p.how != How::Pull { p.h } else { p.h.abs() };
-            c.text(b[0] as isize + 12, b[1] as isize - 8, &format!("{} mm", short(shown)), color);
+            let mut b = arrow.ends(&self.view, self.size).1;
+            if p.h < 0.0 {
+                b = reached;
+                crate::handle::ball(c, b, if arrow.state == crate::handle::State::Plain { 7.0 } else { 9.0 }, color);
+            }
+            // the sign is the way: plus along the arrow, minus against it
+            c.text(b[0] as isize + 12, b[1] as isize - 8, &format!("{} mm", short(p.h)), color);
         }
         // the outline at every place that will change (through_panel.rs)
         self.through_paint(c);
@@ -1196,7 +1251,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
         }
         for (i, node) in self.project.nodes.iter().enumerate() {
             let Kind::Part(d) = &node.kind else { continue };
-            if !d.free || Some(i) == open || !self.project.visible(i) || d.line_count() + d.circle_count() > 0 || !self.shows(crate::mends::SHOW_SKETCHES) {
+            if !d.free || Some(i) == open || !self.project.visible(i) || !d.nothing_drawn() || !self.shows(crate::mends::SHOW_SKETCHES) {
                 continue;
             }
             self.plane(&mut c, &self.frame_of(i), [-below, -below, above, above], &node.name, false)
@@ -1215,12 +1270,13 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
             }
         }
         c.on = None;
+        self.regions_paint(&mut c);
         if self.shows(crate::mends::SHOW_AXES) {
             c.axes(&self.view, self.plane_half() * 0.6, [self.col("axis_x"), self.col("axis_y"), self.col("axis_z")]);
         }
         c.on = self.slope(&self.sketch_frame());
         self.sketch(&mut c);
-        self.regions_paint(&mut c);
+        self.regions_marks(&mut c);
         c.on = None;
         self.pointing(&mut c);
         self.moving(&mut c);

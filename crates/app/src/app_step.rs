@@ -181,9 +181,12 @@ mod line_tool_tests {
     #[test]
     fn the_line_tool_closes_an_outline_and_ends_an_open_chain() {
         let mut a = App::new(crate::settings::Settings::defaults());
-        a.script("size 1000 700; key l; click 500 300; click 600 300; click 600 400; key enter").unwrap();
+        a.script("size 1000 700; key l; click 500 300; click 600 300; click 600 400; key u+e0d9").unwrap();
         let log = a.project.recipe().join("\n");
-        assert!(log.contains("poly points "), "closed by Enter: {log}\n{}", a.note);
+        assert!(log.contains("poly points "), "closed by the key Close: {log}\n{}", a.note);
+        // Enter ends the chain as it is
+        a.script("click 300 300; click 400 300; click 400 400; key enter").unwrap();
+        assert!(a.project.last_step().starts_with("chain points "), "{}", a.project.last_step());
         assert!(!a.note.starts_with('!'), "{}", a.note);
         let mut b = App::new(crate::settings::Settings::defaults());
         b.script("size 1000 700; key l; click 500 300; click 600 300; click 600 400; click 500 300").unwrap();

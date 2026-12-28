@@ -2027,6 +2027,9 @@ impl Project {
                     }
                 };
                 (doc.default_height, doc.quality, doc.free) = (self.height, self.quality, true);
+                if crate::pairs::word_value(&canon_given, crate::pairs::ORIGIN_LINES).as_deref() == Some("on") {
+                    doc.put_origin_lines();
+                }
                 self.nodes.push(Node { name, parent: None, kind: Kind::Part(Box::new(doc)), shown: true, shift, turn, fixed: None, joined: vec![], folder: true, item: 0 });
                 self.open = self.nodes.len() - 1;
                 Ok(said)
@@ -2647,7 +2650,7 @@ impl Project {
                 self.part_doc_mut().run(line)
             }
             // drawing goes into the open sketch; with none open it starts one on XY at the root
-            Some(word) if matches!(word, "rect" | "line" | "poly" | "polyarc" | "ngon" | "circle" | "chain" | "aux" | "curves" | "spline" | "ellipse" | "parabola" | "conic") || (word == "mark" && (self.sketch_open() || !self.has_part() || self.empty_part().is_some())) => {
+            Some(word) if matches!(word, "rect" | "line" | "poly" | "polyarc" | "chainarc" | "ngon" | "circle" | "chain" | "aux" | "curves" | "spline" | "ellipse" | "parabola" | "conic") || (word == "mark" && (self.sketch_open() || !self.has_part() || self.empty_part().is_some())) => {
                 if self.sketch_open() {
                     let said = self.doc_mut().run(cmd_given)?;
                     return Ok(self.show_drawn(said));
@@ -2661,11 +2664,11 @@ impl Project {
                 said.map(|m| format!("{m} ({new})"))
             }
             // these change what is drawn: only a sketch has it
-            Some(word @ ("len" | "dia" | "moveline" | "movecircle" | "clear" | "auxline" | "auxcircle" | "auxhelper")) => match self.sketch_open() {
+            Some(word @ ("len" | "dia" | "moveline" | "movecircle" | "movepiece" | "clear" | "auxline" | "auxcircle" | "auxhelper")) => match self.sketch_open() {
                 true => self.doc_mut().run(cmd_given).map(|said| self.show_drawn(said)),
                 false => Err(format!("{}: no sketch is open: open one (activate row \"Sketch.1\") or draw one", if word.starts_with("aux") { "aux" } else { word })),
             },
-            Some("delpiece") => match self.sketch_open() {
+            Some("delpiece" | "delsize") => match self.sketch_open() {
                 true => self.doc_mut().run(cmd_given).map(|said| self.show_drawn(said)),
                 false => Err(String::from("delete: no sketch is open: open one (activate row \"Sketch.1\")")),
             },

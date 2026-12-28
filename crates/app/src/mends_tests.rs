@@ -49,15 +49,22 @@ fn mends_a_middle_click_ends_the_chain_of_the_line_tool_open() {
 }
 
 #[test]
-fn mends_a_new_line_starts_on_the_way_line_and_arc_on_waits_for_a_piece() {
+fn mends_a_new_line_starts_on_the_way_line_and_arc_waits_for_a_piece() {
     let mut a = app();
     go(&mut a, "sketch xy");
     a.tool(Tool::Line);
-    assert!(a.arc_on_grey());
-    a.line_way(Some(1));
+    a.press(500.0, 400.0, "left");
+    a.release("left");
+    // one point, no piece: grey, and it says why
+    a.line_way_take(1);
+    assert!(a.note.starts_with("! an Arc goes on from a piece") && a.way.line == 0, "{}", a.note);
+    a.press(700.0, 400.0, "left");
+    a.release("left");
+    a.line_way_take(1);
+    assert_eq!(a.way.line, 1);
     a.tool(Tool::Rect);
     a.tool(Tool::Line);
-    assert_eq!(a.line_way(None), 0);
+    assert_eq!(a.way.line, 0);
 }
 
 #[test]
@@ -127,16 +134,16 @@ fn mends_an_export_says_first_what_became_of_a_thread() {
 fn mends_delete_takes_a_line_and_leaves_the_rest_open() {
     let mut a = app();
     go(&mut a, "sketch xy; rect from 0 0 to 40 30; circle at 60 0 radius 5; len line 0 length 50; dia circle 0 diameter 12");
-    assert_eq!(a.sketch_doc().line_count(), 4);
+    assert_eq!(a.sketch_doc().lines_there().count(), 4);
     go(&mut a, "delete line 0");
-    assert_eq!((a.sketch_doc().line_count(), a.sketch_doc().circle_count()), (3, 1), "{}", a.note);
+    assert_eq!((a.sketch_doc().lines_there().count(), a.sketch_doc().circles_there().count()), (3, 1), "{}", a.note);
     assert!(a.note.contains("its size went with it") && a.note.contains("open now"), "{}", a.note);
     // a pull now finds the circle alone
     assert_eq!(a.sketch_doc().region_ids().len(), 1);
     go(&mut a, "undo");
-    assert_eq!((a.sketch_doc().line_count(), a.sketch_doc().region_ids().len()), (4, 2), "{}", a.note);
+    assert_eq!((a.sketch_doc().lines_there().count(), a.sketch_doc().region_ids().len()), (4, 2), "{}", a.note);
     go(&mut a, "delete line 1 3 circle 0");
-    assert_eq!((a.sketch_doc().line_count(), a.sketch_doc().circle_count()), (2, 0), "{}", a.note);
+    assert_eq!((a.sketch_doc().lines_there().count(), a.sketch_doc().circles_there().count()), (2, 0), "{}", a.note);
     // the file plays again
     let again = a.project.recipe();
     assert!(again.iter().any(|l| l.contains("delete line 1 3 circle 0")), "{again:?}");
@@ -150,7 +157,7 @@ fn mends_the_key_delete_takes_what_is_selected_in_the_sketch() {
     a.sel = Sel::Line(2);
     a.sel_more = vec![Sel::Line(0)];
     a.key('\x7f');
-    assert_eq!(a.sketch_doc().line_count(), 2, "{}", a.note);
+    assert_eq!(a.sketch_doc().lines_there().count(), 2, "{}", a.note);
     assert!(a.sel == Sel::None && a.sel_more.is_empty());
 }
 

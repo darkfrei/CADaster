@@ -75,8 +75,10 @@ pub(crate) static PANEL: Panel = Panel {
         on
     },
     drop: |app, _| {
-        if let Some(p) = app.pull_mut() {
-            p.drag = false;
+        let held = app.pull_mut().is_some_and(|p| std::mem::take(&mut p.drag));
+        // a click on the arrow, without a drag, is meant for the region that lies under it
+        if let Some(at) = app.pui.arrow_at.take().filter(|_| held) {
+            app.arrow_clicked(at);
         }
         false
     },
@@ -146,7 +148,7 @@ impl App {
         let text = std::mem::take(&mut self.typed);
         let field = self.pull_fields_all().get(self.pull_field_now()).map_or("height", |f| f.0);
         if let Ok(v) = text.parse::<f64>() {
-            self.pull_put(field, &text, v);
+            self.pull_put(field, v);
         }
     }
 
@@ -216,13 +218,12 @@ impl App {
     }
 
     // the typed number goes into a field; false: the body cannot be built so
-    fn pull_put(&mut self, field: &str, text: &str, v: f64) -> bool {
+    fn pull_put(&mut self, field: &str, v: f64) -> bool {
         let Some(p) = self.pull() else { return false };
         match field {
             "height" => {
-                // a height typed without a sign stays on the side the pull is on
-                let side = if text.starts_with('-') { 1.0 } else { Self::pull_side(p) };
-                self.pull_set(v * side, p.op)
+                // the sign is the way, whatever was dragged before: plus along the normal, minus against it
+                self.pull_set(v, p.op)
             }
             "angle" if p.how == How::Pull => self.pull_try(Pull { angle: v, screw: [0.0; 2], ..p }),
             "angle" => self.pull_try(Pull { angle: v, ..p }),
@@ -243,7 +244,7 @@ impl App {
         let text = std::mem::take(&mut self.typed);
         let fields = self.pull_fields_all();
         let field = fields.get(self.pull_field_now()).map_or("height", |f| f.0);
-        if text.parse::<f64>().ok().is_none_or(|v| self.pull_put(field, &text, v)) {
+        if text.parse::<f64>().ok().is_none_or(|v| self.pull_put(field, v)) {
             self.pull_end(true);
         }
     }
@@ -258,7 +259,7 @@ impl App {
         let now = self.pull_field_now();
         let text = std::mem::take(&mut self.typed);
         if let Ok(v) = text.parse::<f64>() {
-            if !self.pull_put(fields[now].0, &text, v) {
+            if !self.pull_put(fields[now].0, v) {
                 return;
             }
         }
@@ -346,7 +347,7 @@ impl App {
             How::Pull => {
                 for (name, top) in &fields {
                     match *name {
-                        "height" => field(c, "height", "Height mm", *top, if first { p.h } else { p.h.abs() }),
+                        "height" => field(c, "height", "Height mm", *top, p.h),
                         "angle" => field(c, "angle", "Angle deg", *top, p.angle),
                         _ => field(c, "twist", "Twist deg", *top, p.screw[0]),
                     }
@@ -354,6 +355,8 @@ impl App {
                 // what is changed
                 let ops = 30.0 + 28.0 * fields.len() as f64;
                 c.letters(x as isize + 10, (y + ops + 52.0) as isize, &crate::letters::fit_dots(&self.pull_target_words(p), 232.0), dim);
+                let typed = self.typed.parse::<f64>().ok().filter(|_| now == Some("height")).unwrap_or(p.h);
+                c.letters(x as isize + 10, (y + ops + 69.0) as isize, &crate::letters::fit_dots(&self.pull_way_words(if self.typed == "-" { -1.0 } else { typed }), 232.0), dim);
             }
             How::Chamfer => {
                 field(c, "angle", "Angle deg", 30.0, p.angle);

@@ -1,13 +1,14 @@
-// choosing regions with the mouse while a tool that takes them is open (extrude, make,
-// sheet.plate): the region under the mouse is lit, a click takes it or drops it, the taken
-// ones are hatched and the preview body follows. The first click starts an explicit choice;
-// before it the regions the old rule takes are shown as taken. The command that is written
-// carries `regions ...` only when the choice differs from that rule (Doc::region_words).
+// choosing regions with the mouse while a tool that takes them is open (extrude, make, sheet.plate).
+//   A CLICK takes exactly the region under the mouse, the innermost one the point lies in; Ctrl + click adds it or drops it.
+//   BEFORE any click the regions the rule of the command takes are shown as taken: every outline, one in it a hole. The command
+//   that is written carries `regions ...` only when the choice differs from that rule (Doc::region_words).
+//   PICKED BEFORE the tool: with Select a click in a region of the open sketch picks it (Ctrl adds), the tool then takes these.
+//   THE LOOK a taken region is filled with one calm colour, the one under the mouse with a lighter one. No pattern.
 // A click on a LINE takes more than a cell: a run of lines that follow each other from end point to end
 // point. It goes along by itself while there is one way only; at a corner with several ways the lines that
 // can come next light up and the next click says which one it is. Closed, it is taken whole: as the outline
 // that was drawn with these lines, or as a run. Lines that only cross have no corner there (regions.rs, Net).
-// The panel of the pull lists all of it with ticks: outlines, runs, cells.
+// The panel of the pull lists all of it with ticks: outlines, runs, regions.
 // A child module of app.rs: it uses the panel functions of the App.
 use super::*;
 use crate::doc::{Name, Pick};
@@ -55,11 +56,15 @@ impl App {
         // a line under the mouse first: a click there takes the line, not the cell
         let line = if self.in_panel(sx, sy) || crate::panels::over(self, sx, sy) { None } else { self.line_under(sx, sy).map(|l| if let Sel::Line(i) = l { i } else { usize::MAX }) };
         let other = std::mem::replace(&mut self.pui.line, line) != line;
-        let id = if self.in_panel(sx, sy) || line.is_some() || self.pui.run.is_some() { None } else { self.on_sketch(sx, sy).and_then(|q| self.doc().region_at(q)) };
+        // (a row of the list lights up its region)
+        if let Some(TakeRow::Cell(id, _)) = self.take_row_at(sx, sy) {
+            return self.project.doc_mut().set_region_hover(Some(id)) || other;
+        }
+        let id = if self.in_panel(sx, sy) || crate::panels::over(self, sx, sy) || line.is_some() || self.pui.run.is_some() { None } else { self.on_sketch(sx, sy).and_then(|q| self.doc().region_at(q)) };
         self.project.doc_mut().set_region_hover(id) || other
     }
 
-    /// a click on a region takes it or drops it; true: the click was used
+    /// a click on a region takes it alone, with Ctrl it takes it too or drops it; true: the click was used
     pub(crate) fn region_press(&mut self, sx: f64, sy: f64) -> bool {
         if !self.region_tool() || self.in_panel(sx, sy) {
             return false;
@@ -68,8 +73,131 @@ impl App {
             return true;
         }
         let Some(id) = self.on_sketch(sx, sy).and_then(|q| self.doc().region_at(q)) else { return false };
-        self.take_cell(&id);
+        match self.ctrl || self.shift {
+            true => self.take_cell(&id),
+            false => self.take_all(vec![], vec![id]),
+        }
         true
+    }
+
+    /// the arrow was clicked, not dragged: the region under it is meant
+    pub(crate) fn arrow_clicked(&mut self, at: (f64, f64)) {
+        if (at.0 - self.mouse.0).hypot(at.1 - self.mouse.1) > self.set.n("mouse.click_pixels") {
+            return;
+        }
+        self.pull_raw = None;
+        if self.region_tool() && self.pui.run.is_none() {
+            self.region_press(at.0, at.1);
+        }
+    }
+
+    // ---- picked before the tool
+
+    /// the region of the open sketch under the mouse, when a click there would pick it: the tool Select is on, no panel is open, no body
+    /// and no line lies before it
+    pub(crate) fn region_under(&self, sx: f64, sy: f64) -> Option<String> {
+        let free = self.tool == Tool::Select && crate::panels::now(self).is_none() && self.menu.is_none() && !self.in_panel(sx, sy) && !crate::panels::over(self, sx, sy);
+        if !free || !self.open_sketch_seen() || !self.project.sketch_open() || !self.project.visible(self.project.open) || self.pick_sketch(sx, sy) != Sel::None {
+            return None;
+        }
+        let q = self.on_sketch(sx, sy)?;
+        let depth = self.px(q)[2];
+        self.doc().region_at(q).filter(|id| !id.starts_with(crate::regions::REST) && !self.covered(sx, sy, depth))
+    }
+
+    /// lights this region (None: none); true: that changed
+    pub(crate) fn region_lit(&mut self, id: Option<String>) -> bool {
+        self.project.sketch_open() && self.project.doc_mut().set_region_hover(id)
+    }
+
+    /// the regions that are picked now
+    pub(crate) fn regions_picked(&self) -> Vec<String> {
+        let (len, ids) = &self.pui.regions;
+        let known = if self.project.sketch_open() && *len == self.project.recipe().len() { self.doc().region_ids() } else { vec![] };
+        ids.iter().filter(|i| known.contains(i)).cloned().collect()
+    }
+
+    pub(crate) fn region_let_go(&mut self) {
+        self.pui.regions.1.clear();
+    }
+
+    /// a click with Select in a region of the open sketch: it is picked, with Ctrl or Shift too, or no more. true: used
+    pub(crate) fn region_click(&mut self, sx: f64, sy: f64) -> bool {
+        let Some(id) = self.region_under(sx, sy) else {
+            self.region_let_go();
+            return false;
+        };
+        let (more, mut ids) = (self.ctrl || self.shift, self.regions_picked());
+        match ids.iter().position(|i| *i == id) {
+            Some(k) if more => {
+                ids.remove(k);
+            }
+            _ if more => ids.push(id),
+            _ => ids = vec![id],
+        }
+        let area: f64 = ids.iter().map(|i| self.doc().cell_area(i)).sum();
+        self.note = match ids.len() {
+            0 => String::from("no region is picked"),
+            n => format!("picked: {n} region{} of {}, {} mm2; Extrude takes {} (Ctrl + click adds one)", if n == 1 { "" } else { "s" }, self.doc().name, short(area), if n == 1 { "it" } else { "them" }),
+        };
+        self.pui.regions = (self.project.recipe().len(), ids);
+        true
+    }
+
+    /// what a tool that takes regions finds picked: regions, or lines and circles that are outlines
+    pub(crate) fn region_picks(&mut self) -> (Vec<Pick>, Vec<String>) {
+        let ids = self.regions_picked();
+        self.region_let_go();
+        if !self.project.sketch_open() || !ids.is_empty() {
+            return (vec![], ids);
+        }
+        let (mut lines, mut whole) = (vec![], vec![]);
+        for t in self.selected_things() {
+            match t {
+                Sel::Line(i) if self.doc().line_there(i) => lines.push(i),
+                Sel::Circle(i) if self.doc().circle_there(i) => whole.push(Pick::Outline(Name::Circle(i))),
+                _ => {}
+            }
+        }
+        // (every line of an outline is picked: that outline. Else the lines are no region and are left alone)
+        let net = self.doc().net();
+        while let Some(first) = lines.first().copied() {
+            let run = net.start(first).filter(|r| r.closed && r.lines.iter().all(|l| lines.contains(l)));
+            let pick = run.as_ref().map(|r| self.doc().pick_of(&r.lines));
+            lines.retain(|l| *l != first && !run.as_ref().is_some_and(|r| r.lines.contains(l)));
+            whole.extend(pick.filter(|p| self.doc().check_pick(p).is_ok()));
+        }
+        (whole, vec![])
+    }
+
+    /// the open pull takes what was picked before it. Nothing was, and no outline is drawn closed in one piece, but the lines enclose one
+    /// region: that one
+    pub(crate) fn region_begin(&mut self, (whole, mut ids): (Vec<Pick>, Vec<String>)) {
+        if !self.region_tool() || !self.project.sketch_open() {
+            return;
+        }
+        if whole.is_empty() && ids.is_empty() {
+            let all: Vec<String> = self.doc().region_ids().into_iter().filter(|i| !i.starts_with(crate::regions::REST)).collect();
+            if all.len() != 1 || !self.doc().taken_region_ids().is_empty() {
+                return;
+            }
+            ids = all;
+        }
+        self.take_all(whole, ids);
+    }
+
+    /// what the open pull takes, in one line
+    pub(crate) fn take_words(&self) -> String {
+        let d = self.doc();
+        let taken = d.taken_region_ids();
+        let area: f64 = taken.iter().map(|i| d.cell_area(i)).sum();
+        match (taken.len(), d.chosen_cells().is_none() && d.whole_picks().is_empty()) {
+            (0, _) => String::from("takes nothing yet: click a region"),
+            (_, true) if d.region_ids().iter().filter(|i| !i.starts_with(crate::regions::REST)).count() == 1 => format!("takes the outline, {} mm2", short(area)),
+            (_, true) => String::from("nothing picked: takes all but the holes"),
+            (1, _) => format!("takes 1 region, {} mm2", short(area)),
+            (n, _) => format!("takes {n} regions, {} mm2", short(area)),
+        }
     }
 
     /// takes a cell or drops it. A cell that an outline or a run covers is dropped by taking the others of
@@ -101,6 +229,10 @@ impl App {
         if let Err(e) = self.doc().check_pick(&pick) {
             self.note = format!("! {e}");
             return;
+        }
+        // (a click in the view without Ctrl: this one alone)
+        if !(self.ctrl || self.shift) && !crate::panels::over(self, self.mouse.0, self.mouse.1) {
+            return self.take_all(vec![pick], vec![]);
         }
         let mut whole = self.doc().whole_picks();
         // (a run is the same one wherever it was begun)
@@ -148,7 +280,7 @@ impl App {
         });
         let list = if list.is_empty() { String::from("none") } else { list.join(", ") };
         self.note = match check {
-            Ok(()) if !self.note.starts_with('!') => format!("regions taken: {list} (a click on a region takes or drops it, one on a line its outline); {}", self.note),
+            Ok(()) if !self.note.starts_with('!') => format!("regions taken: {list} (Ctrl + click adds or drops one, a click on a line takes its outline); {}", self.note),
             Ok(()) => format!("regions taken: {list}; {}", self.note),
             Err(e) => format!("! regions taken: {list}: {e}"),
         };
@@ -219,7 +351,8 @@ impl App {
                     Err(e) => self.note = format!("! {e}"),
                 }
             }
-            (Some(Sel::None), _) => return false,
+            // (corners and sizes are not looked for here)
+            (Some(_), _) => return false,
         }
         true
     }
@@ -332,13 +465,13 @@ impl App {
             TakeRow::Outline(k, _, _) => format!("outline {k}"),
             TakeRow::Run(l) => format!("run {}", l.iter().map(|i| i.to_string()).collect::<Vec<_>>().join(" ")),
             TakeRow::Cell(id, _) if id.starts_with(crate::regions::REST) => format!("{id} of the face"),
-            TakeRow::Cell(id, _) => format!("cell {id}"),
+            TakeRow::Cell(id, _) => format!("region {id}"),
         }
     }
 
     // the rows that are shown: the first one, how many, and where the first one stands
     fn take_place(&self, n: usize) -> (usize, usize, f64) {
-        let y = self.bar_h() + 10.0 + Self::PULL_PANEL.1 + self.lean_tall() + 20.0;
+        let y = self.bar_h() + 10.0 + Self::PULL_PANEL.1 + self.lean_tall() + 38.0;
         let fit = (((self.size.1 as f64 - y - 40.0) / gn!(panel.pull_row)).floor().max(1.0) as usize).min(n);
         (self.pui.take_top.min(n - fit), fit, y)
     }
@@ -347,7 +480,7 @@ impl App {
     pub(crate) fn take_tall(&self) -> f64 {
         match self.take_rows().len() {
             0 => 0.0,
-            n => 24.0 + self.take_place(n).1 as f64 * gn!(panel.pull_row),
+            n => 42.0 + self.take_place(n).1 as f64 * gn!(panel.pull_row),
         }
     }
 
@@ -359,6 +492,18 @@ impl App {
         let (top, fit, _) = self.take_place(n);
         self.pui.take_top = (top as f64 - notches).clamp(0.0, (n - fit) as f64) as usize;
         true
+    }
+
+    // the row of the list under the mouse
+    fn take_row_at(&self, sx: f64, sy: f64) -> Option<TakeRow> {
+        let x = self.size.0 as f64 - (gn!(panel.width) + 10.0);
+        if sx < x || sx > x + gn!(panel.width) {
+            return None;
+        }
+        let rows = self.take_rows();
+        let (top, fit, y) = self.take_place(rows.len());
+        let k = ((sy - y) / gn!(panel.pull_row)).floor();
+        (k >= 0.0 && k < fit as f64).then(|| rows.get(top + k as usize).cloned()).flatten()
     }
 
     /// a click on a row of the list sets or takes its tick
@@ -399,9 +544,10 @@ impl App {
         let (words, dim) = (self.col("text"), self.col("text_dim"));
         let (top, fit, y) = self.take_place(rows.len());
         let (x, head) = (self.size.0 as f64 - (gn!(panel.width) + 10.0), y - 20.0);
-        self.groove(c, x + 10.0, head - 3.0, gn!(panel.width) - 22.0);
+        self.groove(c, x + 10.0, head - 21.0, gn!(panel.width) - 22.0);
+        c.letters(x as isize + 10, head as isize - 18, &crate::letters::fit_dots(&self.take_words(), 232.0), words);
         let more = if fit < rows.len() { format!(" {}-{} of {}", top + 1, top + fit, rows.len()) } else { String::new() };
-        c.letters(x as isize + 10, head as isize, &format!("taken:{more}"), dim);
+        c.letters(x as isize + 10, head as isize, &format!("what there is:{more}"), dim);
         if more.is_empty() {
             let inner = if self.take_inner() { "inner: holes" } else { "inner: ignored" };
             // (a click on it changes it)
@@ -457,66 +603,80 @@ impl App {
         c.on = plane;
     }
 
-    /// the regions of the open sketch while such a tool is open: taken ones hatched, the
-    /// one under the mouse outlined and hatched in another color, every id at its region
+    // one region filled with a colour: strips between the heights of its corners. It lies in the list of the lines, first of the sketch: what
+    // is before it hides it, and what is drawn later (axes, lines, sizes, arrows) stands over it
+    fn region_fill(&self, c: &mut Canvas, walks: &[Vec<Piece>], color: u32) {
+        let sides: Vec<[[f64; 2]; 2]> = walks.iter().flatten().flat_map(|p| p.points(num!(mesh.chord.drawing_line_under)).windows(2).map(|w| [w[0], w[1]]).collect::<Vec<_>>()).filter(|s| s[0][1] != s[1][1]).collect();
+        let mut heights: Vec<f64> = sides.iter().flatten().map(|p| p[1]).collect();
+        heights.sort_by(f64::total_cmp);
+        heights.dedup_by(|a, b| (*a - *b).abs() < num!(length.same_point.model));
+        let put = |x: f64, y: f64| {
+            let q = self.px([x, y]);
+            [q[0], q[1], q[2] + gn!(display.region_lift)]
+        };
+        for h in heights.windows(2) {
+            let mid = (h[0] + h[1]) / 2.0;
+            let at = |s: &[[f64; 2]; 2], y: f64| s[0][0] + (y - s[0][1]) / (s[1][1] - s[0][1]) * (s[1][0] - s[0][0]);
+            let mut cross: Vec<&[[f64; 2]; 2]> = sides.iter().filter(|s| (s[0][1] > mid) != (s[1][1] > mid)).collect();
+            cross.sort_by(|a, b| at(a, mid).total_cmp(&at(b, mid)));
+            for w in cross.chunks_exact(2) {
+                let q = [put(at(w[0], h[0]), h[0]), put(at(w[1], h[0]), h[0]), put(at(w[1], h[1]), h[1]), put(at(w[0], h[1]), h[1])];
+                for k in [0, 1, 2, 0, 2, 3] {
+                    crate::view::corner(&mut c.lines, q[k], color);
+                }
+            }
+        }
+    }
+
+    /// the regions of the open sketch: the taken ones (or those picked before a tool) filled, the one under the mouse in a lighter colour
     pub(crate) fn regions_paint(&self, c: &mut Canvas) {
+        let tool = self.region_tool();
         // the regions of a hidden sketch are as hidden as its lines
-        if !self.region_tool() || self.project.at() >= self.project.nodes.len() || !self.project.visible(self.project.at()) {
+        if !(tool || self.project.sketch_open()) || self.project.at() >= self.project.nodes.len() || !self.project.visible(self.project.at()) || !self.open_sketch_seen() {
             return;
         }
         let d = self.doc();
-        let taken = d.taken_region_ids();
-        let hover = d.region_hover();
-        let (w, h) = self.size;
-        let k = self.view.scale(w, h).max(num!(guard.division.mesh_bend));
-        let gap = 7.0 / k;
+        let taken = if tool { d.taken_region_ids() } else { self.regions_picked() };
+        let hover = d.region_hover().filter(|_| tool || self.tool == Tool::Select);
+        let (fill, over) = (self.col("region"), self.col("region_over"));
+        // (where the body of the pull is shown, it shows what is taken: a fill would hide the pocket of a cut)
+        let made = tool && self.pull().is_some_and(|p| p.h != 0.0) && self.project.preview_doc().part.is_some();
         for id in d.region_ids() {
-            let on = taken.contains(&id);
             let lit = hover.as_deref() == Some(id.as_str());
+            if !lit && (made || !taken.contains(&id)) {
+                continue;
+            }
             let walks = d.region_walks(&id);
-            let Some(outer) = walks.first() else { continue };
-            // the one under the mouse is a mark of the mouse: on top of everything
-            let plane = c.on;
+            self.region_fill(c, &walks, if lit { over } else { fill });
             if lit {
-                c.on = None;
-            }
-            let color = if lit { self.col("hover_face") } else { self.col("preview") };
-            if on || lit {
-                let refs: Vec<&[Piece]> = walks.iter().map(|x| x.as_slice()).collect();
-                let bb = crate::regions::walk_bbox(outer);
-                let n = ((bb[3] - bb[1]) / gap).floor().clamp(0.0, 400.0) as usize;
-                // the hatch lies on a fixed grid of the sketch, so it does not swim
-                let y0 = (bb[1] / gap).ceil() * gap;
-                for i in 0..=n {
-                    let y = y0 + i as f64 * gap + 1e-7;
-                    if y > bb[3] {
-                        break;
-                    }
-                    for s in crate::regions::spans(&refs, y) {
-                        c.line(self.px([s[0], y]), self.px([s[1], y]), color, None, false);
-                    }
+                for s in walks.iter().flatten().flat_map(|p| p.points(num!(mesh.chord.drawing_line_under)).windows(2).map(|w| [w[0], w[1]]).collect::<Vec<_>>()) {
+                    c.line(self.px(s[0]), self.px(s[1]), over, Some(gn!(display.region_lift)), true);
                 }
             }
-            if lit {
-                for wk in &walks {
-                    for p in wk {
-                        let pts = p.points(num!(mesh.chord.drawing_line_under));
-                        for s in pts.windows(2) {
-                            c.line(self.px(s[0]), self.px(s[1]), color, None, true);
-                        }
-                    }
-                }
-            }
-            let q = self.px(d.region_inside(&id));
-            let mark = if on { format!("{id}*") } else { id.clone() };
-            if let Some(s) = &mut c.on {
-                s.at = q;
-            }
-            c.text(q[0] as isize - (mark.len() * crate::view::CHAR_W / 2) as isize, q[1] as isize - 8, &mark, if on || lit { color } else { self.col("text_dim") });
-            c.on = plane;
+        }
+    }
+
+    /// over the lines of the sketch: the outlines that are taken whole, the open run, the leans; and how far the pull goes where there is no
+    /// body to show it (several pieces at once)
+    pub(crate) fn regions_marks(&self, c: &mut Canvas) {
+        if !self.region_tool() || self.project.at() >= self.project.nodes.len() || !self.project.visible(self.project.at()) {
+            return;
         }
         self.run_paint(c);
         self.lean_paint(c);
+        let Some(p) = self.pull().filter(|p| p.how == How::Pull && p.h != 0.0 && self.project.preview_doc().part.is_none()) else { return };
+        let (f, d) = (self.sketch_frame(), self.doc());
+        let put = |q: [f64; 2], h: f64| self.view.at(&f.at(q[0], q[1], h), self.size.0, self.size.1);
+        let color = self.col(if p.op == Op::Cut { "handle_cut" } else { "handle_add" });
+        let plane = c.on.take();
+        for w in d.taken_region_ids().iter().flat_map(|id| d.region_walks(id)) {
+            for piece in &w {
+                let pts = piece.points(num!(mesh.chord.drawing_line_under));
+                pts.windows(2).for_each(|s| c.line(put(s[0], p.h), put(s[1], p.h), color, Some(0.0), true));
+                c.line(put(pts[0], 0.0), put(pts[0], p.h), color, Some(0.0), false);
+            }
+        }
+        c.on = plane;
     }
 }
 
@@ -666,12 +826,16 @@ mod tests {
         let q = a.px(a.doc().region_inside("2"));
         a.script(&format!("move {} {}", q[0], q[1])).unwrap();
         assert_eq!(a.doc().region_hover().as_deref(), Some("2"));
-        // a click takes the disc, another drops the ring: only the disc
+        // a click takes the disc alone; with Ctrl the ring comes with it, and goes again
         click_region(&mut a, "2");
+        assert_eq!(a.doc().taken_region_ids(), vec!["2"]);
+        a.ctrl = true;
+        click_region(&mut a, "1");
         let mut t = a.doc().taken_region_ids();
         t.sort();
         assert_eq!(t, vec!["1", "2"]);
         click_region(&mut a, "1");
+        a.ctrl = false;
         assert_eq!(a.doc().taken_region_ids(), vec!["2"]);
         assert!(a.pull_set(10.0, crate::doc::Op::New));
         assert!(near(a.project.preview_doc().part.as_ref().unwrap().volume, 1000.0 * PI), "{}", a.note);
@@ -682,7 +846,7 @@ mod tests {
         // a choice equal to the old rule writes no regions word; Esc forgets a choice
         let mut a = app("rect from 0 0 to 100 60; circle at 50 30 radius 10; key e");
         click_region(&mut a, "2");
-        click_region(&mut a, "2");
+        click_region(&mut a, "1");
         a.pull_set(10.0, crate::doc::Op::New);
         a.pull_end(true);
         assert_eq!(a.project.last_step(), "make height 10");
@@ -962,9 +1126,11 @@ mod tests {
         a.script("key enter").unwrap();
         assert!(a.pui.run.is_none() && a.pull().is_some(), "{}", a.note);
         assert_eq!(a.doc().whole_picks(), [Pick::Run(vec![2, 3, 4])]);
-        // the same run once more drops it, wherever it begins
+        // the same run once more, with Ctrl, drops it, wherever it begins
+        a.ctrl = true;
         click_line(&mut a, 2, 0.4);
         a.script("key enter").unwrap();
+        a.ctrl = false;
         assert!(a.doc().whole_picks().is_empty(), "{}", a.note);
         click_line(&mut a, 3, 0.4);
         click_line(&mut a, 0, 0.6);
@@ -975,15 +1141,16 @@ mod tests {
         let mut a = app(&format!("{CROSS}; key e"));
         click_line(&mut a, 0, 0.3);
         assert_eq!(a.doc().whole_picks(), [Pick::Outline(Name::Line(0))]);
+        a.ctrl = true;
         click_line(&mut a, 6, 0.3);
         assert_eq!(done(&mut a, 10.0), "make height 10 outline line 0 outline line 4 inner holes");
         assert_eq!(vols(&a).len(), 2);
-        // a circle by its line; a second click drops it
+        // a circle by its line; a second click with Ctrl drops it
         let mut a = app("rect from 0 0 to 100 60; circle at 50 30 radius 10; key e");
         let q = a.px([60.0, 30.0]);
         a.script(&format!("click {} {}", q[0], q[1])).unwrap();
         assert_eq!(a.doc().taken_region_ids(), ["2"]);
-        a.script(&format!("click {} {}", q[0], q[1])).unwrap();
+        a.script(&format!("ctrl on; click {} {}; ctrl off", q[0], q[1])).unwrap();
         assert!(a.doc().taken_region_ids().is_empty());
     }
 

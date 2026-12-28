@@ -385,6 +385,9 @@ impl App {
 
     /// the words under the switches: what the pull does to which rows
     pub(crate) fn pull_target_words(&self, p: Pull) -> String {
+        if self.project.sketch_open() && self.pull_rows.is_empty() && p.how == How::Pull && self.doc().region_ids().is_empty() {
+            return String::from("takes nothing: no outline is closed");
+        }
         let rows = self.pull_places();
         let names = |v: &[usize]| match v.len() {
             1 => self.project.nodes[v[0]].name.clone(),
@@ -397,15 +400,32 @@ impl App {
         }
     }
 
-    /// the arrow of the open pull. At height 0 it points to both sides of the sketch
+    /// the arrow of the open pull. It has ONE head and always points along the positive normal of the sketch (on a face: out of the body),
+    /// from whichever side it is seen and whatever the height is. It stands on what is pulled; for a height below 0 it stays on the sketch
     pub(crate) fn pull_handle(&self) -> Option<Handle> {
         let (p, (base, dir)) = (self.pull()?, self.pull_arrow()?);
         let color = self.col(if p.op == Op::Cut { "handle_cut" } else { "handle_add" });
-        let side = if p.h < 0.0 { -1.0 } else { 1.0 };
         let state = if p.drag { State::Held } else if self.hand.over == Some(Over::Pull) { State::Hover } else { State::Plain };
         // (the length of a sheet goes one way only)
         let ways = [p.how == How::Pull, true];
-        Some(Handle { twin: p.h == 0.0 && ways[0], state, ways, ..Handle::new([0, 1, 2].map(|i| base[i] + dir[i] * p.h), dir.map(|x| x * side), color) })
+        Some(Handle { state, ways, ..Handle::new([0, 1, 2].map(|i| base[i] + dir[i] * p.h.max(0.0)), dir, color) })
+    }
+
+    /// where the pull has reached on the screen
+    pub(crate) fn pull_reached(&self) -> Option<V3> {
+        let (p, (base, dir)) = (self.pull()?, self.pull_arrow()?);
+        Some(self.view.at(&[0, 1, 2].map(|i| base[i] + dir[i] * p.h), self.size.0, self.size.1))
+    }
+
+    /// the way of the height in words
+    pub(crate) fn pull_way_words(&self, h: f64) -> String {
+        let body = self.project.sketch_open() && self.project.tied(self.project.open).is_some();
+        match (h < 0.0, body) {
+            (true, true) => String::from("minus: against normal, into the body"),
+            (true, false) => String::from("minus: against the normal"),
+            (false, true) => String::from("plus: along the normal, out of the body"),
+            (false, false) => String::from("plus: along the normal (the arrow)"),
+        }
     }
 }
 

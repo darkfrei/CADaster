@@ -267,7 +267,7 @@ fn rect(args: &[String]) -> Result<Norm, String> {
 }
 
 const POLY: Form = Form { cmd: "poly", example: "poly points 0 0 10 0 10 5   or   poly point 0 0 point 10 0 point 10 5   or with an arc   poly points 0 0 10 0 10 3 arc 8 5 around 8 3 points 0 5", names: &[("points", REST), ("point", 2), ("arc", 2), ("around", 2), ("left", 0), ("right", 0), ("aux", 0), ("centre", 0)], repeat: &["point", "points", "arc", "around", "left", "right"], text: NO };
-const CHAIN: Form = Form { cmd: "chain", example: "chain points 0 0 0 20 30 20   or   chain point 0 0 point 0 20 point 30 20", names: &[("points", REST), ("point", 2), ("aux", 0), ("centre", 0)], repeat: &["point", "points"], text: NO };
+const CHAIN: Form = Form { cmd: "chain", example: "chain points 0 0 0 20 30 20   or   chain point 0 0 point 0 20 point 30 20   or with an arc   chain points 0 0 20 0 arc 20 10 around 20 5 left points 0 10", names: &[("points", REST), ("point", 2), ("arc", 2), ("around", 2), ("left", 0), ("right", 0), ("aux", 0), ("centre", 0)], repeat: &["point", "points", "arc", "around", "left", "right"], text: NO };
 
 /// `aux` after a drawing command: the thing it draws is auxiliary. Written into the canonical
 /// line; the text that goes to the sketch gets the same word at its end
@@ -309,6 +309,7 @@ fn line(args: &[String]) -> Result<Norm, String> {
 /// the new one on a circle around the centre. The text for the sketch is x y bulge of every
 /// corner (doc.rs, "polyarc")
 fn poly_arcs(f: &Form, p: &Pairs) -> Result<Norm, String> {
+    let (cmd, open) = (f.cmd, f.cmd == "chain");
     let mut o = Out::new();
     // corner, and the bulge of the side that starts there
     let mut at: Vec<([f64; 2], f64)> = vec![];
@@ -336,10 +337,10 @@ fn poly_arcs(f: &Form, p: &Pairs) -> Result<Norm, String> {
                 let (r0, r1) = (d[0].hypot(d[1]), e[0].hypot(e[1]));
                 let said = format!("the arc from {} {} to {} {} around {} {}", a[0], a[1], b[0], b[1], c[0], c[1]);
                 if (r0 - r1).abs() > num!(length.same_geometry.model_arc_fit) {
-                    return Err(format!("poly: {said} fits no circle: its start is {} mm from the centre, its end {} mm (write the numbers with six decimals or more)", num_text(r0), num_text(r1)));
+                    return Err(format!("{cmd}: {said} fits no circle: its start is {} mm from the centre, its end {} mm (write the numbers with six decimals or more)", num_text(r0), num_text(r1)));
                 }
                 if r0 <= num!(length.same_geometry.model_arc_fit) || (a[0] - b[0]).hypot(a[1] - b[1]) <= num!(length.same_geometry.model_arc_fit) {
-                    return Err(format!("poly: {said} has no size (a whole circle is circle at <x> <y> radius <mm>)"));
+                    return Err(format!("{cmd}: {said} has no size (a whole circle is circle at <x> <y> radius <mm>)"));
                 }
                 // counter-clockwise from the start to the end, in (0, 2 pi)
                 let turn = (d[0] * e[1] - d[1] * e[0]).atan2(d[0] * e[0] + d[1] * e[1]).rem_euclid(std::f64::consts::TAU);
@@ -349,7 +350,7 @@ fn poly_arcs(f: &Form, p: &Pairs) -> Result<Norm, String> {
                         i += 1;
                         s
                     }
-                    _ if half => return Err(format!("poly: {said} is half a circle: say on which side it goes: left (it turns left, counter-clockwise) or right")),
+                    _ if half => return Err(format!("{cmd}: {said} is half a circle: say on which side it goes: left (it turns left, counter-clockwise) or right")),
                     _ if turn < std::f64::consts::PI => "left",
                     _ => "right",
                 };
@@ -367,15 +368,15 @@ fn poly_arcs(f: &Form, p: &Pairs) -> Result<Norm, String> {
         }
     }
     // the last arc may end where the outline starts: it is the side that closes it
-    if at.len() > 2 && (0..2).all(|k| (at[0].0[k] - at[at.len() - 1].0[k]).abs() <= num!(length.same_point.model)) && at[at.len() - 2].1 != 0.0 {
+    if !open && at.len() > 2 && (0..2).all(|k| (at[0].0[k] - at[at.len() - 1].0[k]).abs() <= num!(length.same_point.model)) && at[at.len() - 2].1 != 0.0 {
         at.pop();
     }
     if at.len() < 2 {
-        return Err(refuse(f, "an outline needs more than one point"));
+        return Err(refuse(f, if open { "a chain needs more than one point" } else { "an outline needs more than one point" }));
     }
     let all: Vec<String> = at.iter().map(|(q, b)| format!("{} {} {}", num_text(q[0]), num_text(q[1]), num_text(*b))).collect();
-    let pos = format!("polyarc {}{}", all.join(" "), aux_flag(p, &mut o)?);
-    Ok(o.finish("poly", pos))
+    let pos = format!("{} {}{}", if open { "chainarc" } else { "polyarc" }, all.join(" "), aux_flag(p, &mut o)?);
+    Ok(o.finish(cmd, pos))
 }
 
 /// `poly` with arcs alone, for the reader of outlines with curves
@@ -525,6 +526,29 @@ fn moving(cmd: &'static str, args: &[String]) -> Result<Norm, String> {
     Ok(o.finish(cmd, format!("{cmd} {r} {} {}", d[0], d[1])))
 }
 
+const MOVEPIECE: Form = Form { cmd: "movepiece", example: "movepiece line 1 2 circle 0 by 5 -3   or   movepiece end 3 by 0 10", names: &[("line", REST), ("circle", REST), ("start", REST), ("end", REST), ("by", 2)], repeat: NO, text: NO };
+
+// pieces of the open sketch: lines, circles, single ends of lines (doc_move.rs)
+fn move_piece(args: &[String]) -> Result<Norm, String> {
+    let f = &MOVEPIECE;
+    let p = parse(f, args)?;
+    let mut o = Out::new();
+    for name in ["line", "circle", "start", "end"] {
+        let mut n = p.get(name).cloned().unwrap_or_default().iter().map(|w| w.parse::<usize>().map_err(|_| refuse(f, &format!("{w} is no number of a {}", if name == "circle" { "circle" } else { "line" })))).collect::<Result<Vec<_>, _>>()?;
+        n.sort_unstable();
+        n.dedup();
+        if !n.is_empty() {
+            o.put(name, n.iter().map(|n| n.to_string()).collect());
+        }
+    }
+    if o.items.is_empty() {
+        return Err(refuse(f, "say what moves: line, circle, start or end with numbers"));
+    }
+    o.put("by", p.get("by").cloned().ok_or_else(|| refuse(f, "by is missing"))?);
+    let pos = format!("movepiece {}", o.items.iter().map(|(n, v)| format!("{n} {}", v.join(" "))).collect::<Vec<_>>().join(" "));
+    Ok(o.finish("movepiece", pos))
+}
+
 const MARK: Form = Form { cmd: "mark", example: "mark name A at 15 20   or   mark name A off", names: &[("name", REST), ("at", 2), ("off", 0)], repeat: NO, text: &["name"] };
 
 fn mark(args: &[String]) -> Result<Norm, String> {
@@ -542,12 +566,15 @@ fn mark(args: &[String]) -> Result<Norm, String> {
     Ok(o.finish("mark", format!("mark {} {} {name}", at[0], at[1])))
 }
 
+/// of a new sketch: on = it has two helper lines at once, along its U and its V through its origin; left out: none
+pub(crate) const ORIGIN_LINES: &str = "origin_lines";
+
 const SKETCH: Form = Form {
     cmd: "sketch",
-    example: "sketch xy name Base   (xy, xz or yz: at the origin; xy when left out)   or   sketch origin 0 0 10 x_axis 1 0 0 y_axis 0 1 0 normal 0 0 1   (a plane of its own)   or   sketch at 0 0 10 direction 1 0 1   or   sketch at 0 0 10 towards 40 0 50   or, on a face of the active part:   sketch cut on 1 face floor   or   sketch add origin 0 0 0 ...   (add and face top when left out)",
-    names: &[("xy", 0), ("xz", 0), ("yz", 0), ("add", 0), ("cut", 0), ("on", 1), ("face", 1), ("origin", 3), ("x_axis", 3), ("y_axis", 3), ("normal", 3), ("name", REST), (EXACT, 0)],
+    example: "sketch xy name Base   (xy, xz or yz: at the origin; xy when left out)   or   sketch origin 0 0 10 x_axis 1 0 0 y_axis 0 1 0 normal 0 0 1   (a plane of its own)   or   sketch at 0 0 10 direction 1 0 1   or   sketch at 0 0 10 towards 40 0 50   or, on a face of the active part:   sketch cut on 1 face floor   or   sketch add origin 0 0 0 ...   (add and face top when left out)   with origin_lines on: two helper lines through its origin",
+    names: &[("xy", 0), ("xz", 0), ("yz", 0), ("add", 0), ("cut", 0), ("on", 1), ("face", 1), ("origin", 3), ("x_axis", 3), ("y_axis", 3), ("normal", 3), (ORIGIN_LINES, 1), ("name", REST), (EXACT, 0)],
     repeat: NO,
-    text: &["face", "name"],
+    text: &["face", ORIGIN_LINES, "name"],
 };
 
 fn frame_values(f: &Form, p: &Pairs, o: &mut Out) -> Result<Vec<String>, String> {
@@ -572,8 +599,14 @@ fn sketch(args: &[String]) -> Result<Norm, String> {
     let f = &SKETCH;
     let p = parse(f, args)?;
     only_one(f, &p, "add", "cut")?;
+    if let Some(v) = p.one(ORIGIN_LINES).filter(|v| !matches!(*v, "on" | "off")) {
+        return Err(refuse(f, &format!("{ORIGIN_LINES} is on or off, not {v}")));
+    }
     let mut o = Out::new();
     let name = |o: &mut Out| {
+        if let Some(v) = p.one(ORIGIN_LINES) {
+            o.put(ORIGIN_LINES, vec![v.to_string()]);
+        }
         if let Some(n) = p.get("name") {
             o.put("name", vec![nice(n)]);
             put_exact(&p, o);
@@ -1805,13 +1838,18 @@ pub(crate) fn normalize(cmd: &str, c: &Ctx) -> Result<Option<Norm>, String> {
         return crate::project::parts_line(if name == "part" { "part set" } else { "replace" }, &args[usize::from(name == "part")..], c).map(Some);
     }
     // faces of a body, not rows of the tree (deleting.rs)
-    // lines and circles of the open sketch (mends.rs, doc_pieces.rs)
+    // lines and circles of the open sketch (doc_pieces.rs)
     if name == "delpiece" || (name == "delete" && args.first().is_some_and(|a| matches!(a.as_str(), "line" | "circle"))) {
         let words = args.join(" ");
         return Ok(Some(Norm { canon: format!("delete {words}"), pos: format!("delpiece {words}"), defaults: vec![] }));
     }
     if name == "deface" || (name == "delete" && crate::deleting::is_ours(args)) {
         return crate::deleting::line(args).map(Some);
+    }
+    // set sizes of lines and circles of the open sketch: the piece stays (doc_move.rs). A row called size is delete row "size"
+    if name == "delsize" || (name == "delete" && args.len() > 2 && args[0] == "size" && matches!(args[1].as_str(), "line" | "circle")) {
+        let words = args[usize::from(name == "delete")..].join(" ");
+        return Ok(Some(Norm { canon: format!("delete size {words}"), pos: format!("delsize {words}"), defaults: vec![] }));
     }
     if crate::project::is_applied(cmd) {
         return Ok(Some(crate::project::applied_line(cmd)));
@@ -1835,7 +1873,7 @@ pub(crate) fn normalize(cmd: &str, c: &Ctx) -> Result<Option<Norm>, String> {
     if name == "revolve" && args.iter().any(|a| a == "add" || a == "cut") {
         return revolve(args).map(Some);
     }
-    let known = matches!(name.as_str(), "rect" | "line" | "poly" | "chain" | "ngon" | "circle" | "spline" | "ellipse" | "parabola" | "conic" | "aux" | "len" | "dia" | "moveline" | "movecircle" | "mark" | "sketch" | "extrude" | "helix" | "chamfer" | "conecut" | "make" | "hole" | "fillet" | "edges" | "place" | "turn");
+    let known = matches!(name.as_str(), "rect" | "line" | "poly" | "chain" | "ngon" | "circle" | "spline" | "ellipse" | "parabola" | "conic" | "aux" | "len" | "dia" | "moveline" | "movecircle" | "movepiece" | "mark" | "sketch" | "extrude" | "helix" | "chamfer" | "conecut" | "make" | "hole" | "fillet" | "edges" | "place" | "turn");
     if !known {
         return Ok(None);
     }
@@ -1856,6 +1894,7 @@ pub(crate) fn normalize(cmd: &str, c: &Ctx) -> Result<Option<Norm>, String> {
         "dia" => size_of("dia", args),
         "moveline" => moving("moveline", args),
         "movecircle" => moving("movecircle", args),
+        "movepiece" => move_piece(args),
         "mark" => mark(args),
         "sketch" => sketch(args),
         "extrude" => extrude(args, c),

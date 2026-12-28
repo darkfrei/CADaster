@@ -86,7 +86,7 @@ fn tab(a: &mut App, name: &str) {
         (Some(f), _) => f.tool.modes.iter().map(|m| m.name).collect(),
         (_, Some(_)) => vec!["Line", "Grid", "Around", "Helix", "Along"],
         _ => match a.tool {
-            Tool::Line => vec!["Line", "Arc on", "Arc 3 points"],
+            Tool::Line => vec!["Line", "Arc", "Arc 3 points"],
             Tool::Rect => vec!["2 corners", "Centre"],
             _ => vec!["Centre", "2 points", "3 points"],
         },
@@ -248,13 +248,13 @@ fn a_line_with_typed_lengths_angles_and_points() {
     number(&mut a, "5");
     enter(&mut a, "12.5");
     assert_eq!(a.pending.last(), Some(&[5.0, 12.5]));
-    // Backspace takes a point back, Enter alone closes the outline
+    // Backspace takes a point back, the key Close closes the outline
     go(&mut a, "key tab; key tab");
     number(&mut a, "1");
     enter(&mut a, "1");
     go(&mut a, "key back");
     assert_eq!(a.pending.len(), 4);
-    go(&mut a, "key enter");
+    go(&mut a, "key u+e0d9");
     good(&a);
     assert_eq!(a.project.last_step(), "poly points 5 2.5 35 2.5 35 22.5 5 12.5");
     // a typed length and a click: the click gives the direction
@@ -690,7 +690,7 @@ fn revolve_of_a_chosen_outline() {
     // by the list of the panel: the second outline
     let rows = a.take_rows().len();
     assert_eq!(rows, 4);
-    let y = a.bar_h() + 10.0 + App::PULL_PANEL.1 + a.lean_tall() + 20.0 + 30.0;
+    let y = a.bar_h() + 10.0 + App::PULL_PANEL.1 + a.lean_tall() + 38.0 + 30.0;
     let x = a.size.0 as f64 - 262.0 + 16.0;
     go(&mut a, &format!("click {x} {y}"));
     good(&a);
@@ -1048,7 +1048,7 @@ fn model_2_a_turned_shaft() {
         enter(&mut a, y);
     }
     shot(&mut a, "10-model-2-profile");
-    go(&mut a, "key enter");
+    go(&mut a, "key u+e0d9");
     good(&a);
     assert_eq!(a.project.last_step(), "poly points 0 0 15 0 15 20 10 20 10 45 8 45 8 59 7 60 0 60");
     button(&mut a, "Model", "Revolve");
@@ -1189,7 +1189,7 @@ fn arcs_are_drawn_by_clicks() {
     button(&mut a, "Sketch", "Line");
     at(&mut a, 0.0, 0.0);
     at(&mut a, 40.0, 0.0);
-    tab(&mut a, "Arc on");
+    tab(&mut a, "Arc");
     at(&mut a, 40.0, 20.0);
     shot(&mut a, "11-arc-on");
     tab(&mut a, "Line");
@@ -1204,17 +1204,22 @@ fn arcs_are_drawn_by_clicks() {
     good(&a);
     assert!((vols(&a)[0] - 5.0 * (800.0 + 100.0 * PI)).abs() < 1e-6, "{:?}", vols(&a));
     replays(&a);
-    // Backspace takes an arc back; an open chain with one is refused in words
+    // Backspace takes an arc back
     let mut b = app();
     go(&mut b, "key l");
     at(&mut b, 0.0, 0.0);
     at(&mut b, 20.0, 0.0);
-    tab(&mut b, "Arc on");
+    tab(&mut b, "Arc");
     at(&mut b, 20.0, 20.0);
-    go(&mut b, "key esc");
-    assert!(b.note.contains("no arcs"), "{}", b.note);
     go(&mut b, "key back; key esc");
-    assert!(b.project.recipe().last().unwrap().starts_with("chain points 0 0 20 0"), "{:?}", b.project.recipe());
+    assert_eq!(b.project.recipe().last().unwrap(), "chain points 0 0 20 0");
+    // an open chain holds arcs
+    at(&mut b, 0.0, 50.0);
+    at(&mut b, 20.0, 50.0);
+    tab(&mut b, "Arc");
+    at(&mut b, 20.0, 70.0);
+    go(&mut b, "key esc");
+    assert_eq!(b.project.recipe().last().unwrap(), "chain points 0 50 20 50 arc 20 70 around 20 60 left");
 }
 
 #[test]
@@ -1371,7 +1376,7 @@ fn an_outline_is_a_hole_by_a_second_click_in_the_list() {
     let mut a = app();
     go(&mut a, "rect from 0 0 to 40 30; rect from 20 10 to 70 50");
     button(&mut a, "Model", "Extrude");
-    let (x, y) = (a.size.0 as f64 - 262.0 + 16.0, a.bar_h() + 10.0 + App::PULL_PANEL.1 + a.lean_tall() + 20.0);
+    let (x, y) = (a.size.0 as f64 - 262.0 + 16.0, a.bar_h() + 10.0 + App::PULL_PANEL.1 + a.lean_tall() + 38.0);
     // outline 1 taken, outline 2 taken, then a hole
     for k in [0.5, 1.5, 1.5] {
         go(&mut a, &format!("click {x} {}", y + k * 20.0));

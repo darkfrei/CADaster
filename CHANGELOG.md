@@ -2,6 +2,25 @@
 
 All notable changes to CADaster, newest version first. Russian version: [CHANGELOG.ru.md](CHANGELOG.ru.md).
 
+## 0.0.102
+
+Sketches made right: drawing lines and arcs, picking, moving and deleting pieces, what a pull takes.
+
+- Nothing closes by itself. Enter, a middle click and Esc end a chain of lines open; the outline closes by a click on its first point (a ring marks it), by the button Close or by F5.
+- Line / Arc in one go: Space changes from line to arc and back while drawing, an arc goes on without a corner, the line behind an arc keeps to the tangent while the mouse is near it. Arc by 3 points. Fields for length and angle (radius and turn for an arc) beside the mouse.
+- The word beside the mouse says what the next point catches. Middles of lines, the lines themselves, circles and the last point of a chain are caught now; before, only corners.
+- Another tool, a pull or Undo while a chain is drawn no longer throws it away.
+- Picking in a sketch: a click, Ctrl + click adds, a frame picks several, a double click picks the whole outline, a right click shows the menu of the piece. Corners can be picked.
+- Delete removes what is picked (lines, arcs, circles, set sizes). The other pieces keep their numbers. Fixed: Delete with one line picked in a new sketch removed the whole sketch.
+- Dragging a line or a corner stretches what hangs on it and leaves the rest. Move works on picked pieces (`movepiece`).
+- Regions: a click takes exactly the region under the mouse, Ctrl + click adds or drops one; a region can be picked before Extrude. Taken regions have a plain fill, no hatching.
+- The arrow of a pull has one head, along the normal of the sketch. The sign of a height is its way: minus goes against the normal (a cut into a face is typed as -5).
+- A new sketch has two endless helper lines through its own origin, along U and V; an empty project shows them on XY at once. It is a pair of the command (`sketch xy origin_lines on`), so one Undo removes the sketch; setting `sketch.origin_lines`.
+- The switches of View > Show count for the mouse too: what is not drawn is not caught or picked.
+- Fields and messages of a sketch say U and V.
+
+Not yet: a helper line cannot be picked with Select, dragged or turned; it lights up like a drawn line; moving pieces has no turning. A `.cdf` project written by this version is refused by older versions (the word `origin_lines`); `.cdg` opens.
+
 ## 0.0.101
 
 The faults of the window the owner ran into himself.

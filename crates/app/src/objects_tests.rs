@@ -99,10 +99,10 @@ fn the_three_base_sketches() {
     for l in ["\"Front.1\": sketch on XZ", "\"Sketch.2\": sketch on YZ", "\"Sketch.3\": sketch on XY"] {
         assert!(list.contains(l), "{list}");
     }
-    // the three buttons of the ribbon do the same
+    // the three buttons of the ribbon do the same, and say whether helper lines go through the origin
     for (id, line) in [("sketch.xy", "sketch xy"), ("sketch.xz", "sketch xz"), ("sketch.yz", "sketch yz")] {
         assert!(a.run(&format!("ui {id}")), "{}", a.note);
-        assert_eq!(a.project.last_step(), line);
+        assert_eq!(a.project.last_step(), format!("{line} origin_lines on"));
     }
     // a plane of its own; there is no other word for a plane
     ok(&mut a, &["sketch origin 0 0 7 name Top", "rect from 0 0 to 4 4"]);

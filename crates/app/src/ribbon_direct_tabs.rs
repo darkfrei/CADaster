@@ -78,8 +78,8 @@ pub(crate) fn modeling(o: &mut Vec<Entry>) {
         ],
     );
     let arc = ic("draw.arc", "sketch.arc");
-    run(o, t, g, "Arc", arc, "an arc of the sketch: the line tool, then the tab Arc on or Arc 3 points at the right", "ui sketch.line", Row);
-    with_menu(o, vec![soon_line("Centre, start, end", arc, "an arc by its centre and two ends"), line("Three points", arc, "the line tool: the tab Arc 3 points at the right", "ui sketch.line"), line("Tangent", arc, "the line tool: the tab Arc on at the right goes on from the last piece without a corner", "ui sketch.line")]);
+    run(o, t, g, "Arc", arc, "an arc of the sketch: the line tool, then the tab Arc or Arc 3 points at the right", "ui sketch.line", Row);
+    with_menu(o, vec![soon_line("Centre, start, end", arc, "an arc by its centre and two ends"), line("Three points", arc, "the line tool: the tab Arc 3 points at the right", "ui sketch.line"), line("Tangent", arc, "the line tool: the tab Arc at the right goes on from the last piece without a corner", "ui sketch.line")]);
     let spline = ic("draw.spline", "sketch.chain");
     ui_icon(o, t, g, "sketch.spline", "Spline", spline, Row);
     with_menu(o, vec![ui_line("Through points", "sketch.spline"), ui_line("Ellipse, parabola, conic", "tool.curves"), ui_line("Text", "tool.text"), soon_line("By control points", spline, "a smooth curve pulled by control points")]);

@@ -97,7 +97,7 @@ pub(crate) struct MoveTool {
     pub drag: bool,
     /// how far the drag has moved the parts, and the exact way of the mouse
     pub done: f64,
-    raw: f64,
+    pub raw: f64,
     /// the switch "snap" of the panel is off
     pub free: bool,
     /// the places of all rows when the drag began, and the pivot
@@ -109,6 +109,8 @@ pub(crate) struct MoveTool {
     steps: Vec<Step>,
     /// a command of the tool itself is running
     own: bool,
+    /// pieces of the open sketch that were picked when the tool began: they are moved, no rows (piece_tool.rs)
+    pub pieces: Option<crate::doc::Pieces>,
 }
 
 impl App {
@@ -119,9 +121,19 @@ impl App {
 
     // the button Move (already on: what was done so far can still be cancelled)
     fn move_start(&mut self) {
+        let pieces = Some(self.pieces_picked()).filter(|p| self.mode == Mode::Sketch && self.project.sketch_open() && !p.empty());
         if !self.move_open() {
             self.mode = Mode::Model;
             self.tool(Tool::Move);
+            self.mv.pieces = pieces;
+        }
+        if self.mv.pieces.is_some() {
+            self.note = String::from("move: drag an arrow (U or V of the sketch), or type numbers in the panel; Ctrl + click takes more pieces");
+            return;
+        }
+        // (a new sketch is marked in the tree, but not as one of several: it is what shall move)
+        if let (true, Some(n)) = (self.picks.is_empty(), self.picked.filter(|n| self.project.is_sketch(*n))) {
+            self.picks = vec![n];
         }
         self.note = String::from(if self.movers().is_empty() { "move: click a part (Shift+click adds more), then drag an arrow or a ball" } else { "move: drag an arrow or a ball, or type numbers in the panel" });
     }
@@ -153,8 +165,39 @@ impl App {
 
     /// the tool was opened (or another command came in between): Cancel goes back to here
     pub(crate) fn move_begin(&mut self) {
+        self.mv.pieces = self.mv.pieces.take().filter(|_| self.mv.own);
         (self.mv.from, self.mv.poses) = (self.project.recipe().len(), self.project.poses());
         self.mv.steps.clear();
+    }
+
+    /// the same while pieces of the open sketch are moved: the piece is taken instead, with Ctrl or Shift too
+    pub(crate) fn move_takes_piece(&mut self, sx: f64, sy: f64) -> bool {
+        use crate::app::Sel;
+        if self.move_pieces().is_none() {
+            return false;
+        }
+        let (more, hit) = (self.ctrl || self.shift, self.pick_piece(sx, sy));
+        let Some(p) = &mut self.mv.pieces else { return false };
+        let mut now = if more { p.clone() } else { Default::default() };
+        let flip = |v: &mut Vec<usize>, i: usize| match v.iter().position(|x| *x == i) {
+            Some(k) => {
+                v.remove(k);
+            }
+            None => v.push(i),
+        };
+        match hit {
+            Sel::Line(i) | Sel::Size(i) => flip(&mut now.lines, i),
+            Sel::Circle(i) | Sel::Dia(i) => flip(&mut now.circles, i),
+            Sel::End(i, end) if !now.ends.contains(&(i, end)) => now.ends.push((i, end)),
+            Sel::End(i, end) => now.ends.retain(|e| *e != (i, end)),
+            Sel::None => return true,
+        }
+        if !now.empty() {
+            *p = now;
+            // the fields count from the new choice on
+            self.mv.done = 0.0;
+        }
+        true
     }
 
     /// after every command: an undo takes the last movements out of the list, any other
@@ -174,7 +217,7 @@ impl App {
 
     /// what the selected rows were moved by since the tool was opened, with the drag that runs
     pub(crate) fn move_total(&self, k: usize) -> f64 {
-        let rows = self.movers();
+        let rows = if self.mv.pieces.is_some() { vec![] } else { self.movers() };
         let live = if self.mv.drag && self.mv.axis == Some(k) { self.mv.done } else { 0.0 };
         clean(self.mv.steps.iter().filter(|s| s.k == k && s.rows == rows).map(|s| s.by).sum::<f64>() + live)
     }
@@ -207,6 +250,11 @@ impl App {
 
     /// a handle is grabbed
     pub(crate) fn move_grab(&mut self, k: usize) {
+        if self.move_pieces().is_some() {
+            (self.mv.axis, self.mv.drag, self.mv.done, self.mv.raw) = (Some(k), true, 0.0, 0.0);
+            (self.mv.grab, self.note) = (vec![], format!("moving along {}: drag, or type the way in mm and press Enter", ["U", "V"][k.min(1)]));
+            return self.typed.clear();
+        }
         let Some((mid, _)) = self.mover() else { return };
         (self.mv.axis, self.mv.drag, self.mv.done, self.mv.raw) = (Some(k), true, 0.0, 0.0);
         (self.mv.grab, self.mv.pivot) = (self.project.poses(), mid);
@@ -220,6 +268,9 @@ impl App {
     /// the mouse went from `from` to where it is now with a handle in it (the same place: only
     /// the zoom has changed)
     pub(crate) fn move_drag(&mut self, from: (f64, f64)) {
+        if self.move_pieces().is_some() {
+            return self.piece_drag(from);
+        }
         let (Some(k), Some((mid, len))) = (self.mv.axis, self.mover()) else { return };
         let (w, h) = self.size;
         let to = self.mouse;
@@ -297,6 +348,9 @@ impl App {
 
     // the places of before the drag
     fn move_ungrab(&mut self) {
+        if self.mv.pieces.is_some() {
+            return;
+        }
         let grab = std::mem::take(&mut self.mv.grab);
         self.project.set_poses(&grab);
         self.project.settle();
@@ -305,6 +359,19 @@ impl App {
     // moves the selected rows along an axis (0, 1, 2: mm) or turns them around one
     // (3, 4, 5: degrees, around the middle of the selected) and writes it down
     fn place(&mut self, k: usize, by: f64) {
+        if let Some(words) = self.move_pieces().map(|p| p.words()) {
+            if by == 0.0 {
+                return;
+            }
+            let d = if k == 0 { [by, 0.0] } else { [0.0, by] };
+            self.mv.own = true;
+            let ok = self.run(&format!("movepiece{words} by {} {}", d[0], d[1]));
+            self.mv.own = false;
+            if ok {
+                self.mv.steps.push(Step { k, by, rows: vec![], end: self.project.recipe().len() });
+            }
+            return;
+        }
         let rows = self.movers();
         let names: Vec<String> = rows.iter().map(|i| self.project.name_of(*i)).collect();
         let Some((mid, _)) = self.mover().filter(|_| !rows.is_empty() && by != 0.0) else { return };
@@ -334,7 +401,7 @@ impl App {
             self.note = format!("! {text} is not a number");
             return false;
         };
-        if self.mover().is_none() {
+        if self.mover().is_none() && self.move_pieces().is_none() {
             self.note = String::from("! nothing is selected: click a part first");
             return false;
         }
@@ -358,7 +425,8 @@ impl App {
                 self.move_drop();
                 if self.move_typed() {
                     let now = self.mv.axis.unwrap_or(0);
-                    self.mv.axis = Some(if self.shift { (now + 5) % 6 } else { (now + 1) % 6 });
+                    let n = self.move_fields();
+                    self.mv.axis = Some(if self.shift { (now + n - 1) % n } else { (now + 1) % n });
                 }
             }
             // a typed number goes into its field and the tool stays; else all is right as it is
@@ -393,7 +461,15 @@ impl App {
             (true, _) => format!("move: done, {many}"),
             (false, 0) => String::from("move: cancelled, nothing was moved"),
             (false, _) => {
-                self.project.take_back(self.mv.from, &self.mv.poses);
+                match self.mv.pieces.is_some() {
+                    // (what is in the sketch comes back by its commands)
+                    true => {
+                        self.mv.own = true;
+                        (0..n).for_each(|_| { self.run("undo"); });
+                        self.mv.own = false;
+                    }
+                    false => self.project.take_back(self.mv.from, &self.mv.poses),
+                }
                 self.mv.steps.clear();
                 self.record("  move cancelled");
                 self.keep();
@@ -402,19 +478,28 @@ impl App {
         };
         self.mv.axis = None;
         self.tool(Tool::Select);
+        self.mv.pieces = None;
+    }
+
+    /// how many fields the panel has: two for pieces of a sketch
+    fn move_fields(&self) -> usize {
+        if self.move_pieces().is_some() { 2 } else { 6 }
     }
 
     /// the buttons and fields of the panel: x, y, width, height, what
     pub(crate) fn move_boxes(&self) -> Vec<(f64, f64, f64, f64, &'static str)> {
         let (x, y) = (self.size.0 as f64 - (gn!(panel.width) + 10.0), self.bar_h() + 10.0);
         let mut v = Self::head_boxes(x, y, panels::WIDE - 2.0);
-        v.extend(FIELDS.iter().enumerate().map(|(k, f)| (x + 123.0, y + 30.0 + 26.0 * k as f64, 117.0, 22.0, *f)));
+        v.extend(FIELDS.iter().take(self.move_fields()).enumerate().map(|(k, f)| (x + 123.0, y + 30.0 + 26.0 * k as f64, 117.0, 22.0, *f)));
         v.push((x + 10.0, y + 266.0, 230.0, 22.0, "snap"));
         v
     }
 
     /// the handle of the tool under the mouse
     pub(crate) fn move_handle_at(&self, sx: f64, sy: f64) -> Option<usize> {
+        if self.move_pieces().is_some() {
+            return self.piece_arrows().iter().position(|h| h.hit(&self.view, self.size, (sx, sy)).is_some());
+        }
         let (mid, len) = self.mover()?;
         (0..6).find(|k| {
             let p = self.view.at(&Self::handle(mid, len, *k), self.size.0, self.size.1);
@@ -452,17 +537,19 @@ impl App {
         let pw = panels::WIDE;
         self.panel_box(c, x, y, PANEL_H);
         let rows = self.movers();
+        let pieces = self.move_pieces();
         let title = match rows[..] {
+            _ if pieces.is_some() => format!("Move in {}", self.sketch_doc().name),
             [] => String::from("Move"),
             [i] => format!("Move: {}", self.project.nodes[i].name),
             _ => format!("Move: {} rows", rows.len()),
         };
         self.head_paint(c, x, y, pw - 2.0, &title);
-        let some = self.mover().is_some();
+        let some = self.mover().is_some() || pieces.is_some();
         let now = self.mv.axis.unwrap_or(0);
         for (bx, by, bw, bh, what) in self.move_boxes() {
             let Some(k) = FIELDS.iter().position(|f| *f == what) else { continue };
-            let label = if k < 3 { format!("Along {} mm", AXES[k]) } else { format!("Around {} deg", AXES[k - 3]) };
+            let label = if pieces.is_some() { format!("Along {} mm", ["U", "V"][k.min(1)]) } else if k < 3 { format!("Along {} mm", AXES[k]) } else { format!("Around {} deg", AXES[k - 3]) };
             c.letters(x as isize + 10, by as isize + 3, &label, dim);
             let value = if k == now && !self.typed.is_empty() { self.typed.clone() } else { short(self.move_total(k)) };
             self.field(c, (bx, by, bw, bh), &value, k == now, if some { words } else { gone });
@@ -477,10 +564,11 @@ impl App {
             Some(k) if self.mv.drag && k >= 3 => format!("{} deg", step(k)),
             _ => String::from("finer farther out"),
         };
+        let took = pieces.map(|p| format!("Takes{}", p.words()));
         let lines = [
-            String::from(if some { "Pivot: middle of selection" } else { "nothing selected: click a part" }),
+            if let Some(t) = &took { crate::letters::fit_dots(t, 232.0).to_string() } else { String::from(if some { "Pivot: middle of selection" } else { "nothing selected: click a part, or a line of a sketch" }) },
             format!("Shift step: {}{}", step(0), if self.move_step(0) > 0.0 { " mm (zoom)" } else { "" }),
-            format!("Turn step: {turn}"),
+            if took.is_some() { String::from("What hangs on it stretches.") } else { format!("Turn step: {turn}") },
         ];
         for (i, l) in lines.iter().enumerate() {
             c.letters(x as isize + 10, (y + 196.0 + 20.0 * i as f64) as isize, l, dim);

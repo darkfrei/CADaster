@@ -708,6 +708,9 @@ impl App {
         let touch = to.0 < from.0 && self.set.s("mouse.frame_rule") != "inside";
         let key = self.set.s("mouse.frame").to_string();
         let add = (self.shift && key != "shift") || (self.ctrl && key != "ctrl");
+        if self.pieces_framed(from, to, touch, self.shift || self.ctrl) {
+            return true;
+        }
         if !add {
             (self.picked, self.face) = (None, None);
             self.picks.clear();

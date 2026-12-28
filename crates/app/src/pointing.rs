@@ -12,7 +12,7 @@ use crate::pairs::{self, num_text, Norm};
 
 type V3 = [f64; 3];
 
-const PLANE: &str = "sketch at 10 0 5 direction 1 0 1   or   sketch at 10 0 5 towards 40 0 35   (also: sketch add|cut at ..., name <text>)";
+const PLANE: &str = "sketch at 10 0 5 direction 1 0 1   or   sketch at 10 0 5 towards 40 0 35   (also: sketch add|cut at ..., origin_lines on|off, name <text>)";
 const ROD: &str = "cylinder from 0 0 0 to 30 0 40 diameter 10   or, a tube:   cylinder from 0 0 0 to 30 0 40 diameter 10 inner 6 name Rail";
 
 fn dot(a: V3, b: V3) -> f64 {

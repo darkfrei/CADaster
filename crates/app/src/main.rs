@@ -15,6 +15,9 @@ mod numbers_file;
 mod inner;
 mod app;
 mod letters;
+#[cfg(test)]
+mod sketch_hand_tests;
+mod piece_tool;
 mod plates;
 mod about;
 mod answers;
@@ -31,6 +34,8 @@ mod arc_tests;
 mod aux_tests;
 #[cfg(test)]
 mod colour_tests;
+mod catching;
+mod chain;
 mod code;
 mod code_answers;
 mod code_files;
@@ -314,7 +319,7 @@ impl ApplicationHandler for Win {
         let (w0, h0) = (self.app.set.n("window.width"), self.app.set.n("window.height"));
         // the sign of the program (art/make_logo.py draws it)
         let icon = winit::window::Icon::from_rgba(include_bytes!("../../../art/icon-64.rgba").to_vec(), 64, 64).ok();
-        let attrs = Window::default_attributes().with_window_icon(icon).with_title("CADaster 0.0.101").with_theme(title_theme(&self.app)).with_inner_size(LogicalSize::new(w0, h0));
+        let attrs = Window::default_attributes().with_window_icon(icon).with_title("CADaster 0.0.102").with_theme(title_theme(&self.app)).with_inner_size(LogicalSize::new(w0, h0));
         start_log::mark(start_log::Kind::Window, "event loop running", "");
         start_log::doing("making the window");
         let Ok(w) = el.create_window(attrs) else { return el.exit() };
@@ -563,8 +568,8 @@ impl Win {
                         KeyCode::ArrowDown => self.app.turn(0.0, step),
                         _ => {}
                     }
-                    let c = fixed_key(code).or_else(|| self.app.set.action(&key_name(code)));
-                    if let Some(c) = c.filter(|c| !event.repeat || *c == '\x08') {
+                    let c = self.app.drawing_action(&key_name(code)).or_else(|| fixed_key(code)).or_else(|| self.app.set.action(&key_name(code)));
+                    if let Some(c) = c.filter(|c| !event.repeat || matches!(*c, '\x08' | chain::BACK_KEY)) {
                         self.app.key(c);
                         self.app.record(&format!("key {}", key_name(code)));
                         self.redraw();

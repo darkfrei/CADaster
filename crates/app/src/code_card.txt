@@ -16,6 +16,7 @@ SKETCH (points are {x, y} in its plane; an outline inside another one is a hole 
   sketch:new { on = "xy" }  "xz"  "yz"    on = {"top", of = plate}  or {"bottom", of = plate}: on that face of a part; its zero point and axes are those of the part's own sketch
                                           (on the bottom y runs the other way: the place {60, 10} is {60, -10} there)
   on = {"plane", origin = {0, 0, 40}, x_axis = {1, 0, 0}, y_axis = {0, 1, 0}, normal = {0, 0, 1}}     any plane
+  beside on also origin_lines = true, two endless helper lines through its zero point, for a person who draws on; not needed for a script
   sketch:rect { from = {0, 0}, size = {80, 50} }    sketch:circle { at = {20, 10}, radius = 5 }    sketch:polygon { at = {0, 0}, count = 6, across = 17 }
   sketch:outline { path = {{0, 0}, {20, 0}, {"arc", to = {20, 10}, center = {20, 5}, turn = "left"}, {0, 10}} }     closed by itself; turn left = counter-clockwise
   sketch:text { text = "M8", at = {5, 12}, height = 8 }

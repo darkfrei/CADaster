@@ -3,8 +3,9 @@
 // Enter takes the shape. What is not typed comes from the mouse, so a typed length still follows the direction of the mouse.
 // Typed before the first click, `20 Tab 15 Enter` puts the first point at 20 15 (a number and Enter alone still pulls the
 // sketch, as before). Nothing here changes the model: a finished shape is sent as the same command a click sends.
-// The tool Mark (a named point) lives here too.
+// The tool Line has a file of its own: chain.rs. The tool Mark (a named point) lives here too.
 use crate::app::{dist, App, Mode, Tool};
+use crate::chain::LINE_WAYS;
 use crate::doc::short;
 use crate::forms::{mode_tabs, tab_at};
 use crate::panels;
@@ -23,7 +24,9 @@ pub(crate) enum Value {
     /// a polygon: the size across its flat sides (of an odd one twice the way from the middle to a side), and its sides
     Across,
     Sides,
-    /// the point itself: the next one of a line, the first one of the other shapes
+    /// an arc that goes on: how many degrees it turns
+    Turn,
+    /// the point itself (U and V of the sketch): the next one of a line, the first one of the other shapes
     X,
     Y,
 }
@@ -39,8 +42,9 @@ impl Value {
             Value::Radius => "Radius",
             Value::Across => "Across",
             Value::Sides => "Sides",
-            Value::X => "X",
-            Value::Y => "Y",
+            Value::Turn => "Turn",
+            Value::X => "U",
+            Value::Y => "V",
         }
     }
 }
@@ -58,24 +62,24 @@ pub(crate) struct Drawing {
 pub(crate) const MARK_KEY: char = '\u{e022}';
 
 /// how the shapes are drawn: the tabs of the small panel at the right while a drawing tool is on
-const LINE_WAYS: [&str; 3] = ["Line", "Arc on", "Arc 3 points"];
 const RECT_WAYS: [&str; 2] = ["2 corners", "Centre"];
 const CIRCLE_WAYS: [&str; 3] = ["Centre", "2 points", "3 points"];
 
 /// the modes of the drawing tools, and the pieces of the line being drawn that are arcs
 #[derive(Clone, Default, Debug)]
 pub(crate) struct Way {
-    line: usize,
+    /// the way of the tool Line (chain.rs, LINE_WAYS)
+    pub(crate) line: usize,
     rect: usize,
     circle: usize,
     /// the number of the point an arc ends in, its centre, does it turn left
-    arcs: Vec<(usize, [f64; 2], bool)>,
-    /// an arc through three points: its end was clicked, the point it goes through is next
-    end: Option<[f64; 2]>,
+    pub(crate) arcs: Vec<(usize, [f64; 2], bool)>,
+    /// the clicks of the piece on the mouse that were made already (an arc through three points: its end)
+    pub(crate) held: Vec<[f64; 2]>,
 }
 
 /// the centre of the circle through three points; None: they lie in one line
-fn centre(a: [f64; 2], b: [f64; 2], c: [f64; 2]) -> Option<[f64; 2]> {
+pub(crate) fn centre(a: [f64; 2], b: [f64; 2], c: [f64; 2]) -> Option<[f64; 2]> {
     let (p, q) = ([b[0] - a[0], b[1] - a[1]], [c[0] - a[0], c[1] - a[1]]);
     let det = 2.0 * (p[0] * q[1] - p[1] * q[0]);
     if det.abs() < num!(relative.degenerate.chamfer) * (1.0 + dist(a, b) * dist(a, c)) {
@@ -91,7 +95,7 @@ const FIELD_W: f64 = crate::gui_numbers::default::panel::drawing_field_width;
 const FIELD_H: f64 = crate::gui_numbers::default::panel::drawing_field_row;
 
 /// what sums of decimal numbers leave behind the ninth decimal goes away (and no -0)
-fn clean(v: f64) -> f64 {
+pub(crate) fn clean(v: f64) -> f64 {
     (v * num!(output.rounding.drawing_clean)).round() / num!(output.rounding.drawing_clean) + 0.0
 }
 
@@ -111,7 +115,7 @@ impl App {
         match self.draw_stage() {
             // the first point: only after a number was given with Tab
             Some((_, 0)) => if self.draw_now().is_some() { vec![X, Y] } else { vec![] },
-            Some((Tool::Line, _)) => vec![Length, Angle, X, Y],
+            Some((Tool::Line, _)) => self.line_step().fields.to_vec(),
             Some((Tool::Rect, _)) => vec![Width, Height, X, Y],
             Some((Tool::Circle, _)) if self.way.circle > 0 => vec![X, Y],
             Some((Tool::Circle, _)) => vec![if self.set.s("sketch.circle_typed") == "radius" { Radius } else { Diameter }, X, Y],
@@ -121,6 +125,10 @@ impl App {
     }
 
     pub(crate) fn draw_value(&self, v: Value) -> Option<f64> {
+        // (the number that is being typed counts already: the shape shows it)
+        if !self.typed.is_empty() && self.draw_fields().get(self.draw_field_now()) == Some(&v) {
+            return self.typed.parse().ok().filter(|x: &f64| x.is_finite() && *x != 0.0 || matches!(v, Value::X | Value::Y | Value::Angle));
+        }
         self.draw_now()?.typed.iter().find(|t| t.0 == v).map(|t| t.1)
     }
 
@@ -157,21 +165,10 @@ impl App {
     pub(crate) fn draw_target(&self, m: [f64; 2]) -> [f64; 2] {
         let value = |v| self.draw_value(v);
         let Some(first) = self.draw_first() else { return [value(Value::X).unwrap_or(m[0]), value(Value::Y).unwrap_or(m[1])] };
-        let from = if self.tool == Tool::Line { self.pending[self.pending.len() - 1] } else { first };
-        // the polar way: a length, an angle, what is missing from the mouse
-        let polar = |long: Option<f64>, angle: Option<f64>| {
-            let (d, seen) = (dist(from, m), (m[1] - from[1]).atan2(m[0] - from[0]));
-            let a = angle.map_or(seen, |a| (a + self.draw_zero()).to_radians());
-            // (a length that is not typed is the way of the mouse along the typed angle)
-            let l = long.unwrap_or(if angle.is_some() { (d * (seen - a).cos()).max(0.0) } else { d });
-            // whole right angles without the dust of the sine
-            let (s, c) = a.sin_cos();
-            let dust = |v: f64| if v.abs() < num!(output.rounding.drawing_draw_target) { 0.0 } else { v };
-            [clean(from[0] + l * dust(c)), clean(from[1] + l * dust(s))]
-        };
+        if self.tool == Tool::Line {
+            return (self.line_way_now().place)(self, m);
+        }
         match self.tool {
-            Tool::Line if value(Value::X).is_some() || value(Value::Y).is_some() => [value(Value::X).unwrap_or(m[0]), value(Value::Y).unwrap_or(m[1])],
-            Tool::Line if value(Value::Length).is_some() || value(Value::Angle).is_some() => polar(value(Value::Length), value(Value::Angle)),
             // a size goes to the side the mouse is on; one below 0 to the left or down
             Tool::Rect => [0, 1].map(|k| match value([Value::Width, Value::Height][k]) {
                 Some(v) if v > 0.0 && m[k] < first[k] => clean(first[k] - if self.way.rect == 1 { v / 2.0 } else { v }),
@@ -184,10 +181,25 @@ impl App {
             },
             Tool::Hex => match (value(Value::Across), value(Value::Angle)) {
                 (None, None) => m,
-                (across, angle) => polar(across.map(|a| a / 2.0 / (std::f64::consts::PI / self.draw_sides()).cos()), angle.or(across.map(|_| 180.0 / self.draw_sides()))),
+                (across, angle) => self.polar(first, m, across.map(|a| a / 2.0 / (std::f64::consts::PI / self.draw_sides()).cos()), angle.or(across.map(|_| 180.0 / self.draw_sides()))),
             },
             _ => m,
         }
+    }
+
+    /// the point at a length and an angle from another one; what is missing comes from the mouse
+    pub(crate) fn polar(&self, from: [f64; 2], m: [f64; 2], long: Option<f64>, angle: Option<f64>) -> [f64; 2] {
+        if long.is_none() && angle.is_none() {
+            return m;
+        }
+        let (d, seen) = (dist(from, m), (m[1] - from[1]).atan2(m[0] - from[0]));
+        let a = angle.map_or(seen, |a| (a + self.draw_zero()).to_radians());
+        // (a length that is not typed is the way of the mouse along the typed angle)
+        let l = long.unwrap_or(if angle.is_some() { (d * (seen - a).cos()).max(0.0) } else { d });
+        // whole right angles without the dust of the sine
+        let (s, c) = a.sin_cos();
+        let dust = |v: f64| if v.abs() < num!(output.rounding.drawing_draw_target) { 0.0 } else { v };
+        [clean(from[0] + l * dust(c)), clean(from[1] + l * dust(s))]
     }
 
     /// the radius of the circle that is drawn: typed, or the way to the mouse in steps
@@ -213,8 +225,14 @@ impl App {
                 return false;
             }
         };
-        let above = matches!(field, Value::Length | Value::Diameter | Value::Radius | Value::Across);
-        if above && v <= 0.0 || matches!(field, Value::Width | Value::Height) && v == 0.0 {
+        // (the radius and the turn of an arc may be below 0: it bends the other way)
+        let arc = self.tool == Tool::Line && matches!(field, Value::Radius | Value::Turn);
+        let above = !arc && matches!(field, Value::Length | Value::Diameter | Value::Radius | Value::Across);
+        if field == Value::Turn && v.abs() >= 360.0 {
+            self.note = String::from("! Turn: degrees below 360 (a whole circle is the tool Circle)");
+            return false;
+        }
+        if above && v <= 0.0 || (arc || matches!(field, Value::Width | Value::Height)) && v == 0.0 {
             self.note = format!("! {}: a size in mm{}, not {}", field.label(), if above { " above 0" } else { "" }, short(v));
             return false;
         }
@@ -268,10 +286,16 @@ impl App {
                     self.draw.now = if self.shift { (now + n - 1) % n } else { (now + 1) % n };
                 }
             }
+            // the last click back, also with something typed in a field
+            crate::chain::BACK_KEY if !self.typed.is_empty() => {
+                self.typed.pop();
+            }
+            // (Undo while something is drawn is about that, not about the shape before it)
+            crate::chain::BACK_KEY | 'z' => self.draw_back(),
             '\n' => {
-                // nothing typed: Enter closes the outline of a line, as before
+                // nothing typed: Enter ends the chain of a line (chain.rs)
                 if self.typed.is_empty() && self.draw_now().is_none_or(|d| d.typed.is_empty()) {
-                    return false;
+                    return self.line_key(c);
                 }
                 if self.draw_put() {
                     self.draw_take(None);
@@ -283,19 +307,11 @@ impl App {
                     true => {
                         self.draw.typed.pop();
                     }
-                    false => {
-                        if self.way.end.take().is_none() {
-                            self.pending.pop();
-                        }
-                        if self.way.line == 1 && self.pending.len() < 2 {
-                            self.way.line = 0;
-                        }
-                        self.draw = Drawing::default();
-                    }
+                    false => self.draw_back(),
                 }
             }
             '\x1b' if self.typed.is_empty() && self.draw_now().is_some_and(|d| !d.typed.is_empty() || stage.1 == 0) => self.draw = Drawing::default(),
-            _ => return false,
+            _ => return self.typed.is_empty() && self.line_key(c),
         }
         true
     }
@@ -313,19 +329,7 @@ impl App {
             return;
         };
         let cmd = match tool {
-            Tool::Line => {
-                if self.way.line > 0 {
-                    return self.arc_to(p);
-                }
-                if points >= 3 && dist(self.pending[0], p) < num!(length.same_point.model) {
-                    return self.close();
-                }
-                match self.pending.last().is_some_and(|l| dist(*l, p) < num!(length.same_point.model)) {
-                    true => self.note = String::from("! this line has no length: type it (Length), or move the mouse"),
-                    false => self.pending.push(p),
-                }
-                return;
-            }
+            Tool::Line => return self.line_take(p),
             Tool::Rect if (p[0] - first[0]).abs() < num!(length.smallest_size.solids) || (p[1] - first[1]).abs() < num!(length.smallest_size.solids) => {
                 self.note = format!("! the {} is missing: Tab and type it, or move the mouse", if (p[0] - first[0]).abs() < num!(length.smallest_size.solids) { "width" } else { "height" });
                 return;
@@ -367,7 +371,7 @@ impl App {
         };
         self.pending.clear();
         self.draw = Drawing::default();
-        self.run(&cmd);
+        self.drawn_run(&cmd);
     }
 
     /// a click at this point of the sketch while something was typed for the shape: it is taken with that. true: used
@@ -376,10 +380,11 @@ impl App {
             return true;
         }
         if self.pending.is_empty() {
-            (self.way.arcs, self.way.end) = (vec![], None);
+            (self.way.arcs, self.way.held) = (vec![], vec![]);
         }
         let other = match self.tool {
-            Tool::Line => self.way.line,
+            // (every click of a chain: what it makes is said by the way that is on)
+            Tool::Line => 1,
             Tool::Rect => self.way.rect,
             Tool::Circle => self.way.circle,
             _ => 0,
@@ -410,6 +415,12 @@ impl App {
         for (k, f) in fields.iter().enumerate() {
             let fy = y + 3.0 + k as f64 * gn!(panel.drawing_field_row);
             let seen = match f {
+                Value::Radius | Value::Turn if self.tool == Tool::Line => match (self.line_arc_now(m), f) {
+                    (Some((r, _)), Value::Radius) => r,
+                    (Some((_, w)), _) => w,
+                    _ => 0.0,
+                },
+                Value::Turn => 0.0,
                 Value::Length => dist(from, m),
                 Value::Angle => (m[1] - from[1]).atan2(m[0] - from[0]).to_degrees() - self.draw_zero(),
                 Value::Width => half * (m[0] - first[0]).abs(),
@@ -433,21 +444,14 @@ impl App {
 
     // ---- modes
 
-    /// the way of the line tool (0 Line, 1 Arc on, 2 Arc 3 points): for the tests of mends.rs
-    #[cfg(test)]
-    pub(crate) fn line_way(&mut self, set: Option<usize>) -> usize {
-        self.way.line = set.unwrap_or(self.way.line);
-        self.way.line
-    }
-
-    fn ways(&self) -> Option<(&'static str, &'static [&'static str], usize)> {
+    fn ways(&self) -> Option<(&'static str, Vec<&'static str>, usize)> {
         if self.mode != Mode::Sketch || panels::now(self).is_some() {
             return None;
         }
         Some(match self.tool {
-            Tool::Line => ("Line", &LINE_WAYS[..], self.way.line),
-            Tool::Rect => ("Rectangle", &RECT_WAYS[..], self.way.rect),
-            Tool::Circle => ("Circle", &CIRCLE_WAYS[..], self.way.circle),
+            Tool::Line => ("Line / Arc", LINE_WAYS.iter().map(|w| w.name).collect(), self.way.line),
+            Tool::Rect => ("Rectangle", RECT_WAYS.to_vec(), self.way.rect),
+            Tool::Circle => ("Circle", CIRCLE_WAYS.to_vec(), self.way.circle),
             _ => return None,
         })
     }
@@ -455,30 +459,38 @@ impl App {
     /// where the tabs of the drawing tool stand, and how high their panel is
     fn way_box(&self, names: &[&str]) -> (f64, f64, f64) {
         let (x, y) = panels::corner(self);
-        (x, y, 27.0 + mode_tabs(x, y, names).1 + 6.0)
+        // (the line: two rows more, its buttons and what their keys are)
+        let more = if self.tool == Tool::Line { 46.0 } else { 0.0 };
+        (x, y, 27.0 + mode_tabs(x, y, names).1 + 6.0 + more)
     }
 
     /// a click on the small panel of the drawing tool. true: used
     pub(crate) fn draw_mode_press(&mut self, sx: f64, sy: f64) -> bool {
         let Some((_, names, _)) = self.ways() else { return false };
-        let (x, y, tall) = self.way_box(names);
+        let (x, y, tall) = self.way_box(&names);
         if self.popup.is_some() || self.menu.is_some() || sx < x || sx >= x + panels::WIDE || sy < y || sy >= y + tall {
             return false;
         }
-        if let Some(k) = tab_at(x, y + 27.0, names, sx, sy) {
-            if k == 1 && self.arc_on_grey() {
-                self.note = String::from("! Arc on goes on from a piece of the line, and there is none yet: draw a straight piece first, or take Arc 3 points");
-                self.click = None;
-                return true;
+        if self.tool == Tool::Line {
+            self.click = None;
+            if let Some(k) = tab_at(x, y + 27.0, &names, sx, sy) {
+                self.line_way_take(k);
+            } else if let Some(b) = self.line_buttons(x, y + tall - 46.0).into_iter().find(|b| b.5 && sx >= b.0 && sx < b.0 + b.2 && sy >= b.1 && sy < b.1 + 20.0) {
+                match b.3 {
+                    crate::chain::BACK_KEY => self.draw_back(),
+                    key => {
+                        self.line_key(key);
+                    }
+                }
             }
+            return true;
+        }
+        if let Some(k) = tab_at(x, y + 27.0, &names, sx, sy) {
             match self.tool {
-                Tool::Line => (self.way.line, self.way.end) = (k, None),
                 Tool::Rect => self.way.rect = k,
                 _ => (self.way.circle, self.pending) = (k, vec![]),
             }
             self.note = String::from(match (self.tool, k) {
-                (Tool::Line, 1) => "arc: it goes on from the last piece without a corner; click its end",
-                (Tool::Line, 2) => "arc: click its end, then a point it goes through",
                 (Tool::Rect, 1) => "click the centre, then a corner",
                 (Tool::Circle, 1) => "click the two ends of a diameter",
                 (Tool::Circle, 2) => "click three points of the circle",
@@ -491,50 +503,24 @@ impl App {
 
     pub(crate) fn draw_mode_paint(&self, c: &mut Canvas) {
         let Some((title, names, now)) = self.ways() else { return };
-        let (x, y, tall) = self.way_box(names);
+        let (x, y, tall) = self.way_box(&names);
         self.window_box(c, (x, y, panels::WIDE - 2.0, tall - 2.0), 23.0);
         c.letters_bold(x as isize + 10, y as isize + 4, title, self.col("text"));
-        self.tabs_paint(c, x, y + 27.0, names, now);
-        // (Arc on with no piece to go on from: grey, a click says why)
-        if self.arc_on_grey() {
-            let b = mode_tabs(x, y + 27.0, names).0[1];
-            c.rect(b.0, b.1, b.2, crate::forms::TAB_H, self.col("button"));
-            c.letters(b.0 as isize + 5, b.1 as isize + 3, names[1], self.col("text_hidden"));
+        self.tabs_paint(c, x, y + 27.0, &names, now);
+        if self.tool != Tool::Line {
+            return;
         }
-    }
-
-    /// the line tool has no piece yet that an arc could go on from
-    pub(crate) fn arc_on_grey(&self) -> bool {
-        self.tool == Tool::Line && self.pending.len() < 2
-    }
-
-    /// a line ended (closed, left open, or the tool was changed): the next one begins on the way Line
-    pub(crate) fn line_new(&mut self) {
-        (self.way.line, self.way.end) = (0, None);
-    }
-
-    /// a middle click while the line tool draws: the chain ends as it is, an open one stays open. false: no line is being
-    /// drawn, or a number is typed (then the click is Enter, as before)
-    pub(crate) fn line_middle_end(&mut self) -> bool {
-        let typed = !self.typed.is_empty() || self.draw_now().is_some_and(|d| !d.typed.is_empty());
-        if self.mode != Mode::Sketch || self.tool != Tool::Line || self.pending.is_empty() || self.typing_name() || typed {
-            return false;
+        // a way that cannot be used yet is grey (a click on it says why)
+        for (k, b) in mode_tabs(x, y + 27.0, &names).0.into_iter().enumerate() {
+            if !self.pending.is_empty() && (LINE_WAYS[k].closed_off)(self).is_some() {
+                self.plate(c, (b.0, b.1, b.2, crate::forms::TAB_H), names[k], false, false);
+            }
         }
-        if self.pending.len() >= 2 && self.draw_has_arcs() {
-            self.note = String::from("! an open chain has no arcs: close the outline (Enter, or a click on its first point); Backspace takes a piece back");
-            return true;
+        for (bx, by, wide, _, word, on) in self.line_buttons(x, y + tall - 46.0) {
+            self.plate(c, (bx, by, wide, 20.0), word, false, on);
         }
-        if self.pending.len() >= 2 {
-            let cmd = self.pending.iter().fold(String::from("chain points"), |s, p| format!("{s} {} {}", p[0], p[1]));
-            self.pending.clear();
-            self.run(&cmd);
-        } else {
-            self.pending.clear();
-            self.note = String::from("the line is given up: it had one point only");
-        }
-        (self.draw, self.way.arcs) = (Drawing::default(), vec![]);
-        self.line_new();
-        true
+        let keys = self.line_key_words();
+        c.letters(x as isize + 10, (y + tall - 23.0) as isize, crate::letters::fit(&keys, panels::WIDE - 20.0), self.col("text_dim"));
     }
 
     /// the corner a rectangle begins in: the first click, or its mirror image when that was the centre
@@ -549,127 +535,6 @@ impl App {
             (2, Some(b)) => centre(first, *b, m).map(|c| (c, dist(c, first))),
             _ => Some(([(first[0] + m[0]) / 2.0, (first[1] + m[1]) / 2.0], dist(first, m) / 2.0)),
         }
-    }
-
-    pub(crate) fn draw_has_arcs(&self) -> bool {
-        self.way.arcs.iter().any(|a| a.0 < self.pending.len())
-    }
-
-    // the way the line goes in its last point (length 1); None: there is no piece yet
-    fn last_way(&self) -> Option<[f64; 2]> {
-        let n = self.pending.len();
-        let (a, b) = (*self.pending.get(n.checked_sub(2)?)?, self.pending[n - 1]);
-        let d = match self.way.arcs.iter().find(|x| x.0 == n - 1) {
-            Some((_, c, left)) => {
-                let r = [b[0] - c[0], b[1] - c[1]];
-                if *left { [-r[1], r[0]] } else { [r[1], -r[0]] }
-            }
-            None => [b[0] - a[0], b[1] - a[1]],
-        };
-        let l = d[0].hypot(d[1]);
-        (l > num!(guard.direction.solids)).then(|| [d[0] / l, d[1] / l])
-    }
-
-    // the arc from the last point to p in the mode that is on: its centre and does it turn left; None: a straight piece
-    fn arc_of(&self, p: [f64; 2]) -> Option<([f64; 2], bool)> {
-        let from = *self.pending.last()?;
-        match self.way.line {
-            1 => {
-                let t = self.last_way()?;
-                let (d, n) = ([p[0] - from[0], p[1] - from[1]], [-t[1], t[0]]);
-                let side = d[0] * n[0] + d[1] * n[1];
-                let long = d[0] * d[0] + d[1] * d[1];
-                (side.abs() > num!(angle.parallel.boolean) * long.sqrt()).then(|| ([from[0] + n[0] * long / (2.0 * side), from[1] + n[1] * long / (2.0 * side)], side > 0.0))
-            }
-            2 => {
-                let end = self.way.end?;
-                let c = centre(from, p, end)?;
-                Some((c, (p[0] - from[0]) * (end[1] - from[1]) - (p[1] - from[1]) * (end[0] - from[0]) > 0.0))
-            }
-            _ => None,
-        }
-    }
-
-    // a point of a line in one of the arc modes
-    fn arc_to(&mut self, p: [f64; 2]) {
-        if dist(self.pending[self.pending.len() - 1], p) < num!(length.same_point.model) {
-            self.note = String::from("! this arc has no length: click another point");
-            return;
-        }
-        if self.way.line == 1 && self.last_way().is_none() {
-            self.note = String::from("! an arc that goes on needs a piece before it: draw a line first, or take Arc 3 points");
-            return;
-        }
-        if self.way.line == 2 && self.way.end.is_none() {
-            self.way.end = Some(p);
-            self.note = String::from("now a point the arc goes through");
-            return;
-        }
-        let arc = self.arc_of(p);
-        let end = self.way.end.take().unwrap_or(p);
-        let closes = self.pending.len() >= 2 && dist(self.pending[0], end) < num!(length.same_point.model);
-        if let Some((c, left)) = arc {
-            let n = self.pending.len();
-            self.way.arcs.retain(|a| a.0 < n);
-            self.way.arcs.push((n, c, left));
-        }
-        self.pending.push(end);
-        self.draw = Drawing::default();
-        if closes {
-            self.close();
-        }
-    }
-
-    /// the command of the closed outline
-    pub(crate) fn draw_poly(&self) -> String {
-        let mut cmd = String::from("poly points");
-        let mut plain = true;
-        let n = self.pending.len();
-        // the last point is the first one again: an arc may end there, a line closes by itself
-        let again = n >= 3 && dist(self.pending[0], self.pending[n - 1]) < num!(length.same_point.model);
-        for (k, p) in self.pending.iter().enumerate() {
-            match self.way.arcs.iter().find(|a| a.0 == k) {
-                Some((_, c, left)) => {
-                    let p = if again && k == n - 1 { &self.pending[0] } else { p };
-                    cmd += &format!(" arc {} {} around {} {} {}", p[0], p[1], c[0], c[1], if *left { "left" } else { "right" });
-                    plain = false;
-                }
-                None if again && k == n - 1 => {}
-                None => {
-                    if !plain {
-                        cmd += " points";
-                        plain = true;
-                    }
-                    cmd += &format!(" {} {}", p[0], p[1]);
-                }
-            }
-        }
-        cmd
-    }
-
-    /// the line that is drawn, up to the mouse, with its arcs
-    pub(crate) fn draw_walk(&self, m: [f64; 2]) -> Vec<[f64; 2]> {
-        let mut out: Vec<[f64; 2]> = vec![];
-        let bend = |out: &mut Vec<[f64; 2]>, a: [f64; 2], b: [f64; 2], c: [f64; 2], left: bool| {
-            let r = dist(a, c);
-            let (from, mut to) = ((a[1] - c[1]).atan2(a[0] - c[0]), (b[1] - c[1]).atan2(b[0] - c[0]));
-            let full = std::f64::consts::TAU;
-            if left && to <= from { to += full }
-            if !left && to >= from { to -= full }
-            out.extend((1..=int!(samples.along.drawing_draw_walk)).map(|k| from + (to - from) * k as f64 / int!(samples.along.drawing_draw_walk, usize) as f64).map(|t| [c[0] + r * t.cos(), c[1] + r * t.sin()]));
-        };
-        for (k, p) in self.pending.iter().enumerate() {
-            match self.way.arcs.iter().find(|a| a.0 == k && k > 0) {
-                Some((_, c, left)) => bend(&mut out, self.pending[k - 1], *p, *c, *left),
-                None => out.push(*p),
-            }
-        }
-        let last = *self.pending.last().unwrap_or(&m);
-        match self.arc_of(m) {
-            Some((c, left)) => bend(&mut out, last, self.way.end.unwrap_or(m), c, left),
-            None => out.push(m),
-        }
-        out
     }
 
     /// a click of the tool Mark: a named point in the open sketch, with the next free name

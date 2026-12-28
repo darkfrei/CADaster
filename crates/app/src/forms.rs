@@ -293,6 +293,8 @@ impl App {
         self.pui.help = None;
         let ok = match m.go {
             Some(go) => go(self, &cmd),
+            // (Sketch on ...)
+            None if tool.id == "tool.plane" => self.run(&self.sketch_line(&cmd)),
             None => self.run(&cmd),
         };
         // refused: it stays, the note says what to change

@@ -82,7 +82,7 @@ impl Doc {
             FaceWord::Top(_) => cap(Role::End),
             FaceWord::Bottom(_) => cap(Role::Start),
             _ if !straight => Spot::None(format!("step {n} is no straight pull: name its edges by number")),
-            FaceWord::Side(_, i) if *i < s.lines.len() => match s.side(*i) {
+            FaceWord::Side(_, i) if s.line_there(*i) => match s.side(*i) {
                 Piece::Seg(a, b) => Spot::Wall { from: f.at(a[0], a[1], 0.0), to: f.at(b[0], b[1], 0.0), up: f.n },
                 Piece::Arc { from, c, r, ccw, sweep, .. } => {
                     // (the middle of the arc: half the sweep on from its start)
@@ -94,7 +94,7 @@ impl Doc {
                 }
                 Piece::Curve(_) => Spot::None(format!("line {i} of step {n} is a piece of a curve ({}): name its edges by number (edges) or with near <x> <y> <z>", s.curve_word(*i))),
             },
-            FaceWord::Circle(_, i) if *i < s.circles.len() => {
+            FaceWord::Circle(_, i) if s.circle_there(*i) => {
                 let (c, r) = s.circle(*i);
                 Spot::Round { at: f.at(c[0], c[1], 0.0), axis: f.n, radius: r, arc: None }
             }
@@ -124,8 +124,8 @@ impl Doc {
         for (k, s) in self.steps.iter().enumerate().filter(|(_, s)| s.height.is_some()) {
             let n = k + 1;
             let mut words = vec![FaceWord::Top(n), FaceWord::Bottom(n)];
-            words.extend((0..s.circles.len()).map(|i| FaceWord::Circle(n, i)));
-            words.extend((0..s.lines.len()).map(|i| FaceWord::Side(n, i)));
+            words.extend(s.circles_there().map(|i| FaceWord::Circle(n, i)));
+            words.extend(s.lines_there().map(|i| FaceWord::Side(n, i)));
             for w in words {
                 let word = match w {
                     FaceWord::Top(_) if s.op == Op::Cut => format!("{n} floor"),

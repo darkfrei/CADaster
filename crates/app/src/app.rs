@@ -58,6 +58,11 @@ pub(crate) enum Sel {
     None,
     Line(usize),
     Circle(usize),
+    /// a corner: the start or the end (true) of a line
+    End(usize, bool),
+    /// the set size of a line, of a circle
+    Size(usize),
+    Dia(usize),
 }
 
 /// what a pressed mouse button is doing
@@ -92,6 +97,8 @@ pub(crate) enum On {
     Face(usize, usize),
     /// a folder of equal parts, or a body: all its rows
     Rows(crate::tree_view::Line),
+    /// what is picked in the open sketch (piece_tool.rs)
+    Pieces,
 }
 
 /// the narrowest tree: the eye, the picture of a row and the first letters of its name
@@ -610,7 +617,7 @@ impl App {
     // selected cylinder
     fn new_sketch(&mut self, where_: &str) {
         if let Some(word) = ["xy", "xz", "yz"].into_iter().find(|p| where_.contains(&format!("plane {}", p.to_uppercase()))) {
-            if self.run(&format!("sketch {word}")) {
+            if self.run(&self.sketch_line(&format!("sketch {word}"))) {
                 self.sketch_begun(Tool::Rect);
                 let f = self.sketch_frame();
                 self.view.look_at(&f);
@@ -739,7 +746,7 @@ impl App {
         self.fitted = true;
         let (middle, reach) = match &self.part_doc().part {
             Some(p) => self.step_reach().unwrap_or((p.middle, p.reach)),
-            None if self.mesh_reach().is_some() && self.sketch_doc().line_count() + self.sketch_doc().circle_count() == 0 => self.mesh_reach().unwrap_or(([0.0; 3], 1.0)),
+            None if self.mesh_reach().is_some() && self.sketch_doc().nothing_drawn() => self.mesh_reach().unwrap_or(([0.0; 3], 1.0)),
             None => {
                 // no body yet: the shown piece of the sketch plane fills the window
                 let [below, above, margin, part] = self.plane_numbers();
@@ -1284,7 +1291,7 @@ impl App {
         self.view.at(&self.sketch_frame().at(p[0], p[1], 0.0), self.size.0, self.size.1)
     }
 
-    fn on_sketch(&self, sx: f64, sy: f64) -> Option<[f64; 2]> {
+    pub(crate) fn on_sketch(&self, sx: f64, sy: f64) -> Option<[f64; 2]> {
         let f: Frame = self.sketch_frame();
         self.view.on_plane(sx, sy, self.size.0, self.size.1, &f)
     }
@@ -1292,54 +1299,65 @@ impl App {
     /// the point of the sketch under the mouse: an existing point when near, else the grid;
     /// a line is kept level or plumb when it nearly is. None: the plane is seen from its edge
     pub(crate) fn snap(&self, sx: f64, sy: f64) -> Option<[f64; 2]> {
-        let reach = self.set.n("sketch.snap_pixels");
-        if !self.snapping || self.hold {
-            let r = self.set.n("sketch.free_round_mm").max(num!(length.smallest_size.round));
-            return self.on_sketch(sx, sy).map(|p| [(p[0] / r).round() * r, (p[1] / r).round() * r]);
-        }
-        let near = |p: &[f64; 2]| {
-            let q = self.px(*p);
-            (q[0] - sx).hypot(q[1] - sy) <= reach
-        };
-        if let Some(p) = self.pending.first().filter(|p| self.pending.len() >= 3 && near(p)) {
-            return Some(*p);
-        }
-        if let Some(p) = self.sketch_doc().points().iter().find(|p| near(p)) {
-            return Some(*p);
-        }
-        // the corners of the bodies where the sketch plane cuts them
-        if let Some(p) = self.body_points().iter().find(|p| near(p)) {
-            return Some(*p);
-        }
-        let s = self.step();
-        let raw = self.on_sketch(sx, sy)?;
-        if let Some(p) = self.on_helpers(raw, reach) {
-            return Some(p);
-        }
-        let mut p = [(raw[0] / s).round() * s, (raw[1] / s).round() * s];
-        if let (Tool::Line, Some(last)) = (self.tool, self.pending.last()) {
-            let k = self.view.scale(self.size.0, self.size.1);
-            if (raw[1] - last[1]).abs() * k <= reach {
-                p[1] = last[1];
-            } else if (raw[0] - last[0]).abs() * k <= reach {
-                p[0] = last[0];
-            }
-        }
-        Some(p)
+        self.catch(sx, sy).map(|c| c.0)
     }
 
     // a point near a helper line goes onto it; near two of them, onto their crossing
-    fn on_helpers(&self, raw: [f64; 2], reach: f64) -> Option<[f64; 2]> {
+    pub(crate) fn on_helpers(&self, raw: [f64; 2], reach: f64) -> Option<[f64; 2]> {
         let k = self.view.scale(self.size.0, self.size.1);
         let off = |(p, d): &([f64; 2], [f64; 2])| (raw[0] - p[0]) * d[1] - (raw[1] - p[1]) * d[0];
-        let near: Vec<&([f64; 2], [f64; 2])> = self.sketch_doc().aux().iter().filter(|a| off(a).abs() * k <= reach).collect();
+        let all = self.helper_lines();
+        let near: Vec<&([f64; 2], [f64; 2])> = all.iter().filter(|a| off(a).abs() * k <= reach).collect();
         let (p, d) = *near.first()?;
         if let Some((q, e)) = near.iter().skip(1).find(|(_, e)| (d[0] * e[1] - d[1] * e[0]).abs() > num!(angle.parallel.boolean)) {
             let t = ((q[0] - p[0]) * e[1] - (q[1] - p[1]) * e[0]) / (d[0] * e[1] - d[1] * e[0]);
             return Some([p[0] + d[0] * t, p[1] + d[1] * t]);
         }
+        // (along a level or upright one the grid counts)
+        let s = self.step();
+        match (d[0] == 0.0, d[1] == 0.0) {
+            (true, _) => return Some([p[0], (raw[1] / s).round() * s]),
+            (_, true) => return Some([(raw[0] / s).round() * s, p[1]]),
+            _ => {}
+        }
         let t = (raw[0] - p[0]) * d[0] + (raw[1] - p[1]) * d[1];
         Some([p[0] + d[0] * t, p[1] + d[1] * t])
+    }
+
+    /// an empty project: the next drawing begins a sketch on XY, and the two helper lines it will get are shown and caught already
+    fn origin_lines_wait(&self) -> bool {
+        self.project.nodes.is_empty() && self.set.s("sketch.origin_lines") != "off"
+    }
+
+    /// a command `sketch ...` as the window writes it: always with the pair origin_lines (setting sketch.origin_lines), before the name
+    pub(crate) fn sketch_line(&self, line: &str) -> String {
+        let (plane, name) = line.find(" name ").map_or((line, ""), |k| line.split_at(k));
+        format!("{plane} {} {}{name}", crate::pairs::ORIGIN_LINES, if self.set.s("sketch.origin_lines") == "off" { "off" } else { "on" })
+    }
+
+    /// a shape that was drawn with the mouse. With no sketch open it begins one on XY, which gets its helper lines like every one the window makes
+    pub(crate) fn drawn_run(&mut self, cmd: &str) -> bool {
+        let begins = !self.project.sketch_open() && self.set.s("sketch.origin_lines") != "off" && self.run(&self.sketch_line("sketch xy"));
+        let ok = self.run(cmd);
+        if begins && !ok {
+            // (refused: no empty sketch stays behind)
+            let said = std::mem::take(&mut self.note);
+            self.run("undo");
+            self.note = said;
+        }
+        ok
+    }
+
+    /// the endless helper lines that are seen and caught
+    pub(crate) fn helper_lines(&self) -> Vec<([f64; 2], [f64; 2])> {
+        if !self.shows(crate::mends::SHOW_AUX) {
+            return vec![];
+        }
+        let mut v = self.sketch_doc().aux().to_vec();
+        if self.origin_lines_wait() {
+            v.extend(crate::doc::ORIGIN_LINES);
+        }
+        v
     }
 
     // the direction of the sketch line or helper line under the mouse
@@ -1356,7 +1374,7 @@ impl App {
         let raw = self.on_sketch(sx, sy)?;
         let k = self.view.scale(self.size.0, self.size.1);
         let reach = self.set.n("sketch.pick_pixels");
-        self.sketch_doc().aux().iter().find(|(p, d)| ((raw[0] - p[0]) * d[1] - (raw[1] - p[1]) * d[0]).abs() * k <= reach).map(|a| a.1)
+        self.helper_lines().iter().find(|(p, d)| ((raw[0] - p[0]) * d[1] - (raw[1] - p[1]) * d[0]).abs() * k <= reach).map(|a| a.1)
     }
 
     /// the direction of the helper line the tool would make now
@@ -1426,7 +1444,7 @@ impl App {
         if !self.open_sketch_seen() {
             return best.1;
         }
-        for i in 0..self.sketch_doc().line_count() {
+        for i in self.sketch_doc().lines_there() {
             if self.hidden_aux(Sel::Line(i)) {
                 continue;
             }
@@ -1441,7 +1459,7 @@ impl App {
             }
         }
         let Some(m) = self.on_sketch(sx, sy) else { return best.1 };
-        for i in 0..self.sketch_doc().circle_count() {
+        for i in self.sketch_doc().circles_there() {
             if self.hidden_aux(Sel::Circle(i)) {
                 continue;
             }
@@ -1620,7 +1638,7 @@ impl App {
         n = n.map(|x| x / l);
         let u = [a[1] * n[2] - a[2] * n[1], a[2] * n[0] - a[0] * n[2], a[0] * n[1] - a[1] * n[0]];
         let nums: Vec<String> = [o, u, a, n].iter().flatten().map(|v| format!("{v}")).collect();
-        if self.run(&format!("sketch {} name Axis sketch", crate::pairs::frame_text(&nums))) {
+        if self.run(&self.sketch_line(&format!("sketch {} name Axis sketch", crate::pairs::frame_text(&nums)))) {
             self.sketch_begun(Tool::Line);
             self.section_start(None);
             self.note = String::from("section through the axis: the cut bodies show their outline; the mouse snaps to its corners. The axis is the vertical line through the origin: Revolve turns around it");
@@ -1756,8 +1774,8 @@ impl App {
             return true;
         }
         if self.carry.is_some() {
-            if let Some(d) = self.carried() {
-                self.note = format!("moving by {} {} mm; release to drop", short(d[0]), short(d[1]));
+            if let Some((d, _)) = self.carried().filter(|_| self.far) {
+                self.note = format!("moving {} by {} {} mm; release to drop", self.pieces_words(), short(d[0]), short(d[1]));
             }
             return true;
         }
@@ -1793,10 +1811,20 @@ impl App {
                 let free = self.mode == Mode::Model && seen;
                 // in a sketch its own lines and circles come first, then the edges of bodies
                 let was_sel = self.hover_sel;
-                self.hover_sel = if seen && (self.mode == Mode::Sketch || self.tool == Tool::MeasureAngle) { self.pick_sketch(sx, sy) } else { Sel::None };
+                self.hover_sel = match self.mode == Mode::Sketch && self.tool == Tool::Select {
+                    _ if !seen => Sel::None,
+                    true => self.pick_piece(sx, sy),
+                    false if self.mode == Mode::Sketch || self.tool == Tool::MeasureAngle => self.pick_sketch(sx, sy),
+                    false => Sel::None,
+                };
                 self.hover_edge = if seen && self.hover_sel == Sel::None { self.pick_edge(sx, sy) } else { None };
                 self.hover = if free { self.pick_body(sx, sy) } else { None };
-                if was_sel != self.hover_sel || self.hover_sel != Sel::None {
+                // a region of the open sketch, where nothing else of it lies under the mouse
+                let region = self.region_under(sx, sy).filter(|_| seen);
+                if region.is_some() {
+                    self.hover = None;
+                }
+                if self.region_lit(region) || was_sel != self.hover_sel || self.hover_sel != Sel::None {
                     return true;
                 }
                 let changed = was.map(|h| (h.0, self.face_id(h))) != self.hover.map(|h| (h.0, self.face_id(h))) || was_edge != self.hover_edge;
@@ -1890,9 +1918,6 @@ impl App {
                 self.drag = Drag::None;
                 self.click = None;
                 if self.typing_name() || !crate::panels::middle(self) {
-                    if self.line_middle_end() {
-                        return;
-                    }
                     self.key('\n');
                 }
                 return;
@@ -1948,6 +1973,11 @@ impl App {
                     None => {}
                 }
             } else if (self.mode == Mode::Model || self.tool == Tool::Select) && !self.in_panel(sx, sy) {
+                // a piece of the open sketch: it is picked (when it is not already), and its own menu opens
+                if self.piece_right(sx, sy) {
+                    self.menu = Some((On::Pieces, at.0, at.1));
+                    return;
+                }
                 // a line of a sketch under the mouse: the menu of its row
                 if let Some(node) = self.sketch_under(sx, sy) {
                     self.choose(Some(node), false);
@@ -1993,17 +2023,8 @@ impl App {
             }
             return;
         }
-        if let Some((sel, _)) = self.carry {
-            let by = self.carried().filter(|d| self.far && (d[0] != 0.0 || d[1] != 0.0));
-            self.carry = None;
-            if let Some(d) = by {
-                match sel {
-                    Sel::Line(i) => self.run(&format!("moveline line {i} by {} {}", d[0], d[1])),
-                    Sel::Circle(i) => self.run(&format!("movecircle circle {i} by {} {}", d[0], d[1])),
-                    Sel::None => false,
-                };
-            }
-            return;
+        if self.carry.is_some() {
+            return self.piece_drop();
         }
         let Some((sx, sy)) = click.filter(|_| self.mode == Mode::Model) else { return };
         if self.tool == Tool::MeasureAngle {
@@ -2018,7 +2039,13 @@ impl App {
             }
             return;
         }
+        if self.move_takes_piece(sx, sy) {
+            return;
+        }
         if self.move_takes_sketch(sx, sy) {
+            return;
+        }
+        if self.region_click(sx, sy) {
             return;
         }
         self.select_at(sx, sy, true);
@@ -2064,6 +2091,9 @@ impl App {
             return;
         }
         // (a fast second click on a panel is a click of its own too)
+        if self.piece_double(sx, sy) {
+            return;
+        }
         if self.move_holds(sx, sy) || self.hold_waits() || crate::panels::over(self, sx, sy) {
             return self.press(sx, sy, "left");
         }
@@ -2110,15 +2140,6 @@ impl App {
         if let Some((_, name)) = &mut self.naming {
             name.extend(s.chars().filter(|c| (' '..='~').contains(c)).take(most.saturating_sub(name.len())));
         }
-    }
-
-    /// how far the dragged line or circle has been carried, in mm of the sketch; with snap
-    /// on the way is rounded to the grid step
-    pub(crate) fn carried(&self) -> Option<[f64; 2]> {
-        let (_, from) = self.carry?;
-        let to = self.on_sketch(self.mouse.0, self.mouse.1)?;
-        let round = if !self.snapping || self.hold { self.set.n("sketch.free_round_mm").max(num!(length.smallest_size.round)) } else { self.step() };
-        Some([0, 1].map(|i| ((to[i] - from[i]) / round).round() * round))
     }
 
     /// the wheel over the tree slides it: up and down, with Shift left and right
@@ -2178,6 +2199,7 @@ impl App {
         };
         let node = match on {
             On::Rows(l) => return self.line_menu(&l),
+            On::Pieces => return self.piece_menu(),
             On::Root => return own(&["New sketch on XY", "New sketch on XZ", "New sketch on YZ", "New part", "New assembly", "Save STEP of the whole project (one file)", crate::menus::STL_ALL]),
             On::Face(node, tri) => {
                 let mut v = steps(node);
@@ -2311,8 +2333,12 @@ impl App {
             self.record(&format!("  menu: {what}"));
             return self.line_menu_do(&l, what);
         }
+        if on == On::Pieces {
+            self.record(&format!("  menu: {what}"));
+            return self.piece_menu_do(what);
+        }
         let node = match on {
-            On::Root | On::Rows(_) => None,
+            On::Root | On::Rows(_) | On::Pieces => None,
             On::Node(n) | On::Face(n, _) => Some(n),
         };
         let pick = node.map_or(String::from("activate root"), |n| format!("activate row {}", self.project.name_of(n)));
@@ -2446,7 +2472,7 @@ impl App {
         Some((f.at(m[0], m[1], 0.0), f.n))
     }
 
-    pub(crate) const PULL_PANEL: (f64, f64) = (crate::gui_numbers::default::panel::width, 194.0);
+    pub(crate) const PULL_PANEL: (f64, f64) = (crate::gui_numbers::default::panel::width, 212.0);
 
     /// the buttons of the panel that is open (extrude, revolve, cone cut or sheet): x, y,
     /// width, height, what it is
@@ -2467,6 +2493,11 @@ impl App {
 
     // opens the panel of one tool: straight extrude, revolve, cone cut or sheet
     pub(crate) fn pull_open(&mut self, how: How) {
+        self.line_kept();
+        // (a sketch that is picked but not open is opened: it is what shall be pulled)
+        if let (false, Some(n)) = (self.project.sketch_open(), self.picked.filter(|n| self.project.is_sketch(*n))) {
+            self.run(&format!("activate row {}", self.project.name_of(n)));
+        }
         if !self.project.sketch_open() && (!self.project.has_part() || self.part_doc().empty()) {
             self.note = String::from("! no sketch is open: draw one first (Sketch tab), or double click one in the tree");
             return;
@@ -2521,6 +2552,8 @@ impl App {
         };
         let screw = if same && matches!(how, How::Pull | How::Turn) { d.screw() } else { [0.0; 2] };
         let want = Pull { h, op: d.op(), how, angle, screw, sheet, drag: false };
+        // what was picked before the tool (regions, lines that close an outline) is what it takes
+        let picked = self.region_picks();
         crate::panels::open(self, &app_panels::PANEL, want);
         self.pui.pull_field = None;
         self.lean_start(same && how == How::Pull);
@@ -2536,6 +2569,7 @@ impl App {
         }
         self.mode = Mode::Model;
         self.tool(Tool::Select);
+        self.region_begin(picked);
         if how == How::Pull && h == 0.0 {
             return;
         }
@@ -2604,8 +2638,8 @@ impl App {
             self.project.settle();
             self.pull_new(Pull { drag, ..want });
             self.note = String::from(match first {
-                true => "height 0: drag the arrow to either side of the sketch, or type a height (minus = the other side); Enter accepts",
-                false => "height 0: drag the arrow: where there is material it takes away, else it adds; or type a depth; Enter accepts",
+                true => "height 0: drag the arrow (it points along the normal: plus), or type a height (minus: against the normal); Enter accepts",
+                false => "height 0: drag the arrow (out of the body: plus, into it: minus), or type the height with its sign; where there is material it takes away, else it adds; Enter accepts",
             });
             return true;
         }
@@ -2664,11 +2698,6 @@ impl App {
         // (another height than the one that reaches all the way)
         self.pui.proposal.through = None;
         self.pull_try(Pull { h, op, ..p })
-    }
-
-    // +1 or -1: the side the height of the open panel lies on (at 0 a cut counts as below)
-    fn pull_side(p: Pull) -> f64 {
-        if p.h < 0.0 || (p.h == 0.0 && p.op == Op::Cut) { -1.0 } else { 1.0 }
     }
 
     pub(crate) fn pull_end(&mut self, accept: bool) {
@@ -2736,7 +2765,6 @@ impl App {
         let Some(p) = self.pull() else { return false };
         let (step, turn) = (self.set.n("model.height_step_mm"), self.set.n("model.angle_step_deg"));
         if let Some(b) = self.pull_boxes().into_iter().find(|b| sx >= b.0 && sx < b.0 + b.2 && sy >= b.1 && sy < b.1 + b.3) {
-            let side = Self::pull_side(p);
             match b.4 {
                 "material" => {
                     let items: Vec<String> = self.lib.materials.iter().filter(|m| !m.thicknesses.is_empty() || m.name == self.lib.material).map(|m| m.name.clone()).collect();
@@ -2755,9 +2783,9 @@ impl App {
                     };
                     self.pull_try(Pull { sheet: Some(new), ..p })
                 }
-                // - goes towards 0, + away from it, on the side the height is on
-                "minus" => self.pull_set(side * (p.h.abs() - step).max(0.0), p.op),
-                "plus" => self.pull_set(side * (p.h.abs() + step), p.op),
+                // plus is along the normal, minus against it, from every height
+                "minus" => self.pull_set(if p.how == How::Pull { p.h - step } else { (p.h - step).max(0.0) }, p.op),
+                "plus" => self.pull_set(p.h + step, p.op),
                 "aminus" => self.pull_try(Pull { angle: p.angle - turn, screw: [0.0; 2], ..p }),
                 "aplus" => self.pull_try(Pull { angle: p.angle + turn, screw: [0.0; 2], ..p }),
                 // twist of a straight pull; pitch and turns of a helix
@@ -2801,10 +2829,10 @@ impl App {
         if crate::panels::over(self, sx, sy) {
             return true;
         }
-        // the whole arrow can be grabbed, at height 0 both of its heads, and the rod from the sketch to it
+        // the whole arrow can be grabbed, the ball of a height below 0, and the rod from the sketch to it
         let (Some(arrow), Some((base, _))) = (self.pull_handle(), self.pull_arrow()) else { return false };
         let foot = self.view.at(&base, self.size.0, self.size.1);
-        let stand = arrow.ends(&self.view, self.size).0;
+        let stand = self.pull_reached().unwrap_or(foot);
         let (dx, dy) = (stand[0] - foot[0], stand[1] - foot[1]);
         let t = (((sx - foot[0]) * dx + (sy - foot[1]) * dy) / (dx * dx + dy * dy).max(num!(guard.division.mesh_bend))).clamp(0.0, 1.0);
         let on_rod = (foot[0] + dx * t - sx).hypot(foot[1] + dy * t - sy) <= gn!(pick.arrow);
@@ -2812,6 +2840,7 @@ impl App {
             if let Some(p) = self.pull_mut() {
                 p.drag = true;
             }
+            self.pui.arrow_at = Some((sx, sy));
             (self.hover, self.hover_edge) = (None, None);
             return true;
         }
@@ -2881,7 +2910,7 @@ impl App {
             Some((k, word)) => format!("on {k} face {word}"),
             None => crate::pairs::frame_text(&[own(f.o), project::apply(&inv, f.u), project::apply(&inv, f.v), project::apply(&inv, f.n)].iter().flatten().map(|v| format!("{v}")).collect::<Vec<String>>()),
         };
-        if self.run(&format!("activate row {}", self.project.name_of(row))) && self.run(&format!("sketch {} {place}", op.word())) {
+        if self.run(&format!("activate row {}", self.project.name_of(row))) && self.run(&self.sketch_line(&format!("sketch {} {place}", op.word()))) {
             self.sketch_begun(Tool::Rect);
         }
     }
@@ -3040,34 +3069,17 @@ impl App {
             self.mode = Mode::Sketch;
         } else if self.mode == Mode::Sketch && self.tool == Tool::Select && !on_sketch {
             self.mode = Mode::Model;
-            self.sel = Sel::None;
+            // (with Ctrl or Shift held a frame or a click adds to what is picked)
+            if !(self.ctrl || self.shift) {
+                (self.sel, self.sel_more) = (Sel::None, vec![]);
+            }
         }
         // on something selected a drag moves it, beside it a drag draws a frame. The left button never turns the view
         if self.hold_press(sx, sy) || self.frame_press(sx, sy) || self.mode == Mode::Model {
             return;
         }
         if self.tool == Tool::Select {
-            let hit = self.pick_sketch(sx, sy);
-            if self.shift && hit != Sel::None && self.sel != Sel::None {
-                // Shift adds to the selection, or takes the thing out when it is in already
-                match self.selected_things().contains(&hit) {
-                    true => {
-                        let mut all = self.selected_things();
-                        all.retain(|t| *t != hit);
-                        (self.sel, self.sel_more) = (all[0], all[1..].to_vec());
-                    }
-                    false => self.sel_more.push(hit),
-                }
-            } else {
-                self.sel = hit;
-                self.sel_more.clear();
-            }
-            self.typed.clear();
-            self.carry = match (if self.sel_more.is_empty() { self.sel } else { Sel::None }, self.on_sketch(sx, sy)) {
-                (Sel::None, _) | (_, None) => None,
-                (s, Some(p)) => Some((s, p)),
-            };
-            return;
+            return self.piece_press(sx, sy);
         }
         let helper = matches!(self.tool, Tool::Parallel | Tool::Square | Tool::Angle);
         if helper && self.base.is_none() {
@@ -3099,9 +3111,6 @@ impl App {
         if self.draw_click(p) {
             return;
         }
-        if self.tool == Tool::Line && self.pending.len() >= 3 && self.pending[0] == p {
-            return self.close();
-        }
         if self.pending.last() == Some(&p) {
             return;
         }
@@ -3119,14 +3128,7 @@ impl App {
             _ => return,
         };
         self.pending.clear();
-        self.run(&cmd);
-    }
-
-    pub(crate) fn close(&mut self) {
-        let cmd = self.draw_poly();
-        self.pending.clear();
-        self.run(&cmd);
-        self.line_new();
+        self.drawn_run(&cmd);
     }
 
     pub fn wheel(&mut self, notches: f64) {
@@ -3164,16 +3166,13 @@ impl App {
 
     fn enter(&mut self) {
         if self.typed.is_empty() {
-            if self.tool == Tool::Line && self.pending.len() >= 3 {
-                self.close();
-            }
             return;
         }
         let v = std::mem::take(&mut self.typed);
         if let (Tool::Hex, Some(p)) = (self.tool, self.pending.first().copied()) {
             let n = self.set.n("sketch.polygon_sides").max(3.0);
             self.pending.clear();
-            self.run(&format!("ngon at {} {} sides {n} across {v} turn {}", p[0], p[1], 180.0 / n));
+            self.drawn_run(&format!("ngon at {} {} sides {n} across {v} turn {}", p[0], p[1], 180.0 / n));
             return;
         }
         if let (Tool::Angle, Some(p)) = (self.tool, self.pending.first().copied()) {
@@ -3184,8 +3183,12 @@ impl App {
             return;
         }
         match self.sel {
-            Sel::Line(i) => self.run(&format!("len line {i} length {v}")),
-            Sel::Circle(i) => self.run(&format!("dia circle {i} diameter {v}")),
+            Sel::Line(i) | Sel::Size(i) => self.run(&format!("len line {i} length {v}")),
+            Sel::End(..) => {
+                self.note = String::from("! a corner is picked, and it has no size: click a line for its length, or drag the corner");
+                false
+            }
+            Sel::Circle(i) | Sel::Dia(i) => self.run(&format!("dia circle {i} diameter {v}")),
             Sel::None => self.typed_height(&v),
         };
     }
@@ -3234,8 +3237,8 @@ impl App {
             let (mut lines, mut circles) = (vec![], vec![]);
             for t in &things {
                 match t {
-                    Sel::Line(i) if *i < self.sketch_doc().line_count() => lines.push(*i),
-                    Sel::Circle(i) if *i < self.sketch_doc().circle_count() => circles.push(*i),
+                    Sel::Line(i) if self.sketch_doc().line_there(*i) => lines.push(*i),
+                    Sel::Circle(i) if self.sketch_doc().circle_there(*i) => circles.push(*i),
                     _ => {}
                 }
             }
@@ -3262,6 +3265,8 @@ impl App {
     pub(crate) fn tool(&mut self, t: Tool) {
         // a drag that runs is written down, whatever ends the tool
         self.move_drop();
+        // (and a chain that is drawn is kept, open: chain.rs)
+        self.line_kept();
         if t == Tool::Move && !self.move_open() {
             crate::panels::leave(self);
         }
@@ -3270,6 +3275,7 @@ impl App {
             self.mv.axis = None;
             self.move_begin();
         }
+        self.carry = None;
         self.base = None;
         self.measure_from = None;
         self.angle_clear(false);
@@ -3277,7 +3283,6 @@ impl App {
         self.sel = Sel::None;
         self.sel_more.clear();
         self.typed.clear();
-        self.line_new();
     }
 
     // a new sketch on the selected flat face; what is pulled from it is a part of its own
@@ -3287,7 +3292,7 @@ impl App {
             return;
         };
         let n: Vec<String> = [f.o, f.u, f.v, f.n].iter().flatten().map(|v| format!("{v}")).collect();
-        if self.run(&format!("sketch {}", crate::pairs::frame_text(&n))) {
+        if self.run(&self.sketch_line(&format!("sketch {}", crate::pairs::frame_text(&n)))) {
             self.sketch_begun(Tool::Rect);
         }
     }
@@ -3393,17 +3398,10 @@ impl App {
             '\x1b' => {
                 if !self.typed.is_empty() {
                     self.typed.clear();
-                } else if self.tool == Tool::Line && self.pending.len() >= 2 && self.draw_has_arcs() {
-                    self.note = String::from("! an open chain has no arcs: close the outline (Enter, or a click on its first point); Backspace takes a piece back");
-                } else if self.tool == Tool::Line && self.pending.len() >= 2 {
-                    // the chain of lines ends here and stays open: the profile of a bent sheet
-                    let cmd = self.pending.iter().fold(String::from("chain points"), |s, p| format!("{s} {} {}", p[0], p[1]));
-                    self.pending.clear();
-                    self.run(&cmd);
-                    self.line_new();
                 } else if self.tool != Tool::Select {
                     self.tool(Tool::Select);
                 } else {
+                    self.region_let_go();
                     self.sel = Sel::None;
                     (self.face, self.chosen.faces) = (None, vec![]);
                     self.picked = None;
@@ -3596,6 +3594,9 @@ impl App {
             '\x7f' => {
                 if self.delete_picked() || self.delete_chosen() {
                     // faces first; a part goes when it was picked in the tree
+                } else if self.mode == Mode::Sketch && self.picks.is_empty() && self.picked.is_some() {
+                    // (the row of the sketch that is drawn in is marked too: it does not go by a key meant for a line)
+                    self.note = String::from("! nothing is picked in this sketch: click a line or drag a frame round some, then Delete; to delete the whole sketch click its row in the tree first");
                 } else if let Some(n) = self.picked {
                     self.delete(n);
                 } else {

@@ -36,6 +36,10 @@ pub(crate) struct PanelUi {
     /// a run of lines that is being picked while a pull is open, and the line under the mouse (app_regions.rs)
     pub run: Option<crate::app::OpenRun>,
     pub line: Option<usize>,
+    /// where the arrow of the pull was taken hold of
+    pub arrow_at: Option<(f64, f64)>,
+    /// regions picked before a tool was chosen, and how long the log was then (app_regions.rs)
+    pub regions: (usize, Vec<String>),
     /// outlines inside a taken one: holes in it, or not (None: as the setting sketch.inner_outlines says)
     pub take_inner: Option<bool>,
     /// the leans of single sides the open pull tries (app_lean.rs)

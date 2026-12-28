@@ -477,10 +477,12 @@ ellipse [at <x> <y>] radii <a> <b> [angle <deg>] [from_angle <deg> to_angle <deg
 parabola vertex <x> <y> focus <x> <y> height <mm> [half right|left]   or parabola through <x> <y> <x> <y> <x> <y> angle 90 (three points, where its axis opens to)
 conic from <x> <y> to <x> <y> apex <x> <y> rho 0.5   a conic arc; apex: where the end tangents meet
 poly also takes these as SIDES, going on from the last point: spline <x> <y> ... smooth start|end|both; parabola <x> <y> apex <x> <y>; conic <x> <y> apex <x> <y> rho <r>; ellipse <x> <y> around <x> <y> radii <a> <b>. poly points 0 0 parabola 20 40 apex 10 0 points 0 40, then revolve = a true paraboloid
-chain points <x> <y> <x> <y> ...      an OPEN chain of lines: the profile of a bent sheet
+chain points <x> <y> <x> <y> ...      an OPEN chain of lines (the profile of a bent sheet); arcs in it as in poly: chain points 0 0 20 0 arc 20 10 around 20 5 left
 An outline inside a larger one becomes a hole when extruded.
 len line <n> length <mm>   dia circle <n> diameter <mm>   set the length of a line or the diameter of a circle (numbers from 0, in drawing order)
 moveline line <n> by <dx> <dy>   movecircle circle <n> by <dx> <dy>   move an outline or a circle (dx <mm> and dy <mm> also work)
+movepiece line <n> <n> circle <n> start <n> end <n> by <dx> <dy>   move single pieces, or one end of a line; lines that hang on them stretch, the rest stays
+delete line <n> <n> circle <n>   single lines, arcs and circles go; the outline stays as open pieces   delete size line <n> circle <n>   only the set size goes
 aux at <x> <y> dir <dx> <dy>          a helper line through a point in a direction (endless, not part of the body)\naux helper <n> off                   takes helper line n away\nline from <x> <y> to <x> <y>         one straight line; rect, line, poly, ngon, circle, chain take the word aux at the end: the thing is AUXILIARY (short dashes, never part of an outline: no body, no hole)\naux line <n> [off] | aux lines <n>,<n>-<n> [off] | aux circle <n> [off] | aux circles ..   turns lines or circles auxiliary (off: real again); numbers never shift\naux mode on|off                     the next drawn things are auxiliary (not logged)
 clear                                 empty the open sketch
 edit sketch <n>                       choose step n of the history of the active part (from 1): with no sketch open (activate row <part>) a pull then changes the numbers of that step: extrude height 20

@@ -1,5 +1,4 @@
-// Small things of the window that have no file of their own: the four switches of View > Show, Delete for the lines and
-// circles of the open sketch, what an export says first about a threaded standard part, and the notice box.
+// Small things of the window that have no file of their own: the four switches of View > Show, what an export says first about a threaded standard part, and the notice box.
 use crate::app::{App, Mode, Sel};
 use crate::project::Kind;
 use crate::view::Canvas;
@@ -32,10 +31,19 @@ impl App {
     pub(crate) fn hidden_aux(&self, what: Sel) -> bool {
         !self.shows(SHOW_AUX)
             && match what {
-                Sel::Line(i) => self.sketch_doc().line_aux(i),
-                Sel::Circle(i) => self.sketch_doc().circle_aux(i),
+                Sel::Line(i) | Sel::End(i, _) | Sel::Size(i) => self.sketch_doc().line_aux(i),
+                Sel::Circle(i) | Sel::Dia(i) => self.sketch_doc().circle_aux(i),
                 Sel::None => false,
             }
+    }
+
+    /// the lines of the open sketch that are there and not hidden, and its circles
+    pub(crate) fn lines_seen(&self) -> Vec<usize> {
+        self.sketch_doc().lines_there().filter(|&i| !self.hidden_aux(Sel::Line(i))).collect()
+    }
+
+    pub(crate) fn circles_seen(&self) -> Vec<usize> {
+        self.sketch_doc().circles_there().filter(|&i| !self.hidden_aux(Sel::Circle(i))).collect()
     }
 
     /// the key of one of the four buttons. false: not one of them
@@ -47,38 +55,6 @@ impl App {
         // (what cannot be seen is not left selected: Delete would take it)
         if !on && (key == SHOW_AUX || key == SHOW_SKETCHES) {
             (self.sel, self.sel_more) = (Sel::None, vec![]);
-        }
-        true
-    }
-
-    /// the key Delete (and the scissors) on what is selected in the open sketch. false: nothing is
-    pub(crate) fn delete_drawn(&mut self) -> bool {
-        if self.mode != Mode::Sketch || !self.project.sketch_open() || !self.project.visible(self.project.open) {
-            return false;
-        }
-        let (mut lines, mut circles) = (vec![], vec![]);
-        for t in self.selected_things() {
-            match t {
-                Sel::Line(i) if i < self.sketch_doc().line_count() => lines.push(i),
-                Sel::Circle(i) if i < self.sketch_doc().circle_count() => circles.push(i),
-                _ => {}
-            }
-        }
-        if lines.is_empty() && circles.is_empty() {
-            return false;
-        }
-        let mut cmd = String::from("delete");
-        for (word, mut list) in [("line", lines), ("circle", circles)] {
-            list.sort_unstable();
-            if !list.is_empty() {
-                cmd += &format!(" {word}");
-                list.iter().for_each(|i| cmd += &format!(" {i}"));
-            }
-        }
-        // (the numbers move: what was selected by number is let go)
-        if self.run(&cmd) {
-            (self.sel, self.sel_more) = (Sel::None, vec![]);
-            self.typed.clear();
         }
         true
     }

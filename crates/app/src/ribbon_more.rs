@@ -63,19 +63,19 @@ pub(crate) fn selected(app: &App) -> Result<(), &'static str> {
     }
 }
 
-/// Delete takes the row that was clicked last
-pub(crate) fn picked(app: &App) -> Result<(), &'static str> {
-    match app.picked.is_some() {
-        true => Ok(()),
-        false => Err("click a part, a sketch or an assembly first"),
-    }
-}
-
 /// Delete: a row, or a line or circle that is selected in the open sketch
 pub(crate) fn picked_or_drawn(app: &App) -> Result<(), &'static str> {
     match app.mode == crate::app::Mode::Sketch && app.sel != crate::app::Sel::None {
         true => Ok(()),
         false => picked(app),
+    }
+}
+
+/// Delete takes the row that was clicked last
+pub(crate) fn picked(app: &App) -> Result<(), &'static str> {
+    match app.picked.is_some() {
+        true => Ok(()),
+        false => Err("click a part, a sketch or an assembly first"),
     }
 }
 

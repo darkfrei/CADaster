@@ -77,6 +77,7 @@ const PAIRS: &[(&str, &str, &str)] = &[
     // sketch
     ("", "sketch xy name Base", "sketch:new { on = \"xy\", name = \"Base\" }"),
     ("", "sketch", "sketch:new {}"),
+    ("", "sketch xz origin_lines on name Base; sketch xy origin_lines off", "sketch:new { on = \"xz\", origin_lines = true, name = \"Base\" } sketch:new { on = \"xy\", origin_lines = false }"),
     ("", "sketch origin 0 0 10 x_axis 1 0 0 y_axis 0 1 0 normal 0 0 1 name \"On top\"", "sketch:new { on = {\"plane\", origin = {0, 0, 10}, x_axis = {1, 0, 0}, y_axis = {0, 1, 0}, normal = {0, 0, 1}}, name = \"On top\" }"),
     ("", "sketch at 0 0 10 direction 1 0 1", "sketch:new { on = {\"aimed\", at = {0, 0, 10}, direction = {1, 0, 1}} }"),
     ("", "sketch at 0 0 10 towards 40 0 50", "sketch:new { on = {\"aimed\", at = {0, 0, 10}, towards = {40, 0, 50}} }"),
@@ -108,6 +109,11 @@ const PAIRS: &[(&str, &str, &str)] = &[
     (DRAWN, "aux lines 1,2 on; aux lines 1 off; aux circles 0 centre", "sketch:style { lines = {1, 2}, style = \"aux\" } sketch:style { lines = 1, style = \"drawn\" } sketch:style { circles = {0}, style = \"center\" }"),
     (DRAWN, "len line 0 length 60; dia circle 0 diameter 6; extrude height 5", "sketch:set_line { line = 0, length = 60 } sketch:set_circle { circle = 0, diameter = 6 } body:extrude { height = 5 }"),
     (DRAWN, "moveline line 0 by 5 5; movecircle circle 0 by 12 9; extrude height 5", "sketch:move_line { line = 0, by = {5, 5} } sketch:move_circle { circle = 0, by = {12, 9} } body:extrude { height = 5 }"),
+    // lines and circles deleted
+    (DRAWN, "delete line 0; delete circle 0", "sketch:delete_lines { lines = {0} } sketch:delete_circles { circles = {0} }"),
+    (DRAWN, "movepiece line 1 circle 0 by 5 0; movepiece start 3 end 0 by 0 4", "sketch:move_pieces { lines = {1}, circles = {0}, by = {5, 0} } sketch:move_pieces { starts = {3}, ends = {0}, by = {0, 4} }"),
+    (DRAWN, "len line 0 length 60; dia circle 0 diameter 6; delete size line 0 circle 0", "sketch:set_line { line = 0, length = 60 } sketch:set_circle { circle = 0, diameter = 6 } sketch:delete_sizes { lines = {0}, circles = {0} }"),
+    ("", "chain points 0 0 20 0 arc 20 10 around 20 5 left points 0 10", "sketch:chain { path = {{0, 0}, {20, 0}, {\"arc\", to = {20, 10}, center = {20, 5}, turn = \"left\"}, {0, 10}} }"),
     (DRAWN, "mark name A at 15 20; mark name \"B 1\" at 1 2; mark name A off", "sketch:mark { name = \"A\", at = {15, 20} } sketch:mark { name = \"B 1\", at = {1, 2} } sketch:remove_mark { name = \"A\" }"),
     (DRAWN, "regions; clear", "sketch:regions {} sketch:clear {}"),
     // pulls
@@ -150,8 +156,6 @@ const PAIRS: &[(&str, &str, &str)] = &[
     (BLOCK, "select row Part.1; copy; select off; activate root; activate row Part.1; mirror plane yz row Part.2; mirror off row Part.2; lay plane xz row Part.2; delete row Part.2", "row:select { row = \"Part.1\" } row:copy {} row:select_none {} row:activate_top {} row:activate { row = \"Part.1\" } row:mirror { row = \"Part.2\", plane = \"yz\" } row:unmirror { row = \"Part.2\" } row:lay { row = \"Part.2\", plane = \"xz\" } row:delete { row = \"Part.2\" }"),
     (BLOCK, "move row Sketch.1 to Part.1; eye sketches off row Part.1; eye sketches on row Part.1; color hex #c04020 row Part.1; color off row Part.1; material name \"Steel S235\" row Part.1; material off row Part.1; instance row Part.1; own row Part.1.1 name Cover", "row:move { row = \"Sketch.1\", into = \"Part.1\" } row:hide_sketches { row = \"Part.1\" } row:show_sketches { row = \"Part.1\" } row:color { row = \"Part.1\", color = \"#c04020\" } row:remove_color { row = \"Part.1\" } row:material { row = \"Part.1\", material = \"Steel S235\" } row:remove_material { row = \"Part.1\" } row:instance { row = \"Part.1\" } row:make_own { row = \"Part.1.1\", name = \"Cover\" }"),
     ("", "part name Plate; rect from 0 0 to 5 5; extrude height 5; undo; extrude height 6; list; up axis z; refused", "part:new { name = \"Plate\" } sketch:rect { from = {0, 0}, to = {5, 5} } body:extrude { height = 5 } project:undo {} body:extrude { height = 6 } project:list {} project:up { axis = \"z\" } project:refused {}"),
-    // lines and circles deleted
-    (DRAWN, "delete line 0; delete circle 0", "sketch:delete_lines { lines = {0} } sketch:delete_circles { circles = {0} }"),
     // vases
     ("", "vase.make section lobes 8 depth 4 height 80 radius_at 0 35 40 50 80 36 wall 1.6 floor 2 twist 45 name \"Night Star\"", "vase:make { name = \"Night Star\", section = {\"lobes\", count = 8, depth = 4}, height = 80, radius_at = {{0, 35}, {40, 50}, {80, 36}}, wall = 1.6, floor = 2, twist = 45 }"),
     ("", "vase.make section star 6 inner 26 round 2 radius 34 height 50 twist_at 0 0 25 30 50 0; vase.change row Vase.1 inner 24; vase.change row Vase.1 section polygon 5 round 1; vase.list row Vase.1", "vase:make { section = {\"star\", count = 6, inner_radius = 26, corner_radius = 2}, radius = 34, height = 50, twist_at = {{0, 0}, {25, 30}, {50, 0}} } vase:change { row = \"Vase.1\", section = {inner_radius = 24} } vase:change { row = \"Vase.1\", section = {\"polygon\", count = 5, corner_radius = 1} } vase:list { row = \"Vase.1\" }"),

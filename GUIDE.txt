@@ -1,4 +1,4 @@
-CADaster 0.0.116   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.117   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
@@ -39,6 +39,26 @@ I WANT TO ...                          -> READ
   write a project as code, parameters  -> New in 0.0.99 (CADaster Code)
   watch a lesson, record a video      -> New in 0.0.105 (a show)
   pictures of parts, an atlas          -> guides\pictures.md ; New in 0.0.96 (pictures)
+
+New in 0.0.117: holes and cuts that hold when you change your mind; Open opens
+  Through    A hole made "through" and a cut made with the switch Through go right through the part whatever it
+             becomes: a first step made thicker, a moved face, material added under the hole. Before, they kept
+             the depth that was enough when they were made, and a thicker plate closed them without a word.
+             A countersink stays on its face. By command: extrude cut through
+  A hole     To change it: right click its row (Hole D6.1) > More > Step 1 opens the panel Hole with its diameter,
+             depth or Through, mouth and its two distances from the edges. Type the new diameter, Enter: the
+             hole stays where it is and is called Hole D7.1. By command: negative change row "Hole D6.1" diameter 7
+             To take it away: click its row, Delete. The part is whole again there (before: a false alarm
+             "NOT cut as it should be" stayed for ever; files saved in that state open clean now).
+  Overlap    Shapes that cross each other are pulled whole: a slot drawn as a rectangle and two circles is one
+             slot. What a pull takes is filled (green: it adds, red: it takes away), what it does not take has
+             no fill; a click on a region takes it or leaves it out.
+  Open       File > Open opens the file IN PLACE of the open project, and asks first when that has work that is
+             in no file (save it first / go on without / stay). The same for a file dropped on the window.
+             Insert adds to the project: a saved part, or now also a project file.
+             By command: open file x.cdf replace (in place, no question); open file x.cdf (adds, as before).
+  Note       An older file whose through hole had been closed by a later change opens with the hole open now.
+             A hole with a DEPTH in a plate made thicker on its mouth side still ends inside the part.
 
 New in 0.0.116: the new ways of Line, as a person met them in the real window
   Parallel   Touching, angle: once a clicked line gives the angle, the field Angle shows it and the cursor stands

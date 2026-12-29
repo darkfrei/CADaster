@@ -229,6 +229,6 @@ impl Project {
         }).collect();
         let more = if top.len() > 6 { format!(" and {} more", top.len() - 6) } else { String::new() };
         let up = if sub.up != self.up { format!("; it was drawn with {} up and lies as it was drawn, here {} is up", sub.up.to_ascii_uppercase(), self.up.to_ascii_uppercase()) } else { String::new() };
-        format!("added {} from {file}: {}{more}{up}", what.join(", "), top[..top.len().min(6)].join(", "))
+        format!("added to the project from {file}: {}: {}{more}{up}", what.join(", "), top[..top.len().min(6)].join(", "))
     }
 }

@@ -191,7 +191,7 @@ macro_rules! edge_names {
 const STEP: Name = must("step", Step, Old::As("step"), "the step of the part, from 1");
 const CHAMFER_ORDER: &[&str] = &["change", "remove", "step", "size", "size2", "angle", "flip", "chain", "tolerance"];
 const FILLET_ORDER: &[&str] = &["change", "remove", "step", "radius", "chain", "tolerance"];
-const PULL_ORDER: &[&str] = &["height", "shift", "back", "symmetric", "each_side", "new", "add", "cut", "anywhere", "angle", "twist", "lean_line", "reach_line", "lean_circle", "reach_circle", "regions", "outline", "run", "hole", "inner", "sketches", "row"];
+const PULL_ORDER: &[&str] = &["height", "shift", "back", "symmetric", "each_side", "new", "add", "cut", "anywhere", "through", "angle", "twist", "lean_line", "reach_line", "lean_circle", "reach_circle", "regions", "outline", "run", "hole", "inner", "sketches", "row"];
 
 macro_rules! boolean {
     ($tool:literal) => {
@@ -592,6 +592,7 @@ pub(crate) const VERBS: &[Verb] = &[
         may("reach_circles", Points(2, "{circle, mm}"), Old::As("reach_circle"), "the same for circles"),
         REGIONS, OUTLINES, RUNS, HOLES, INSIDE,
         may("anywhere", Yes, Old::Flag("anywhere"), "the sketch lies on no face of the part"),
+        may("through", Yes, Old::Flag("through"), "with mode cut, instead of a height: right through the part, whatever it becomes"),
         THROUGH, PULLED, NAMED,
     ], NONE, PULL_ORDER, "pulls a sketch straight", "body:extrude { height = 12, mode = \"cut\", lean = 5 }", Part),
     verb!("body":"extrude_each", "make", [], &[
@@ -895,6 +896,24 @@ pub(crate) const VERBS: &[Verb] = &[
         may("towards", XYZ, Old::As("towards"), "instead of normal: the point it goes to"),
         may("name", Text, Old::As("name"), "its name; left out: Hole D and its diameter"), EXACT,
     ], NONE, &["hole", "name", "exact_name", "diameter", "depth", "through", "mouth", "countersink_diameter", "countersink_angle", "counterbore_diameter", "counterbore_depth", "bottom", "at", "normal", "direction", "towards", "of"], "a hole by numbers", "negative:hole { row = \"Plate.1\", diameter = 6, depth = 12, mouth = {\"fillet\", radius = 2}, at = {35, 0, 10} }", Row),
+    verb!("negative":"change", "negative", ["change"], &[
+        may("tool", Row, Old::As("row"), "the hole; left out: the selected row"),
+        may("diameter", Num, Old::As("diameter"), "mm; a name the program made (Hole D6.1) follows it"),
+        may("depth", Num, Old::As("depth"), "from its mouth inwards, mm"),
+        may("through", Yes, Old::Flag("through"), "instead of depth: right through the part"),
+        may("mouth", mouths![
+            Variant { kind: "plain", fixed: &[("mouth", "plain")], names: &[] },
+            Variant { kind: "fillet", fixed: &[("mouth", "fillet")], names: &[must("radius", Num, Old::Here, "mm")] },
+            Variant { kind: "chamfer", fixed: &[("mouth", "chamfer")], names: &[must("size", Num, Old::Here, "mm")] },
+        ], Old::Own, "how it begins"),
+        may("bottom", Choice(&[
+            Variant { kind: "flat", fixed: &[("bottom", "flat")], names: &[] },
+            Variant { kind: "cone", fixed: &[("bottom", "cone")], names: &[must("angle", Num, Old::Here, "degrees")] },
+        ]), Old::Own, "how it ends"),
+        may("at", XYZ, Old::As("at"), "the middle of its mouth"),
+        may("normal", TO3, Old::As("normal"), "the way out of it"),
+        may("name", Text, Old::As("name"), "another name"), EXACT,
+    ], NONE, &["change", "name", "exact_name", "row", "diameter", "depth", "through", "mouth", "countersink_diameter", "countersink_angle", "counterbore_diameter", "counterbore_depth", "bottom", "at", "normal"], "other numbers for a hole that is there; what is not named stays", "negative:change { tool = \"Hole D6.1\", diameter = 7 }"),
     // ---- gears
     verb!("gears":"make", "gears.make", [], gear_names!([may("teeth", Whole, Old::As("teeth"), "how many")], Choice(&[INVOLUTE, CYCLOID]), [RING, GEAR_BORE, ADDENDUM, QNAME, EXACT]), NONE, &[], "a gear", "gears:make { teeth = 24, module = 2, width = 10, bore = 8 }", Part),
     verb!("gears":"pair", "gears.pair", [], gear_names!([must("teeth", Point(2, "two numbers {20, 35}"), Old::As("teeth"), "how many of each")],

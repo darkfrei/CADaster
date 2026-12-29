@@ -5,7 +5,7 @@
 //   centre, endless)           colour no real line has         colors.helper_over       colors.helper_selected
 //   a corner                   a square: hollow / filled       colors.point_over        colors.selected
 //   a set size                 its number in a frame           colors.size_over         colors.selected
-//   a region                   a plain fill (regions)          colors.region_over       colors.region
+//   a region                   a plain fill (regions)          colors.region_over       colors.region (a pull: colors.region_add, colors.region_cut)
 use crate::app::{dist, App, Sel};
 use crate::doc::short;
 use crate::view::{Canvas, CHAR_W};

@@ -167,7 +167,7 @@ fn hides(cmd: &str) -> bool {
 
 // as `hides`, and a negative body: its tool is out of sight too once it cuts (0.0.91)
 fn hides_a_tool(cmd: &str) -> bool {
-    hides(cmd) || cmd.split_whitespace().next() == Some("negative") && !crate::pairs::has_word(cmd, "off")
+    hides(cmd) || cmd.split_whitespace().next() == Some("negative") && !crate::pairs::has_word(cmd, "off") && cmd.split_whitespace().nth(1) != Some("change")
 }
 
 // the line without one of the words the program writes itself, where such a line may have it (`has`); and whether it was there
@@ -249,6 +249,10 @@ mod added;
 pub(crate) use added::{entries, entries_old, is_added};
 #[path = "repeats.rs"]
 mod repeats;
+#[path = "holes.rs"]
+mod holes;
+pub use holes::{Bore, Tools};
+pub(crate) use holes::{Mouth, Skin};
 #[path = "tools_many.rs"]
 mod tools_many;
 #[path = "mirror_copy.rs"]
@@ -261,6 +265,7 @@ pub use repeats::{Array, Way};
 #[path = "applying.rs"]
 mod applying;
 pub(crate) use applying::{is_ours as is_applied, lay as lay_joined, line as applied_line, told as joined_words};
+pub(crate) use applying::OneStep;
 pub use applying::Joining;
 #[path = "part_file.rs"]
 mod part_file;
@@ -583,7 +588,7 @@ impl Project {
             let Kind::Part(d) = &self.nodes[i].kind else { continue };
             if d.combined.is_empty() {
                 if let Kind::Part(d) = &mut self.nodes[i].kind {
-                    d.set_tools(vec![], vec![], None);
+                    d.set_tools(vec![], vec![], vec![], None);
                 }
                 continue;
             }
@@ -593,7 +598,7 @@ impl Project {
             // fasteners: a pin across a split would else leave a peg, the hole of the tool, on the part. The part gets
             // every such hole itself
             let drilled = !crate::addons::library::protected(d) && d.negative.is_none() && !negatives.contains(&i);
-            let (mut tools, mut names, mut lost, mut ways) = (vec![], vec![], vec![], vec![]);
+            let (mut tools, mut names, mut lost, mut ways, mut bores) = (vec![], vec![], vec![], vec![], vec![]);
             let mut zeros = vec![];
             for (how, name) in &d.combined {
                 // (a negative body cuts like any other tool)
@@ -626,25 +631,32 @@ impl Project {
                     let (m, t) = way;
                     let solid = part.undrilled.as_deref().filter(|_| drilled && matches!(self.nodes[j].kind, Kind::Part(_))).unwrap_or(&part.solid);
                     match cadaster_kernel::placed_any(solid, t, [m[0][0], m[1][0], m[2][0]], [m[0][1], m[1][1], m[2][1]], [m[0][2], m[1][2], m[2][2]]) {
-                        Ok(b) => bodies.push((*how, b, part.read.as_ref().map(|r| r.uncertainty))),
+                        Ok(b) => {
+                            // (a hole by numbers: where it stands, so that it stays one that goes through: holes.rs)
+                            let bore = other.bore_seen().filter(|_| *how == 'c').map(|b| Bore { home: b.of == self.nodes[i].name, ..b.moved(&then(&self.pose_of(j), &inverse(&here))) });
+                            bodies.push(((*how, b, part.read.as_ref().map(|r| r.uncertainty)), bore));
+                        }
                         Err(_) => lost.push(format!("the body of {name} cannot be moved into place for combining")),
                     }
                 }
                 // (what is common with an array or an assembly is common with all of it together)
                 if many && !bodies.is_empty() {
-                    let loose = bodies.iter().filter_map(|b| b.2).reduce(f64::max);
-                    bodies = match tools_many::united(bodies.into_iter().map(|b| b.1).collect()) {
-                        Ok(b) => vec![(*how, b, loose)],
+                    let loose = bodies.iter().filter_map(|b| b.0.2).reduce(f64::max);
+                    bodies = match tools_many::united(bodies.into_iter().map(|b| b.0.1).collect()) {
+                        Ok(b) => vec![((*how, b, loose), None)],
                         Err(e) => { lost.push(format!("{name}: {e}")); vec![] }
                     };
                 }
-                tools.extend(repeats::together(*how, bodies));
+                for (t, b) in repeats::together(*how, bodies) {
+                    tools.push(t);
+                    bores.push(b);
+                }
                 names.resize(tools.len(), name.clone());
             }
             self.ways.extend(ways);
             if let Kind::Part(d) = &mut self.nodes[i].kind {
                 d.meet(&zeros);
-                d.set_tools(tools, names, (!lost.is_empty()).then(|| lost.join(" | ")));
+                d.set_tools(tools, bores, names, (!lost.is_empty()).then(|| lost.join(" | ")));
             }
         }
     }
@@ -1751,7 +1763,9 @@ impl Project {
             // the last part that is left, or none: the scene may be empty
             true => (0..self.nodes.len()).rev().find(|&i| matches!(self.nodes[i].kind, Kind::Part(_) | Kind::Sharer(_)) && !self.is_sketch(i)).map_or(NONE, |i| self.workable(i)),
         };
-        Ok(format!("{name} deleted"))
+        // (a negative body is what takes the material away: without it the part is whole again there)
+        let whole = self.holes_lost(&lost);
+        Ok(format!("{name} deleted{}", if whole.is_empty() { String::new() } else { format!("; whole again there: {}", whole.join(", ")) }))
     }
 
     /// what a pull takes (`regions <ids>`, `outline 1`, `run 0 5`) as the log keeps it, and what was filled in: the
@@ -2389,6 +2403,7 @@ impl Project {
                 self.nodes[i].name = name.clone();
                 self.hands.relabelled(&old, &name);
                 self.arrays_renamed(&old, &name);
+                self.bores_renamed(&old, &name);
                 Ok(format!("renamed to {name}"))
             }
             Some("place") => {
@@ -2996,6 +3011,9 @@ impl Project {
                         *tool = name.clone();
                     }
                 }
+                if let Some((b, (name, _))) = d.bore.as_mut().and_then(|b| { let n = names.get(&b.of)?; Some((b, n)) }) {
+                    b.of = name.clone();
+                }
                 // a sketch on a face pulls into the copy of that part; its copy is an instance: into
                 // no part. A sketch copied by itself stays with the part
                 if let Some((name, part)) = d.face.as_ref().filter(|_| !sketch).and_then(|f| names.get(&f.part)) {
@@ -3160,6 +3178,8 @@ impl Project {
         }
         self.ways = ways.into_iter().collect();
         self.sync_items();
+        self.forget_lost_holes();
+        self.holes_known();
         // where the parts with negative bodies stand now is what the next move is compared with (repeats.rs, carry)
         self.note_stood();
         self.settle();

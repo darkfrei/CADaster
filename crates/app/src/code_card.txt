@@ -26,7 +26,7 @@ BODY
   body:extrude { height = 10, name = "Plate" }                        a new part from the open sketch;  lean = 5: the walls lean inwards;  twist = 45
   body:extrude { height = 4, mode = "cut", row = plate, anywhere = true }    taken out of plate, from the sketch into its material (on both sides: along the normal; below 0: against it). "add": joined, along the normal
      with row = always write anywhere = true, also for "add" (a block beside or on the part); without it the outline must lie inside ONE face of the part
-     into a face: sketch:new { on = {"top", of = plate}, mode = "cut" }, draw, body:extrude { height = 3, mode = "cut" }: 3 deep
+     into a face: sketch:new { on = {"top", of = plate}, mode = "cut" }, draw, body:extrude { height = 3, mode = "cut" }: 3 deep; through = true instead of height: right through, whatever the part becomes
   body:revolve { name = "Knob" }     round the line x = 0 of the sketch (its y axis): draw at x >= 0
   body:rod { from = {0, 0, 0}, to = {30, 0, 40}, diameter = 10, inner_diameter = 6 }     a rod or a tube
   body:loft { through = {s1, s2} }     body:sweep { profile = s1, along = {"sketch", row = s2} }     (s1, s2: handles of sketches)

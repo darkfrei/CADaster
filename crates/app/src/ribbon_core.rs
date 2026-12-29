@@ -13,7 +13,7 @@ pub(crate) fn register(r: &mut Registry) {
     r.add(Action::new("file.new", "New project", "file.new", 'k',
         "an empty project; the project is kept in project.cadaster all the time, the old one goes to project-old.cadaster"));
     r.add(Action::new("file.open", "Open", "file.open", '[',
-        "open a saved project or an example from a list (folders projects and examples beside the program); it becomes the working project"));
+        "open a saved project or an example from a list (folders projects and examples beside the program), in place of the open project; when that has work that is not saved it asks first. To add a file to the project: Insert"));
     r.add(Action::new("file.open_step", "Open STEP", "file.import", '\u{e038}',
         "open a STEP file of other programs from a list (folder import-step beside the program; or drag a file onto the window): a part, or an assembly with the tree of the file (command step.open)"));
     r.add(Action::new("file.save_as", "Save as", "file.save_as", ']',
@@ -21,7 +21,7 @@ pub(crate) fn register(r: &mut Registry) {
     r.add(Action::new("file.save_part", "Save part", "file.save_part", '{',
         "save the active part alone (the lines of its history) under a name into the folder parts"));
     r.add(Action::new("file.insert_part", "Insert", "file.insert_part", '}',
-        "insert a saved part from the folder parts as a new part"));
+        "add to the open project: a saved part (folder parts) as a new part, or a project file with all its rows (names that are taken get the next number)"));
     r.add(Action::new("file.save_step", "Save STEP", "file.save_step", 's',
         "write the selected part (or the active one) as a STEP file into the folder exports beside the program"));
     r.add(Action::new("file.save_stl", "Save STL", "file.save_stl", '$',

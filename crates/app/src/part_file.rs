@@ -39,9 +39,9 @@ impl Project {
         }
         for l in d.history() {
             v.push(match d.joined_step(l) {
-                Some((how, name, body, loose, places)) => {
+                Some((how, name, body, loose, places, bore)) => {
                     kept += 1;
-                    step_line(how, name, body, loose, places)
+                    step_line(how, name, body, loose, places, bore)
                 }
                 None if l.starts_with(JOINED) => return Err(format!("the step \"{l}\" is not there any more")),
                 None => l.clone(),
@@ -219,7 +219,7 @@ impl App {
                     self.tool(crate::app::Tool::Select);
                     self.note = match bad {
                         Some(l) => format!("! {item}: stopped at \"{}\": {}", said_short(&l), self.note.trim_start_matches("! ")),
-                        None => format!("{item} inserted as a new part: {} lines of its history", lines.len()),
+                        None => format!("{item} inserted as a new part, added to the project: {} lines of its history", lines.len()),
                     };
                 }
             }

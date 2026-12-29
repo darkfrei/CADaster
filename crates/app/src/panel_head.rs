@@ -44,6 +44,8 @@ pub(crate) struct PanelUi {
     pub regions: (usize, Vec<String>),
     /// outlines inside a taken one: holes in it, or not (None: as the setting sketch.inner_outlines says)
     pub take_inner: Option<bool>,
+    /// the program chose what the pull takes (shapes that cross each other), nobody clicked yet
+    pub take_own: bool,
     /// the leans of single sides the open pull tries (app_lean.rs)
     pub lean: crate::app::LeanUi,
     /// the first row shown of the list of what is taken

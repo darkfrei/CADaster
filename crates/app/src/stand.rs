@@ -30,6 +30,11 @@ impl Stand {
         *self == Stand::default()
     }
 
+    /// does it go to both sides of where it begins
+    pub(crate) fn two_sided(&self) -> bool {
+        self.even || self.each || self.back != 0.0
+    }
+
     /// how far off the plane of the sketch the pull begins, along its normal
     pub fn lift(&self, h: f64) -> f64 {
         self.shift - match () {
@@ -147,6 +152,8 @@ impl Doc {
         match role {
             // (a pull whose sides meet in a ridge or a point leaves no flat end)
             Role::End if self.closed_at(k).is_some() => None,
+            // (a cut that goes right through leaves no floor)
+            Role::End if s.through => None,
             Role::End => Some(moved(way, side)),
             Role::Start if s.op == Op::New => Some(moved(0.0, -side)),
             Role::Start => None,

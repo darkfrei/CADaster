@@ -626,7 +626,7 @@ fn sketch(args: &[String]) -> Result<Norm, String> {
 
 // ---------------------------------------------------------------- bodies
 
-const EXTRUDE: Form = Form { cmd: "extrude", example: "extrude height 250 angle 5   or   extrude height 4 cut   or, a lean for single lines: extrude height 12 lean_line 0 45 3 -18   or, off the sketch and to both sides: extrude shift 11.8 height 2.2   extrude height 5 back 3   extrude height 14 symmetric (the whole thickness)   extrude height 7 each_side   (pairs of a line and its degrees; the default height of the settings when left out)", names: &[("height", 1), ("angle", 1), ("twist", 1), ("add", 0), ("cut", 0), ("new", 0), ("anywhere", 0), ("shift", 1), ("back", 1), ("symmetric", 0), ("each_side", 0), ("lean_line", REST), ("reach_line", REST), ("lean_circle", REST), ("reach_circle", REST), ("regions", REST), ("region", REST), ("outline", REST), ("hole", REST), ("run", REST), ("inner", 1)], repeat: TAKEN_OFTEN, text: TAKEN };
+const EXTRUDE: Form = Form { cmd: "extrude", example: "extrude height 250 angle 5   or   extrude height 4 cut   or, right through the part and whatever it becomes: extrude cut through   or, a lean for single lines: extrude height 12 lean_line 0 45 3 -18   or, off the sketch and to both sides: extrude shift 11.8 height 2.2   extrude height 5 back 3   extrude height 14 symmetric (the whole thickness)   extrude height 7 each_side   (pairs of a line and its degrees; the default height of the settings when left out)", names: &[("height", 1), ("angle", 1), ("twist", 1), ("add", 0), ("cut", 0), ("new", 0), ("anywhere", 0), ("through", 0), ("shift", 1), ("back", 1), ("symmetric", 0), ("each_side", 0), ("lean_line", REST), ("reach_line", REST), ("lean_circle", REST), ("reach_circle", REST), ("regions", REST), ("region", REST), ("outline", REST), ("hole", REST), ("run", REST), ("inner", 1)], repeat: TAKEN_OFTEN, text: TAKEN };
 
 /// `regions 1,3` or `region 2`: the regions of the sketch a tool takes (doc_regions.rs);
 /// written as `regions <ids>` in the log and in the positional text
@@ -686,7 +686,20 @@ fn extrude(args: &[String], c: &Ctx) -> Result<Norm, String> {
         return Err(refuse(f, "add, cut and new together: give one of them"));
     }
     let mut o = Out::new();
-    let h = given_or(&p, &mut o, "height", &num_text(c.height));
+    let through = p.has(crate::doc::THROUGH);
+    if through && ops.iter().any(|w| *w != "cut") {
+        return Err(refuse(f, "through is for a cut: it goes right through the part, whatever that becomes; a pull that adds has a height"));
+    }
+    // (a cut through has no height of its own; off its sketch, or where it lies on no face, a height says which way it goes)
+    let off = p.has("anywhere") || crate::doc::STANDS.iter().any(|w| p.has(w));
+    if through && p.has("height") && !off {
+        return Err(refuse(f, "height and through together: give one of them (through: right through the part, whatever it becomes; with anywhere, shift or a word for both sides the height says which way it goes)"));
+    }
+    let h = match through && !p.has("height") {
+        true if ["symmetric", "each_side", "back"].iter().any(|w| p.has(w)) => return Err(refuse(f, "through to both sides needs a height beside it: how far that is now (it grows with the part)")),
+        true => String::from("1"),
+        false => given_or(&p, &mut o, "height", &num_text(c.height)),
+    };
     let mut pos = format!("extrude {h}{}", pairs_pieces::stand_words(f, &p, &mut o)?);
     for op in ops {
         o.put(op, vec![]);
@@ -695,6 +708,10 @@ fn extrude(args: &[String], c: &Ctx) -> Result<Norm, String> {
     if p.has("anywhere") {
         o.put("anywhere", vec![]);
         pos += " anywhere";
+    }
+    if through {
+        o.put(crate::doc::THROUGH, vec![]);
+        pos += " through";
     }
     for n in ["angle", "twist"] {
         if let Some(v) = p.one(n) {
@@ -1152,7 +1169,7 @@ fn name_end(t: &[String], at: usize) -> usize {
 pub(crate) fn with_exact_name(canon: &str, label: &str) -> String {
     let mut t = tokens(canon);
     // (a hole is written with its name only when the numbers alone would not give it: the form writes a name in quotes, as one word)
-    if canon.starts_with("negative hole ") {
+    if canon.starts_with("negative hole ") || canon.starts_with("negative change ") {
         if let Some(at) = t.iter().position(|w| w == "name") {
             t.drain(at..(at + 2).min(t.len()));
         }

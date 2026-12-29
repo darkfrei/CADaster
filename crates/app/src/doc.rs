@@ -14,6 +14,8 @@ use crate::regions::Piece;
 use cadaster_sketch::{Rule, Sketch, Status};
 #[path = "doc_regions.rs"]
 mod doc_regions;
+#[path = "doc_overlap.rs"]
+mod doc_overlap;
 // what made a face of the body
 #[path = "doc_face.rs"]
 mod doc_face;
@@ -82,10 +84,14 @@ pub struct Make {
     pub anywhere: bool,
     /// Pull: it begins off its sketch, or goes to both sides
     pub stand: Stand,
+    /// Pull that cuts: right through the part, whatever it becomes
+    pub through: bool,
 }
 
 /// the word of `extrude` for that
 pub(crate) const ANYWHERE: &str = "anywhere";
+/// the word of `extrude .. cut` for one that goes right through the part, whatever it becomes (pulling.rs right_through)
+pub(crate) const THROUGH: &str = "through";
 
 /// the largest turn between two drawn points of an arc of a sketch (radians)
 #[allow(dead_code)] const ARC_STEP: f64 = cadaster_kernel::numbers::DEFAULT.angle.mesh_step.model_arc_step;
@@ -207,6 +213,8 @@ struct Step {
     anywhere: bool,
     /// Pull: where it begins, and how far it goes against the normal (stand.rs)
     stand: Stand,
+    /// Pull that cuts: right through the part; the height only says which way (and how far that was when it was made)
+    through: bool,
     /// per line (same numbers; a line behind the end of the list has none): the piece of a curve it runs along, in the place where it
     /// was drawn (doc_curves.rs). Its bulge is 0 then
     curve: Vec<Option<cadaster_kernel::Span>>,
@@ -328,6 +336,12 @@ pub struct Doc {
     pub combined: Vec<(char, String)>,
     /// their bodies, in the coordinates this body is built in
     tools: Vec<model::Tool>,
+    /// beside each the holes by numbers it is made of (holes.rs)
+    bores: Vec<Vec<crate::project::Bore>>,
+    /// this part is a hole by numbers that others are cut with
+    pub(crate) bore: Option<crate::project::Bore>,
+    /// the body was made by this program run, not read from a full file (that one may not say what `bores` are)
+    made_here: bool,
     /// for each of them the name of its part
     tool_names: Vec<String>,
     /// which of them could not be had, and why (the part is gone, it has several bodies ...)
@@ -347,7 +361,7 @@ pub struct Doc {
     /// the project's copy of the STEP file cannot be read: why (the row stays, without a body)
     pub missing: Option<String>,
     /// the height and kind the last step had before a preview changed them
-    before_preview: Option<(Option<f64>, Op, How, f64, Option<Sheet>, [f64; 2], bool, Stand)>,
+    before_preview: Option<(Option<f64>, Op, How, f64, Option<Sheet>, [f64; 2], bool, (Stand, bool))>,
     /// the flanges and their gap the first sketch had before a flange preview changed them
     before_flanges: Option<(Vec<crate::addons::sheet::flange::Ask>, f64)>,
     /// the name the body was last made under; None: the last try to make it failed, so the
@@ -393,7 +407,7 @@ impl Step {
         let mut sk = Sketch::new();
         let o = sk.point(0.0, 0.0);
         sk.rule(Rule::Fix(o, 0.0, 0.0));
-        Step { frame, on: None, threads: vec![], plane: plane.to_string(), op, height: None, how: How::Pull, angle: 0.0, leans: vec![], leans_was: None, leans_tried: None, screw: [0.0; 2], sheet: None, sk, lines: vec![], bulge: vec![], circles: vec![], closed: vec![], aux: vec![], aux_lines: vec![], aux_circles: vec![], next_aux: 0, marks: vec![], flanges: vec![], gap: 0.2, len_rule: vec![], dia_rule: vec![], freedom: 0, regions: Default::default(), fillet: None, bevel: None, gone: None, shift: None, joined: None, anywhere: false, stand: Stand::default(), curve: vec![] }
+        Step { frame, on: None, threads: vec![], plane: plane.to_string(), op, height: None, how: How::Pull, angle: 0.0, leans: vec![], leans_was: None, leans_tried: None, screw: [0.0; 2], sheet: None, sk, lines: vec![], bulge: vec![], circles: vec![], closed: vec![], aux: vec![], aux_lines: vec![], aux_circles: vec![], next_aux: 0, marks: vec![], flanges: vec![], gap: 0.2, len_rule: vec![], dia_rule: vec![], freedom: 0, regions: Default::default(), fillet: None, bevel: None, gone: None, shift: None, joined: None, anywhere: false, stand: Stand::default(), through: false, curve: vec![] }
     }
 
     fn line(&self, i: usize) -> ([f64; 2], [f64; 2]) {
@@ -743,7 +757,7 @@ const PAIR: &str = "the two spirals did not unite and are two bodies in one mode
 
 impl Doc {
     pub fn new(name: &str, frame: Frame, plane: &str) -> Doc {
-        Doc { name: name.to_string(), quality: [num!(mesh.heuristic.model_new), num!(mesh.heuristic.model_new_2)], default_height: 40.0, part: None, steps: vec![Step::new(frame, plane, Op::New)], at: 0, history: vec![], standard: None, library: None, made_from: None, bar: None, negative: None, body: None, model: None, norm: None, tint: None, free: false, face: None, mirror: None, thread_angle: 60.0, flange_default: [90.0, 50.0], print: None, drills: vec![], combined: vec![], tools: vec![], tool_names: vec![], tools_lost: None, gear: None, drill_problem: None, pieces: Default::default(), read: None, vase: None, missing: None, before_preview: None, before_flanges: None, built_as: None, with: crate::built_with::script(), meets: None, joined: Default::default() }
+        Doc { name: name.to_string(), quality: [num!(mesh.heuristic.model_new), num!(mesh.heuristic.model_new_2)], default_height: 40.0, part: None, steps: vec![Step::new(frame, plane, Op::New)], at: 0, history: vec![], standard: None, library: None, made_from: None, bar: None, negative: None, body: None, model: None, norm: None, tint: None, free: false, face: None, mirror: None, thread_angle: 60.0, flange_default: [90.0, 50.0], print: None, drills: vec![], combined: vec![], tools: vec![], bores: vec![], bore: None, made_here: true, tool_names: vec![], tools_lost: None, gear: None, drill_problem: None, pieces: Default::default(), read: None, vase: None, missing: None, before_preview: None, before_flanges: None, built_as: None, with: crate::built_with::script(), meets: None, joined: Default::default() }
     }
 
     /// a part whose body is a solid of a STEP file
@@ -818,6 +832,9 @@ impl Doc {
 
     /// the sketches of the part in order, each as a short line; and which one is open
     pub fn sketches(&self) -> (Vec<String>, usize) {
+        if let Some(b) = &self.bore {
+            return (vec![format!("hole {}", b.words())], self.at);
+        }
         let line = |s: &Step| match (s.how, s.height) {
             _ if s.fillet.is_some() => s.fillet.as_ref().map(|f| f.words()).unwrap_or_default(),
             _ if s.bevel.is_some() => s.bevel.as_ref().map(|c| c.words()).unwrap_or_default(),
@@ -836,6 +853,7 @@ impl Doc {
                 (Some(sh), false) => format!("sheet {} mm", short(sh.t)),
                 _ => String::from("sheet"),
             },
+            (How::Pull, Some(_)) if s.through => format!("extrude cut {THROUGH}{}{}{}", s.stand.words(), if s.angle == 0.0 { String::new() } else { format!(" angle {}", short(s.angle)) }, s.lean_line()),
             (How::Pull, Some(h)) if s.angle == 0.0 => format!("extrude {}{} {}{}", short(h), s.stand.words(), s.op.word(), s.lean_line()),
             (How::Pull, Some(h)) => format!("extrude {}{} {} angle {}{}", short(h), s.stand.words(), s.op.word(), short(s.angle), s.lean_line()),
         };
@@ -1733,7 +1751,7 @@ impl Doc {
 
     // the same from the first `count` steps
     fn shapes_to(&self, count: usize) -> Vec<Shape> {
-        self.steps.iter().enumerate().take(count).filter(|(k, _)| *k > 0 || (self.vase.is_none() && self.gear.is_none())).filter_map(|(k, s)| s.span().or(s.fillet.as_ref().filter(|f| !f.off).map(|_| 0.0)).or(s.bevel.as_ref().filter(|c| !c.off).map(|_| 0.0)).or(s.gone.as_ref().map(|_| 0.0)).or(s.shift.as_ref().map(|_| 0.0)).or(s.joined.as_ref().map(|_| 0.0)).map(|h| Shape { step: k, round: self.rounding(k), bevel: self.beveling(k), gone: self.removal(k), shift: self.shifting(k), joined: self.joining(k), outlines: s.outlines(), pieces: s.lean_pieces(), walls: s.outline_walls(), over: s.over_edge() || s.lean_over(), leans: s.sides_on(), height: h, frame: self.pull_frame(k), anywhere: s.anywhere, cut: s.op == Op::Cut, how: s.how, angle: s.angle, screw: s.screw, profile: s.profile(), sheet: s.sheet, flanges: s.flanges.clone(), gap: s.gap })).collect()
+        self.steps.iter().enumerate().take(count).filter(|(k, _)| *k > 0 || (self.vase.is_none() && self.gear.is_none())).filter_map(|(k, s)| s.span().or(s.fillet.as_ref().filter(|f| !f.off).map(|_| 0.0)).or(s.bevel.as_ref().filter(|c| !c.off).map(|_| 0.0)).or(s.gone.as_ref().map(|_| 0.0)).or(s.shift.as_ref().map(|_| 0.0)).or(s.joined.as_ref().map(|_| 0.0)).map(|h| Shape { step: k, round: self.rounding(k), bevel: self.beveling(k), gone: self.removal(k), shift: self.shifting(k), joined: self.joining(k), outlines: s.outlines(), pieces: s.lean_pieces(), walls: s.outline_walls(), over: s.over_edge() || s.lean_over(), leans: s.sides_on(), height: h, frame: self.pull_frame(k), anywhere: s.anywhere, through: s.through.then(|| s.stand.two_sided()), cut: s.op == Op::Cut, how: s.how, angle: s.angle, screw: s.screw, profile: s.profile(), sheet: s.sheet, flanges: s.flanges.clone(), gap: s.gap })).collect()
     }
 
     /// the body once more, its round faces cut this finely (chord in mm): for printing
@@ -1741,7 +1759,7 @@ impl Doc {
         let _numbers = crate::built_with::makes(&self.with, self.meets.unwrap_or(self.with.zero));
         let shapes = self.shapes();
         // (a pair is not cut: make_body)
-        let (drills, tools): (&[model::Drill], &[model::Tool]) = if self.apart() { (&[], &[]) } else { (&self.drills, &self.tools) };
+        let (drills, tools) = if self.apart() { (&[][..], crate::project::Tools::default()) } else { (&self.drills[..], self.armed()) };
         if let Some(r) = &self.read {
             let p = crate::stepin::build(r, &self.steps[0].frame, &shapes, [0.0, chord.max(num!(mesh.chord.model_fine))], drills, tools, self.mirror)?;
             return match p.read.as_ref().and_then(|r| r.boxed.clone()) {
@@ -1751,7 +1769,7 @@ impl Doc {
         }
         match shapes.is_empty() {
             true => Ok(None),
-            false => model::build_with(&shapes, &self.pieces, &self.name, [0.0, chord.max(num!(mesh.chord.model_fine))], &self.drills, &self.tools, self.mirror).map(Some),
+            false => model::build_with(&shapes, &self.pieces, &self.name, [0.0, chord.max(num!(mesh.chord.model_fine))], &self.drills, self.armed(), self.mirror).map(Some),
         }
     }
 
@@ -1817,7 +1835,7 @@ impl Doc {
     fn rebuild(&mut self) -> Result<(), String> {
         #[cfg(test)]
         REBUILDS.with(|n| n.set(n.get() + 1));
-        self.built_as = None;
+        (self.built_as, self.made_here) = (None, true);
         // (with its own numbers, whatever the program or another model has: built_with.rs)
         let _numbers = crate::built_with::makes(&self.with, self.meets.unwrap_or(self.with.zero));
         self.borders_after()?;
@@ -1852,7 +1870,7 @@ impl Doc {
             return Err(format!("{} is a pair: {PAIR}", self.name));
         }
         if let (true, Some(r)) = (self.apart(), &self.read) {
-            let mut p = crate::stepin::build(r, &self.steps[0].frame, &shapes, self.quality, &[], &[], self.mirror)?;
+            let mut p = crate::stepin::build(r, &self.steps[0].frame, &shapes, self.quality, &[], Default::default(), self.mirror)?;
             if !(self.drills.is_empty() && self.tools.is_empty()) {
                 p.not_cut = Some(String::from(PAIR));
                 p.tools_failed = true;
@@ -1862,7 +1880,7 @@ impl Doc {
             return Ok(());
         }
         if let Some(r) = &self.read {
-            let p = crate::stepin::build(r, &self.steps[0].frame, &shapes, self.quality, &self.drills, &self.tools, self.mirror)?;
+            let p = crate::stepin::build(r, &self.steps[0].frame, &shapes, self.quality, &self.drills, self.armed(), self.mirror)?;
             self.drill_problem = crate::combining::problems(&self.tools_lost, &self.tool_names, &p);
             self.part = Some(p);
             return Ok(());
@@ -1873,7 +1891,7 @@ impl Doc {
                 None
             }
             false => {
-                let p = model::build_with(&shapes, &self.pieces, &self.name, self.quality, &self.drills, &self.tools, self.mirror)?;
+                let p = model::build_with(&shapes, &self.pieces, &self.name, self.quality, &self.drills, self.armed(), self.mirror)?;
                 self.drill_problem = crate::combining::problems(&self.tools_lost, &self.tool_names, &p);
                 Some(p)
             }
@@ -2020,10 +2038,12 @@ impl Doc {
 
     /// the bodies of the parts that change this one, and which of them could not be had (`lost`); the body is made
     /// again when they changed
-    pub fn set_tools(&mut self, tools: Vec<model::Tool>, names: Vec<String>, lost: Option<String>) {
+    pub fn set_tools(&mut self, tools: Vec<model::Tool>, bores: Vec<Vec<crate::project::Bore>>, names: Vec<String>, lost: Option<String>) {
         self.tool_names = names;
-        if tools != self.tools || lost != self.tools_lost {
-            (self.tools, self.tools_lost) = (tools, lost);
+        // (the body of a full file stays as it is there: what its tools are made of is learned beside it)
+        let other = tools != self.tools || lost != self.tools_lost || self.made_here && bores != self.bores;
+        (self.tools, self.bores, self.tools_lost) = (tools, bores, lost);
+        if other {
             let _ = self.rebuild();
         }
     }
@@ -2064,16 +2084,17 @@ impl Doc {
         let good = self.apply_tried_leans(m.how);
         let s = self.step();
         m.stand.check(m.h)?;
-        let was = (s.height, s.op, s.how, s.angle, s.sheet, s.screw, s.anywhere, s.stand);
+        let was = (s.height, s.op, s.how, s.angle, s.sheet, s.screw, s.anywhere, (s.stand, s.through));
         if self.before_preview.is_none() {
             self.before_preview = Some(was);
         }
         let s = self.step_mut();
+        s.through = m.through && !first && m.op == Op::Cut;
         (s.height, s.op, s.how, s.angle, s.sheet, s.screw, s.anywhere, s.stand) = (Some(m.h), if first { Op::New } else { m.op }, m.how, m.angle, m.sheet, if first { m.screw } else { [0.0; 2] }, (m.anywhere || !m.stand.plain()) && !first, m.stand);
         let made = self.rebuild();
         if made.is_err() {
             let s = self.step_mut();
-            (s.height, s.op, s.how, s.angle, s.sheet, s.screw, s.anywhere, s.stand) = was;
+            (s.height, s.op, s.how, s.angle, s.sheet, s.screw, s.anywhere, (s.stand, s.through)) = was;
             s.leans = good;
             let _ = self.rebuild();
         }
@@ -2089,7 +2110,7 @@ impl Doc {
         self.restore_leans();
         if let Some(was) = self.before_preview.take() {
             let s = self.step_mut();
-            (s.height, s.op, s.how, s.angle, s.sheet, s.screw, s.anywhere, s.stand) = was;
+            (s.height, s.op, s.how, s.angle, s.sheet, s.screw, s.anywhere, (s.stand, s.through)) = was;
             let _ = self.rebuild();
         }
     }
@@ -2159,6 +2180,8 @@ impl Doc {
                 let known = before.fillet_care();
                 let m = self.fillet_care().into_iter().filter(|w| !known.contains(w)).fold(m, |m, w| format!("{m}; {w}"));
                 self.history.push(canon);
+                // (a hole by numbers whose body was changed by hand is an ordinary body from here on)
+                let m = self.no_bore(&before, m);
                 Ok(match defaults.is_empty() {
                     true => m,
                     false => format!("{m} (by default: {})", defaults.join(", ")),
@@ -2186,7 +2209,7 @@ impl Doc {
             "extrude" => {
                 let h = nums(&args[..args.len().min(1)])?;
                 let (mut op, mut angle, mut twist, mut i) = (None, 0.0, 0.0, 1);
-                let mut anywhere = false;
+                let (mut anywhere, mut through) = (false, false);
                 let mut stand = Stand::default();
                 let mut take = None;
                 let mut leans = vec![];
@@ -2212,6 +2235,9 @@ impl Doc {
                     } else if args[i] == ANYWHERE {
                         anywhere = true;
                         i += 1;
+                    } else if args[i] == THROUGH {
+                        through = true;
+                        i += 1;
                     } else {
                         op = Some(Op::read(args[i]).ok_or(format!("extrude: new, add, cut, angle <degrees> or twist <degrees>, not {}", args[i]))?);
                         i += 1;
@@ -2232,9 +2258,18 @@ impl Doc {
                 }
                 let height = *h.first().ok_or("extrude needs a height")?;
                 stand.check(height).map_err(|e| format!("extrude: {e}"))?;
+                if through && (first || op.unwrap_or(self.step().op) != Op::Cut) {
+                    return Err(format!("extrude: {THROUGH} is for a cut: it goes right through the part, whatever that becomes. A pull that adds has a height"));
+                }
+                if let Some(l) = leans.iter().find(|l| through && l.reach) {
+                    return Err(format!("extrude: {} is how far a side has gone at the full height, and a cut with {THROUGH} has none that stays: give its lean in degrees (lean_line, lean_circle)", l.words()));
+                }
+                if through && stand.two_sided() && (angle != 0.0 || !leans.is_empty()) {
+                    return Err(format!("extrude: walls that lean begin at one end of the cut, and a cut with {THROUGH} to both sides has no end that stays: one side only, or without the lean"));
+                }
                 let gone = self.take_leans(leans)?;
                 let s = self.step_mut();
-                (s.height, s.stand) = (Some(height), stand);
+                (s.height, s.stand, s.through) = (Some(height), stand, through);
                 s.anywhere = anywhere || (!stand.plain() && !first);
                 s.op = if first { Op::New } else { op.unwrap_or(s.op) };
                 (s.how, s.angle, s.sheet, s.screw) = (How::Pull, angle, None, [twist, 0.0]);
@@ -2677,6 +2712,11 @@ impl Doc {
         self.taken()
     }
 
+    /// the step that is changed now is a cut that goes right through
+    pub(crate) fn pulls_through(&self) -> bool {
+        self.step().through
+    }
+
     /// the step that is changed now is a pull with the word `anywhere`
     pub(crate) fn pulls_anywhere(&self) -> bool {
         self.step().anywhere
@@ -2685,10 +2725,10 @@ impl Doc {
 
 inner_enum!(Closed { 0 Path(p), 1 Circle(n), 2 Open(p) });
 inner_fields!(OnFace { part, op, on });
-inner_fields!(Step { frame, on, threads, plane, op, height, how, angle, leans, screw, sheet, sk, lines, bulge, circles, closed, aux, aux_lines, aux_circles, marks, flanges, gap, len_rule, dia_rule, freedom, regions, fillet, bevel, gone ; next_aux, leans_was, leans_tried } + { shift = None, anywhere = false, joined = None, curve = vec![], stand = Stand::default() }
-    was { frame, on, threads, plane, op, height, how, angle, leans, screw, sheet, sk, lines, bulge, circles, closed, aux, aux_lines, aux_circles, marks, flanges, gap, len_rule, dia_rule, freedom, regions, fillet, bevel ; gone, shift, anywhere, joined, curve, stand, next_aux, leans_was, leans_tried }
-    was { frame, on, threads, plane, op, height, how, angle, screw, sheet, sk, lines, bulge, circles, closed, aux, aux_lines, aux_circles, marks, flanges, gap, len_rule, dia_rule, freedom, regions, fillet, bevel ; leans, gone, shift, anywhere, joined, curve, stand, next_aux, leans_was, leans_tried });
-inner_fields!(Doc { name, quality, default_height, part, steps, at, history, standard, library, made_from, bar, negative, body, model, norm, tint, free, face, thread_angle, flange_default, print, drills, mirror, combined, tools, tool_names, tools_lost, drill_problem, pieces, read, vase, gear, missing, built_as ; before_preview, before_flanges, with, meets, joined });
+inner_fields!(Step { frame, on, threads, plane, op, height, how, angle, leans, screw, sheet, sk, lines, bulge, circles, closed, aux, aux_lines, aux_circles, marks, flanges, gap, len_rule, dia_rule, freedom, regions, fillet, bevel, gone ; next_aux, leans_was, leans_tried } + { shift = None, anywhere = false, joined = None, curve = vec![], stand = Stand::default(), through = false }
+    was { frame, on, threads, plane, op, height, how, angle, leans, screw, sheet, sk, lines, bulge, circles, closed, aux, aux_lines, aux_circles, marks, flanges, gap, len_rule, dia_rule, freedom, regions, fillet, bevel ; gone, shift, anywhere, joined, curve, stand, through, next_aux, leans_was, leans_tried }
+    was { frame, on, threads, plane, op, height, how, angle, screw, sheet, sk, lines, bulge, circles, closed, aux, aux_lines, aux_circles, marks, flanges, gap, len_rule, dia_rule, freedom, regions, fillet, bevel ; leans, gone, shift, anywhere, joined, curve, stand, through, next_aux, leans_was, leans_tried });
+inner_fields!(Doc { name, quality, default_height, part, steps, at, history, standard, library, made_from, bar, negative, body, model, norm, tint, free, face, thread_angle, flange_default, print, drills, mirror, combined, tools, tool_names, tools_lost, drill_problem, pieces, read, vase, gear, missing, built_as ; before_preview, before_flanges, with, meets, joined, made_here } + { bores = vec![], bore = None });
 
 impl Doc {
     /// a part that was read from a file: do its numbers name only what is there (else drawing it would stop the program)

@@ -361,6 +361,12 @@ impl Step {
         (0..arr.regions.len()).filter(|&i| all.iter().filter(|o| holds(o, arr.regions[i].inside)).count() % 2 == 1).collect()
     }
 
+    /// for every region: does it lie in each of the closed outlines
+    pub(super) fn held_regions(&self) -> Vec<Vec<bool>> {
+        let all = self.plain_outlines();
+        self.regions.ids.arr.regions.iter().map(|r| all.iter().map(|o| holds(o, r.inside)).collect()).collect()
+    }
+
     /// the ids of these regions, for words to the person
     fn ids_of(&self, idx: &[usize]) -> String {
         sorted_ids(&idx.iter().map(|&i| self.regions.ids.ids[i].clone()).collect::<Vec<_>>()).join(", ")

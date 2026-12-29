@@ -1,6 +1,7 @@
 // the body: closed outlines on the XY plane pulled along Z. our own kernel
 // (crates/kernel) is used only in this file
 use cadaster_kernel as kernel;
+use crate::project::Tools;
 use std::borrow::Cow;
 use std::collections::VecDeque;
 
@@ -534,6 +535,8 @@ pub struct Shape {
     pub joined: Option<crate::project::Joining>,
     /// a pull that goes where its height says, wherever its sketch lies (pulling.rs)
     pub anywhere: bool,
+    /// a cut that goes right through what is there (pulling.rs right_through); Some(true): to both sides
+    pub through: Option<bool>,
     pub outlines: Vec<Outline>,
     /// a pull on a face whose region has holes or lies at the border of the face: `outlines` as pieces (else empty)
     pub pieces: Vec<FacePiece>,
@@ -991,13 +994,18 @@ pub struct Cut {
 /// fasteners. What cannot be done is left out and said. `read`: a body of a STEP file takes part:
 /// then every result is checked before it is taken. `quality` is that of the triangles; `general`: what the
 /// older ways refuse goes to the general one (combining.rs)
-pub(crate) fn cut_by_others(body: &mut kernel::Body, frame: &Frame, tools: &[Tool], drills: &[Drill], read: bool, quality: [f64; 2], general: bool) -> Cut {
+pub(crate) fn cut_by_others(body: &mut kernel::Body, frame: &Frame, tools: Tools, drills: &[Drill], read: bool, quality: [f64; 2], general: bool) -> Cut {
     let (mut not_cut, mut changed, mut any, mut idle, mut went) = (None, false, false, vec![], crate::combining::Tried::default());
     // (two models with different precisions of zero: built_with.rs)
     let meeting = crate::built_with::meeting();
     let bare = tools.iter().any(|t| t.0 == 'c').then(|| body.clone());
     // what is done one after the other: a number in the list of tools, and the tool (or what is left of it)
-    let mut next: VecDeque<(usize, char, Cow<kernel::Body>)> = tools.iter().enumerate().map(|(k, t)| (k, t.0, Cow::Borrowed(&t.1))).collect();
+    // (holes that go through and are too short for this body now are longer here: holes.rs)
+    let grown = tools.grown(body);
+    let mut next: VecDeque<(usize, char, Cow<kernel::Body>)> = tools.iter().enumerate().flat_map(|(k, t)| match grown.get(&k) {
+        Some(all) => all.iter().map(|b| (k, t.0, Cow::Borrowed(b))).collect(),
+        None => vec![(k, t.0, Cow::Borrowed(&t.1))],
+    }).collect();
     let mut tried = false;
     // a run of tools that are joined: the body before it, and is there another way to try when one of them is refused
     let mut fused: Option<kernel::Body> = None;
@@ -1159,6 +1167,7 @@ pub(crate) fn raw_noted(shapes: &[Shape], notes: &mut crate::combining::Notes) -
             crate::project::lay_joined(&mut body, &frame, j, s.step, [0.0, num!(mesh.chord.model_next_body)], notes).map_err(|e| format!("{} (step {}): {e}", crate::project::joined_words(j.how, &j.name, j.places.len()), s.step + 1))?;
             continue;
         }
+        let s = &*crate::pulling::right_through(&body, &frame, s);
         // on a body with fillets the person must know which step does not stand any more
         next_body(&mut body, first, &frame, s, notes).map_err(|e| match rounds.is_empty() {
             true => e,
@@ -1416,13 +1425,13 @@ fn next_body(body: &mut kernel::Body, first: &Shape, frame: &Frame, s: &Shape, n
     Ok(())
 }
 
-pub fn build(shapes: &[Shape], name: &str, quality: [f64; 2], drills: &[Drill], tools: &[Tool], mirror: Option<([f64; 3], [f64; 3])>) -> Result<Part, String> {
+pub fn build(shapes: &[Shape], name: &str, quality: [f64; 2], drills: &[Drill], tools: Tools, mirror: Option<([f64; 3], [f64; 3])>) -> Result<Part, String> {
     build_as(shapes, name, quality, drills, tools, mirror, true)
 }
 
 // `general`: what the older booleans refuse goes to the general one. Not for the bodies of a part of several bodies: they are
 // put together with the older mesh and measure
-fn build_as(shapes: &[Shape], name: &str, quality: [f64; 2], drills: &[Drill], tools: &[Tool], mirror: Option<([f64; 3], [f64; 3])>, general: bool) -> Result<Part, String> {
+fn build_as(shapes: &[Shape], name: &str, quality: [f64; 2], drills: &[Drill], tools: Tools, mirror: Option<([f64; 3], [f64; 3])>, general: bool) -> Result<Part, String> {
     let first = shapes.first().ok_or("nothing to build")?;
     let mut notes = crate::combining::Notes::default();
     let (mut body, frame, rounds) = crate::times::of("own steps", || raw_noted(shapes, &mut notes))?;
@@ -1500,11 +1509,11 @@ fn build_as(shapes: &[Shape], name: &str, quality: [f64; 2], drills: &[Drill], t
 /// coordinates. Together they are one Part: one mesh, one volume, one STEP text with a solid for
 /// each. Holes of others and a mirror go through all of them; a tool changes none of them yet
 #[allow(clippy::too_many_arguments)]
-pub fn build_with(shapes: &[Shape], pieces: &[kernel::Body], name: &str, quality: [f64; 2], drills: &[Drill], tools: &[Tool], mirror: Option<([f64; 3], [f64; 3])>) -> Result<Part, String> {
+pub fn build_with(shapes: &[Shape], pieces: &[kernel::Body], name: &str, quality: [f64; 2], drills: &[Drill], tools: Tools, mirror: Option<([f64; 3], [f64; 3])>) -> Result<Part, String> {
     if pieces.is_empty() {
         return build(shapes, name, quality, drills, tools, mirror);
     }
-    let mut p = build_as(shapes, name, quality, drills, &[], mirror, false)?;
+    let mut p = build_as(shapes, name, quality, drills, Tools::default(), mirror, false)?;
     let frame = p.base;
     let mut all = vec![p.solid.clone()];
     for b in pieces {
@@ -1512,7 +1521,7 @@ pub fn build_with(shapes: &[Shape], pieces: &[kernel::Body], name: &str, quality
             Some((at, normal)) => b.mirrored(at, normal).map_err(why)?,
             None => b.clone(),
         };
-        let cut = cut_by_others(&mut b, &frame, &[], drills, false, quality, false);
+        let cut = cut_by_others(&mut b, &frame, Tools::default(), drills, false, quality, false);
         p.holes += cut.holes;
         p.not_cut = p.not_cut.take().or(cut.not_cut);
         all.push(b);

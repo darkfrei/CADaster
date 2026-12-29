@@ -225,6 +225,9 @@ fn a_file_is_opened_run_again_and_stays_whole() {
     a.run("rect from 0 0 to 5 5");
     let before = a.project.list();
     a.open_any(&file);
+    // (work that is in no file: it asks first)
+    let go = a.popup.take().expect("a question").items[1].clone();
+    a.popup_do("open_over", &go);
     assert!(a.note.contains("plate.cdc: 2 commands") && a.note.contains("made Bar.1") && !a.note.contains("length = 60"), "{}", a.note);
     assert!(a.project.list().contains("3000.000") && a.project.list() != before);
     // (a code with parameters shows their form and not the panel Code: setting code.open_shows)

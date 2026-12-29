@@ -11,7 +11,8 @@
 //   array row <array> count 12 | step 20 | dx 5 | skip 3 5 | skip off ...       (other numbers, the same row)
 //   array row <array> apart                                                     (ordinary copies)
 //   negative row <tool> [<tool> ..] of <part> | negative row <tool> off
-//   negative hole diameter <mm> depth <mm> [mouth fillet|chamfer <mm>] [bottom flat | bottom cone <deg>] [at ..] [normal ..] [of <part>]
+//   negative change row <hole> diameter <mm> ...        (other numbers for a hole that is there: holes.rs)
+//   negative hole diameter <mm> depth <mm>|through [mouth fillet|chamfer <mm>] [bottom flat | bottom cone <deg>] [at ..] [normal ..] [of <part>]
 //
 // How it is kept. The log has these lines and nothing about single members: a replay makes them again with
 // the same names. The source is member 1 and lies in the row of the array; every other member is an INSTANCE
@@ -25,6 +26,7 @@
 // repeat it: so an array of a tool cuts n times with no word about it anywhere. `together` makes one tool of members
 // that stand clear of each other: one boolean and not n. Bolts and the word `hole` need nothing: their hidden cylinder
 // goes with every instance (cut_negatives).
+use super::holes::{self, Bore};
 use super::*;
 use crate::fillet::{FaceWord, Pick};
 use crate::pairs::{self, Ctx, Form, Norm, Out, Pairs, REST};
@@ -93,7 +95,7 @@ fn dot(a: V3, b: V3) -> f64 {
 fn sub(a: V3, b: V3) -> V3 {
     [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
 }
-fn on(a: V3, b: V3, k: f64) -> V3 {
+pub(super) fn on(a: V3, b: V3, k: f64) -> V3 {
     [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k]
 }
 fn cross(a: V3, b: V3) -> V3 {
@@ -102,7 +104,7 @@ fn cross(a: V3, b: V3) -> V3 {
 fn len(a: V3) -> f64 {
     dot(a, a).sqrt()
 }
-fn unit(a: V3) -> Option<V3> {
+pub(super) fn unit(a: V3) -> Option<V3> {
     let l = len(a);
     (l > num!(guard.direction.solids)).then(|| a.map(|x| x / l))
 }
@@ -196,7 +198,7 @@ impl Array {
 
 // ---------------------------------------------------------------- the rows of an array
 
-fn node(name: String, parent: Option<usize>, kind: Kind, pose: Pose) -> Node {
+pub(super) fn node(name: String, parent: Option<usize>, kind: Kind, pose: Pose) -> Node {
     Node { name, parent, kind, shown: true, shift: pose.1, turn: pose.0, fixed: None, joined: vec![], folder: true, item: 0 }
 }
 
@@ -662,7 +664,7 @@ impl Project {
 
     /// a line about an array or a negative body was carried out: the bodies are made, and when a cut cannot be made,
     /// a member cuts nothing or has no place, everything is put back and the line refused. `rows`: whose cuts are looked at
-    fn proved(&mut self, was: Was, before: &HashMap<String, String>, label: &str) -> Result<(), String> {
+    pub(super) fn proved(&mut self, was: Was, before: &HashMap<String, String>, label: &str) -> Result<(), String> {
         self.number_parts();
         self.sync_arrays();
         self.sync_items();
@@ -809,9 +811,10 @@ fn negative_that_works(refusal: String, given: &[String], part: &str) -> String 
 
 /// tools of one kind that stand clear of each other become ONE body of several shells: the part is cut once and not n
 /// times (200 round holes in a plate: 1.5 s instead of a minute). Tools that come near each other stay apart
-pub(super) fn together(how: char, tools: Vec<crate::model::Tool>) -> Vec<crate::model::Tool> {
-    if how != 'c' || tools.len() < 2 || tools.iter().any(|t| t.2.is_some()) {
-        return tools;
+/// Beside each: the holes by numbers it is made of (holes.rs)
+pub(super) fn together(how: char, tools: Vec<(crate::model::Tool, Option<Bore>)>) -> Vec<(crate::model::Tool, Vec<Bore>)> {
+    if how != 'c' || tools.len() < 2 || tools.iter().any(|t| t.0.2.is_some()) {
+        return tools.into_iter().map(|(t, b)| (t, b.into_iter().collect())).collect();
     }
     // (the triangles lie inside a round body by up to their chord: so much room is left)
     #[allow(dead_code)] const CHORD: f64 = cadaster_kernel::numbers::DEFAULT.mesh.chord.model_chord;
@@ -819,18 +822,20 @@ pub(super) fn together(how: char, tools: Vec<crate::model::Tool>) -> Vec<crate::
         b.mesh(num!(mesh.chord.model_chord)).points.iter().fold(([f64::MAX; 3], [f64::MIN; 3]), |m, p| ([0, 1, 2].map(|k| m.0[k].min(p[k])), [0, 1, 2].map(|k| m.1[k].max(p[k]))))
     };
     let clear = |a: &(V3, V3), b: &(V3, V3)| (0..3).any(|k| a.1[k] + 3.0 * num!(mesh.chord.model_chord) < b.0[k] || b.1[k] + 3.0 * num!(mesh.chord.model_chord) < a.0[k]);
-    let mut groups: Vec<(Vec<(V3, V3)>, Body)> = vec![];
-    for (_, body, _) in tools {
+    let mut groups: Vec<(Vec<(V3, V3)>, Body, Vec<Bore>)> = vec![];
+    for ((_, body, _), bore) in tools {
         let own = boxed(&body);
-        match groups.iter_mut().find(|g| g.0.iter().all(|b| clear(b, &own))) {
+        // (all of a group are holes by numbers, or none: where one gets longer all of them are made anew)
+        match groups.iter_mut().find(|g| g.2.is_empty() == bore.is_none() && g.0.iter().all(|b| clear(b, &own))) {
             Some(g) => {
                 g.0.push(own);
                 crate::model::put_beside(&mut g.1, &body);
+                g.2.extend(bore);
             }
-            None => groups.push((vec![own], body)),
+            None => groups.push((vec![own], body, bore.into_iter().collect())),
         }
     }
-    groups.into_iter().map(|g| (how, g.1, None)).collect()
+    groups.into_iter().map(|g| ((how, g.1, None), g.2)).collect()
 }
 
 /// a tool with rounded mouths as what the kernel can cut today: the same holes without the collar, and the edges that
@@ -1015,8 +1020,8 @@ const FORM_ARRAY: Form = Form {
 
 const FORM_NEGATIVE: Form = Form {
     cmd: "negative",
-    example: "negative row Pin of Plate   or   negative row Pin off   or   negative hole diameter 6 depth 12 mouth fillet 2 at 10 0 8   or   negative hole diameter 6 through countersink_diameter 12 countersink_angle 90 at 10 0 8   (row: the selected rows, of: the active part when left out)",
-    names: &[("row", REST), ("of", REST), ("off", 0), ("hole", 0), ("diameter", 1), ("depth", 1), ("through", 0), ("countersink_diameter", 1), ("countersink_angle", 1), ("counterbore_diameter", 1), ("counterbore_depth", 1), ("mouth", 2), ("bottom", REST), ("at", 3), ("normal", 3), ("name", REST), (pairs::EXACT, 0)],
+    example: "negative row Pin of Plate   or   negative row Pin off   or   negative hole diameter 6 depth 12 mouth fillet 2 at 10 0 8   or   negative hole diameter 6 through countersink_diameter 12 countersink_angle 90 at 10 0 8   or, other numbers for a hole that is there,   negative change row \"Hole D6.1\" diameter 7   (row: the selected rows, of: the active part when left out)",
+    names: &[("row", REST), ("of", REST), ("off", 0), ("hole", 0), ("diameter", 1), ("depth", 1), ("through", 0), ("countersink_diameter", 1), ("countersink_angle", 1), ("counterbore_diameter", 1), ("counterbore_depth", 1), holes::MOUTH, ("bottom", REST), ("at", 3), ("normal", 3), ("name", REST), (pairs::EXACT, 0), holes::CHANGE],
     repeat: &["row"],
     text: &["row", "of", "mouth", "bottom", "name"],
 };
@@ -1117,20 +1122,21 @@ pub(crate) fn line(cmd: &str, args: &[String], c: &Ctx) -> Result<Norm, String> 
 }
 
 fn negative_line(f: &'static Form, p: &Pairs, mut o: Out, c: &Ctx) -> Result<Norm, String> {
+    if p.has("change") {
+        return holes::change_line(f, p, o, c);
+    }
     let hole = p.has("hole");
-    let shape = ["diameter", "depth", "through", "countersink_diameter", "countersink_angle", "counterbore_diameter", "counterbore_depth", "mouth", "bottom", "at", "normal"];
+    let shape = holes::SHAPE;
     if hole {
         if p.has("row") || p.has("off") {
-            return Err(pairs::refuse(f, "hole makes a new body: row and off do not go with it"));
+            return Err(pairs::refuse(f, "hole makes a new body: row and off do not go with it (other numbers for a hole that is there: negative change row \"Hole D6.1\" diameter 7)"));
         }
         if !p.has("diameter") {
             return Err(pairs::refuse(f, "diameter is missing"));
         }
-        if p.has("depth") == p.has("through") {
-            return Err(pairs::refuse(f, if p.has("depth") { "depth and through together: give one of them" } else { "depth is missing (or through: right through the part)" }));
-        }
-        if p.has("through") && p.has("bottom") && p.one("bottom") != Some("flat") {
-            return Err(pairs::refuse(f, "a hole right through has no bottom"));
+        holes::fits(f, p)?;
+        if !p.has("depth") && !p.has("through") {
+            return Err(pairs::refuse(f, "depth is missing (or through: right through the part)"));
         }
         // one mouth, whole
         let pairs_of = [("countersink_diameter", "countersink_angle"), ("counterbore_diameter", "counterbore_depth")];
@@ -1138,9 +1144,6 @@ fn negative_line(f: &'static Form, p: &Pairs, mut o: Out, c: &Ctx) -> Result<Nor
             if p.has(a) != p.has(b) {
                 return Err(pairs::refuse(f, &format!("{} is missing: {a} and {b} go together", if p.has(a) { b } else { a })));
             }
-        }
-        if [p.has("mouth"), p.has("countersink_diameter"), p.has("counterbore_diameter")].iter().filter(|x| **x).count() > 1 {
-            return Err(pairs::refuse(f, "mouth, countersink and counterbore: give one of them"));
         }
         o.put("hole", vec![]);
         if let Some(v) = p.get("name") {
@@ -1175,15 +1178,19 @@ fn negative_line(f: &'static Form, p: &Pairs, mut o: Out, c: &Ctx) -> Result<Nor
     Ok(Norm { pos: n.canon.clone(), ..n })
 }
 
+pub(super) fn asked_negative(line: &str) -> Result<Pairs, String> {
+    asked(&FORM_NEGATIVE, line)
+}
+
 fn asked(f: &'static Form, canon: &str) -> Result<Pairs, String> {
     pairs::parse(f, &pairs::tokens(canon)[1..])
 }
 
-fn number(p: &Pairs, name: &str) -> Option<f64> {
+pub(super) fn number(p: &Pairs, name: &str) -> Option<f64> {
     p.one(name).map(pairs::value)
 }
 
-fn point(p: &Pairs, name: &str) -> Option<V3> {
+pub(super) fn point(p: &Pairs, name: &str) -> Option<V3> {
     p.get(name).filter(|v| v.len() == 3).map(|v| [0, 1, 2].map(|k| pairs::value(&v[k])))
 }
 
@@ -1511,6 +1518,7 @@ impl Project {
             }
         }
         self.arrays_renamed(&old, &new);
+        self.bores_renamed(&old, &new);
         self.hands.relabelled(&old, &new);
     }
 
@@ -1691,6 +1699,9 @@ impl Project {
         if p.has("hole") {
             return self.negative_hole(&p, was, &before);
         }
+        if p.has("change") {
+            return self.change_hole(&p, was, &before);
+        }
         let words: Vec<String> = p.items.iter().filter(|i| i.0 == "row").flat_map(|i| i.1.iter().map(|w| w.trim_matches('"').to_string())).collect();
         let mut tools = vec![];
         for w in &words {
@@ -1717,7 +1728,7 @@ impl Project {
         self.negative_of(&tools, part, was, &before)
     }
 
-    fn negative_of(&mut self, tools: &[usize], part: usize, was: Was, before: &HashMap<String, String>) -> Result<String, String> {
+    pub(super) fn negative_of(&mut self, tools: &[usize], part: usize, was: Was, before: &HashMap<String, String>) -> Result<String, String> {
         let part = self.owner(part);
         let name = self.nodes[part].name.clone();
         if !matches!(self.nodes[part].kind, Kind::Part(_)) || self.is_sketch(part) {
@@ -1773,111 +1784,6 @@ impl Project {
         };
         Ok(format!("{} take{} material away from {name} now: {volume:.3} mm3 are left of it; {} still {}: move, change or repeat {}, and {name} follows (negative row \"{}\" off ends it){hidden}", given.join(", "), if one { "s" } else { "" }, if one { "it is" } else { "they are" }, if one { "a row of its own" } else { "rows of their own" }, if one { "it" } else { "them" }, given[0]))
     }
-
-    /// how far a hole goes that leaves the part on its other side: past the last point of the body along its way
-    fn way_through(&self, part: usize, p: &Pairs) -> Result<f64, String> {
-        let at = point(p, "at").ok_or("negative hole: at is missing")?;
-        let v = point(p, "normal").and_then(unit).ok_or("negative hole: normal is the way out of the hole and has a length")?;
-        let part = self.owner(part);
-        // (the pose and the body of the part itself: the placed ones are old while a file is read)
-        let (t, s) = self.pose_of(part);
-        let body = self.nodes[part].kind.part().and_then(|d| d.part.as_ref()).ok_or(format!("negative hole: {} has no body", self.nodes[part].name))?;
-        let far = body.points.iter().map(|q| {
-            let q = apply(&t, *q);
-            -dot(sub([0, 1, 2].map(|k| q[k] + s[k]), at), v)
-        }).fold(0.0, f64::max);
-        match far > num!(length.contact.sheet_app) {
-            true => Ok((far * num!(output.rounding.model_edge_line)).ceil() / num!(output.rounding.model_edge_line) + 1.0),
-            false => Err(format!("negative hole: there is no material of {} behind its mouth: is the normal the way OUT of the hole?", self.nodes[part].name)),
-        }
-    }
-
-    /// `negative hole ...`: a part of revolution with the shape of the hole, and the hole it cuts
-    fn negative_hole(&mut self, p: &Pairs, was: Was, before: &HashMap<String, String>) -> Result<String, String> {
-        let part = self.find(p.get("of").map_or("", |v| v[0].trim_matches('"')))?;
-        let above = |name: &str| number(p, name).filter(|v| *v > 0.0).ok_or(format!("negative hole: {name} is a length in mm above 0"));
-        let r = above("diameter")? / 2.0;
-        let depth = if p.has("through") { self.way_through(part, p)? } else { above("depth")? };
-        let mouth = match p.get("mouth").map(|v| (v[0].as_str(), pairs::value(&v[1]))) {
-            None => None,
-            Some((w @ ("fillet" | "chamfer"), s)) if s > 0.0 && s < depth => Some((w == "fillet", s)),
-            Some((w, _)) => return Err(format!("negative hole: mouth {w}: it is mouth fillet <mm> or mouth chamfer <mm>, above 0 and less than the depth")),
-        };
-        let sunk = sunk_mouth(p, r, depth)?;
-        let bottom = p.get("bottom").map(|v| v.iter().map(String::as_str).collect::<Vec<_>>()).unwrap_or(vec!["flat"]);
-        let tip = match bottom[..] {
-            ["flat"] => 0.0,
-            ["cone", deg] if (1.0..180.0).contains(&pairs::value(deg)) => r / (pairs::value(deg).to_radians() / 2.0).tan(),
-            _ => return Err(String::from("negative hole: bottom is flat, or cone <deg> (the angle of the tip of the drill: cone 118)")),
-        };
-        let at = point(p, "at").ok_or("negative hole: at is missing")?;
-        let v = point(p, "normal").and_then(unit).ok_or("negative hole: normal is the way out of the hole and has a length")?;
-        // a sketch through the axis: its vertical line is the axis, zero is the mouth. Above the mouth the body goes on
-        // a little, so that it cuts through the face and does not end on it
-        let over = 1.0;
-        let n = |x: f64| format!("{x}");
-        let mut line = String::from("poly points");
-        if tip > 0.0 {
-            line += &format!(" 0 {}", n(-depth - tip));
-        } else {
-            line += &format!(" 0 {}", n(-depth));
-        }
-        line += &format!(" {} {}", n(r), n(-depth));
-        line += &match mouth {
-            None if sunk.is_some() => sunk.unwrap_or_default(),
-            None => format!(" {} {over}", n(r)),
-            Some((true, s)) => format!(" {} {} arc {} 0 around {} {} right points {} {over}", n(r), n(-s), n(r + s), n(r + s), n(-s), n(r + s)),
-            Some((false, s)) => format!(" {} {} {} 0 {} {over}", n(r), n(-s), n(r + s), n(r + s)),
-        };
-        line += &format!(" 0 {over}");
-        let seed = if v[0].abs() < 0.9 { [1.0, 0.0, 0.0] } else { [0.0, 1.0, 0.0] };
-        let u = unit(on(seed, v, -dot(seed, v))).ok_or("negative hole: normal")?;
-        let frame = Frame { o: at, u, v, n: cross(u, v) };
-        let name = match p.get("name").map(|n| n.iter().map(|w| w.trim_matches('"')).collect::<Vec<_>>().join(" ")) {
-            Some(n) => self.given(&n, p.has(pairs::EXACT), None),
-            None => self.made_name(&format!("Hole D{}", short(2.0 * r))),
-        };
-        let mut doc = Doc::new(&name, frame, "a plane of its own");
-        (doc.default_height, doc.quality) = (self.height, self.quality);
-        doc.run(&line)?;
-        doc.run("revolve")?;
-        // it lies beside the part it cuts
-        let (active, open) = (self.part, self.open);
-        let parent = self.nodes[self.owner(part)].parent.filter(|&h| matches!(self.nodes[h].kind, Kind::Assembly) && self.member_of(h).is_none());
-        let above = parent.map_or((ID, [0.0; 3]), |h| self.pose_of(h));
-        self.nodes.push(node(name.clone(), parent, Kind::Part(Box::new(doc)), seen_from(&above, &(ID, [0.0; 3]))));
-        (self.part, self.open) = (active, open);
-        let tool = self.nodes.len() - 1;
-        match self.negative_of(&[tool], part, was.clone(), before) {
-            Ok(said) => Ok(format!("new part {name}: {said}")),
-            Err(e) => {
-                self.put_back(was);
-                Err(e)
-            }
-        }
-    }
-}
-
-/// the mouth of a hole with a countersink or a counterbore, as the points of its outline from the wall of the hole up through the
-/// face; None: it has neither
-fn sunk_mouth(p: &Pairs, r: f64, depth: f64) -> Result<Option<String>, String> {
-    let over = 1.0;
-    let wide = |name: &str| number(p, name).filter(|d| d / 2.0 > r).map(|d| d / 2.0).ok_or(format!("negative hole: {name} is larger than the diameter of the hole ({} mm)", short(2.0 * r)));
-    if p.has("countersink_diameter") {
-        let big = wide("countersink_diameter")?;
-        let deg = number(p, "countersink_angle").filter(|a| *a >= 1.0 && *a < 180.0).ok_or("negative hole: countersink_angle is the whole angle of the cone in degrees, 1 to below 180 (a countersunk screw: 90)")?;
-        let s = (big - r) / (deg.to_radians() / 2.0).tan();
-        if s >= depth {
-            return Err(format!("negative hole: the countersink would be {} mm deep and the hole is {} mm: a larger angle, a smaller diameter or a deeper hole", short((s * num!(output.rounding.model_edge_line)).round() / num!(output.rounding.model_edge_line)), short(depth)));
-        }
-        return Ok(Some(format!(" {r} {} {big} 0 {big} {over}", -s)));
-    }
-    if p.has("counterbore_diameter") {
-        let big = wide("counterbore_diameter")?;
-        let deep = number(p, "counterbore_depth").filter(|d| *d > 0.0 && *d < depth).ok_or(format!("negative hole: counterbore_depth is above 0 and less than the hole ({} mm)", short(depth)))?;
-        return Ok(Some(format!(" {r} {} {big} {} {big} {over}", -deep, -deep)));
-    }
-    Ok(None)
 }
 
 inner_fields!(Array { source, way, count, skip, labels, first });

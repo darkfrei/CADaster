@@ -2,6 +2,36 @@
 
 All notable changes to CADaster, newest version first. Russian version: [CHANGELOG.ru.md](CHANGELOG.ru.md).
 
+## 0.0.117
+
+Holes and cuts that hold when a person changes his mind; Open opens.
+
+### Fixed
+- **A plate with through holes made thicker closed the holes without a word.** A hole made "through" and a cut made with the switch
+  Through now go right through the part whatever it becomes (an earlier step made thicker or thinner, a moved face, material added under
+  the hole or over its mouth, an applied hole). A countersink, a counterbore, a rounded or chamfered mouth stays on its face.
+- Deleting the row of a hole left a false alarm for ever ("NOT cut as it should be" on Save STEP, "UNFINISHED" on every open). The part is
+  whole again there, and files saved in that state open clean.
+- The numbers of a hole could not be changed (its step opened a Revolve panel). Right click the hole > More > Step 1 opens the panel Hole
+  with its numbers; the hole stays where it is and its name follows the diameter.
+- A pull of shapes that cross each other left pieces out, and the view did not show which. Crossing outlines are one shape; what a pull
+  takes is filled in the colour of what it does, and a click on a region takes it or leaves it out.
+- File > Open on a project that is not empty added the file as a second copy on top. It opens in place of the project and asks first when
+  there is work that is in no file. The same for a dropped file and for a second start while the window is open.
+
+### Added
+- `extrude cut through`: a cut right through the part, measured each time the part is made; no height is kept.
+- `negative change row "Hole D6.1" diameter 7 [depth ..|through] [mouth ..] [at ..]`: other numbers for a hole that is there.
+- `open file x.cdf replace`: in place of the open project, without a question.
+- Insert takes project files as well as saved parts.
+- Settings `colors.region_add`, `colors.region_cut`.
+
+### Changed
+- An older file whose through hole had been closed by a later change opens with the hole open; an older file whose countersunk plate got
+  thinner has the countersink on the face. Cuts with a height and applied steps of older files give what they gave.
+- The answer of `open file x.cdf` begins "added to the project from x.cdf: ..."; the history of a hole says "hole D6 through".
+- Not solved: a hole with a depth in a plate that gets thicker on its mouth side still ends as a closed hollow inside the part.
+
 ## 0.0.116
 
 The new ways of Line, as a person met them in the real window.

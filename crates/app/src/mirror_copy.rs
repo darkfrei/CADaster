@@ -110,7 +110,7 @@ impl Project {
                 }
             };
             // (its tools are handed over anew: the ones of the original stand on the other side)
-            d.set_tools(vec![], vec![], None);
+            d.set_tools(vec![], vec![], vec![], None);
             // (it is no model of a library any more: rows of the same model share one body)
             d.model = None;
             d.set_mirror(plane)?;

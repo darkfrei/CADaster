@@ -2,12 +2,14 @@
 //   - IN THIS PART: a click on a flat face puts it there; its distances from two straight edges of the face stand in two fields
 //     and can be typed; diameter, depth or right through, and the mouth: plain, countersink, counterbore, rounded, chamfered. OK
 //     sends `negative hole ...`: a negative body that can be moved, changed and repeated (Array) afterwards;
+//   - A HOLE THAT IS THERE: its step in the right-click menu opens the same panel with the numbers it was made with; what is changed goes
+//     into `negative change row ...` (holes.rs), the row stays what it is and where it is;
 //   - CARRIED: a hole the active part cuts into the OTHERS wherever it stands, as a bolt does (`hole ...`), or none any more.
 // Nothing here changes the model before OK. The thin lines in the view show the place, the size and the two distances.
 use crate::app::{App, Sel};
 use crate::doc::short;
 use crate::panels::{self, Panel};
-use crate::project::{self, Kind};
+use crate::project::{self, Kind, Mouth};
 use crate::view::Canvas;
 
 type V3 = [f64; 3];
@@ -74,6 +76,22 @@ pub(crate) struct Holing {
     now: What,
     fresh: bool,
     pub spot: Option<Spot>,
+    /// a hole that is there is changed: its row, and what the panel began with
+    change: Option<Before>,
+}
+
+/// what a hole was when its panel was opened
+#[derive(Clone, Debug)]
+struct Before {
+    row: String,
+    /// the part it is in
+    part: usize,
+    through: bool,
+    tip: bool,
+    mouth: usize,
+    values: Vec<(What, String)>,
+    at: V3,
+    normal: V3,
 }
 
 impl Holing {
@@ -122,7 +140,7 @@ pub(crate) static PANEL: Panel = Panel {
     name: "hole",
     opens: |_, c| c == KEY,
     open: |app, _| app.hole_open(),
-    title: |app| Some((String::from("Hole"), if app.holing().is_some_and(|h| h.carried) { "hole" } else { "negative" })),
+    title: |app| Some((app.hole_title(), if app.holing().is_some_and(|h| h.carried) { "hole" } else { "negative" })),
     tall: |app| app.holing().map(|h| TOP + h.fields().len() as f64 * gn!(panel.field_row) + 56.0),
     shows_typed: true,
     accept: App::hole_ok,
@@ -169,6 +187,10 @@ fn plain(v: f64) -> f64 {
     (v * num!(output.rounding.window_plain)).round() / num!(output.rounding.window_plain) + 0.0
 }
 
+fn three(v: V3) -> String {
+    v.map(|x| plain(x).to_string()).join(" ")
+}
+
 impl Side {
     /// how far a point of the face lies from the line, into the face
     fn far(&self, p: V3) -> f64 {
@@ -194,7 +216,7 @@ impl App {
         (self.face, self.picks) = (face, row);
         let v = |w: What, n: f64| (w, short(n));
         let values = vec![v(What::Diameter, 6.0), v(What::Depth, 10.0), v(What::From, 0.0), v(What::Sink, 12.0), v(What::Angle, 90.0), v(What::Bore, 11.0), v(What::BoreDepth, 4.0), v(What::Round, 1.0)];
-        panels::open(self, &PANEL, Holing { carried: false, through: true, tip: false, mouth: 0, values, now: What::Diameter, fresh: true, spot: None });
+        panels::open(self, &PANEL, Holing { carried: false, through: true, tip: false, mouth: 0, values, now: What::Diameter, fresh: true, spot: None, change: None });
         self.note = String::from("hole: click the place on a flat face, then type the numbers (Tab: the next one); Enter makes it, Esc cancels");
         if let Some((node, tri)) = face {
             // from the menu of a face: where the mouse is, when that lies on it, else the middle of the face
@@ -220,6 +242,11 @@ impl App {
     /// the hole goes to this point of a flat face: its two nearest straight edges that are not parallel give the distances,
     /// which are rounded to 0.5 mm while the mouse snaps
     fn hole_at(&mut self, node: usize, tri: usize, p: V3) {
+        self.hole_place(node, tri, p, false);
+    }
+
+    // `exact`: a hole that is there, its distances are what they are
+    fn hole_place(&mut self, node: usize, tri: usize, p: V3, exact: bool) {
         let Some(f) = self.face_frame(node, tri) else {
             self.note = String::from("! hole: this face is round: click a flat one (a hole across a round face: sketch it, or move a hole of a flat face there)");
             return;
@@ -241,7 +268,7 @@ impl App {
             (Some(a), Some(b)) => ([a, b], true),
             _ => ([Side { at: middle, along: f.v, inward: f.u }, Side { at: middle, along: f.u, inward: f.v }], false),
         };
-        let snap = self.snapping && !self.steps_off();
+        let snap = self.snapping && !self.steps_off() && !exact;
         let mut far = sides.map(|s| s.far(p));
         if snap {
             far = far.map(|v| (v / 0.5).round() * 0.5);
@@ -249,13 +276,16 @@ impl App {
             if !edges && far.iter().all(|v| v.abs() * self.view.scale(self.size.0, self.size.1) <= self.set.n("sketch.snap_pixels")) {
                 far = [0.0; 2];
             }
-        } else {
+        } else if !exact {
             far = far.map(|v| (v / num!(output.rounding.window_hole_at)).round() * num!(output.rounding.window_hole_at));
         }
         let Some(h) = self.panel.get_mut::<Holing>() else { return };
         h.spot = Some(Spot { node, normal: f.n, at: p, sides, edges });
         h.put(What::One, short(far[0]));
         h.put(What::Two, short(far[1]));
+        if exact {
+            return;
+        }
         self.hole_follow();
         self.note = String::from("hole: type the distances (Tab goes to them), or click another place; Enter makes it");
     }
@@ -317,6 +347,111 @@ impl App {
         s.at = on(on(a.at, a.inward, x), b.inward, y);
     }
 
+    /// the step of a hole that is there: the panel with the numbers it was made with. A mouth on a face that has moved stands where the face
+    /// is now
+    pub(crate) fn hole_change_open(&mut self, node: usize) {
+        let row = self.project.owner(node);
+        let (Some(b), name) = (self.project.bore_now(row), self.project.nodes[row].name.clone()) else { return };
+        let Some(part) = self.project.at_label(&b.of).filter(|&k| self.part_of(k).is_some()) else {
+            self.note = format!("! {name} is in no part now: its numbers are changed by the command negative change row \"{name}\" diameter ...");
+            return;
+        };
+        panels::leave(self);
+        self.pick_in_view();
+        self.picked = Some(node);
+        let v = |w: What, n: f64| (w, short(n));
+        let mut values = vec![v(What::Diameter, b.diameter), v(What::Depth, if b.through { 10.0 } else { b.depth }), v(What::From, 0.0), v(What::Sink, 2.0 * b.diameter), v(What::Angle, 90.0), v(What::Bore, 2.0 * b.diameter), v(What::BoreDepth, b.diameter / 2.0), v(What::Round, 1.0)];
+        let (mouth, own) = match b.mouth {
+            Mouth::Plain => (0, vec![]),
+            Mouth::Sink(d, a) => (1, vec![(What::Sink, d), (What::Angle, a)]),
+            Mouth::Step(d, h) => (2, vec![(What::Bore, d), (What::BoreDepth, h)]),
+            Mouth::Fillet(r) => (3, vec![(What::Round, r)]),
+            Mouth::Chamfer(s) => (4, vec![(What::Round, s)]),
+        };
+        for (w, n) in own {
+            values.iter_mut().filter(|x| x.0 == w).for_each(|x| x.1 = short(n));
+        }
+        let (at, normal, tip) = (b.frame.o, b.frame.v, b.tip > 0.0);
+        let side = |along: V3, inward: V3| Side { at, along, inward };
+        let spot = Spot { node: part, normal, at, sides: [side(b.frame.n, b.frame.u), side(b.frame.u, b.frame.n)], edges: false };
+        values.extend([v(What::One, 0.0), v(What::Two, 0.0)]);
+        panels::open(self, &PANEL, Holing { carried: false, through: b.through, tip, mouth, values, now: What::Diameter, fresh: true, spot: Some(spot), change: None });
+        if let Some(tri) = self.face_round_mouth(part, at, normal) {
+            self.hole_place(part, tri, at, true);
+        }
+        if let Some(h) = self.panel.get_mut::<Holing>() {
+            h.change = Some(Before { row: name.clone(), part, through: h.through, tip, mouth, values: h.values.clone(), at, normal });
+        }
+        self.note = format!("{name}, {}: type other numbers (Tab: the next one), or click another place in its part; Enter changes it, Esc cancels", b.words());
+    }
+
+    // the flat face of a part that a hole with this mouth begins in: the triangle of it that is nearest
+    fn face_round_mouth(&self, node: usize, at: V3, normal: V3) -> Option<usize> {
+        let p = self.part_of(node)?;
+        let near = |t: &[u32; 3]| t.iter().map(|k| sub(p.points[*k as usize], at)).map(|d| dot(d, d)).fold(f64::MAX, f64::min);
+        let lies = |t: usize| self.face_frame(node, t).is_some_and(|f| dot(f.n, normal) > 1.0 - num!(angle.parallel.model) && dot(sub(at, f.o), f.n).abs() < num!(length.lies_on.model));
+        let mut all: Vec<(f64, usize)> = p.triangles.iter().enumerate().map(|(k, t)| (near(t), k)).collect();
+        all.sort_by(|a, b| a.0.total_cmp(&b.0));
+        all.into_iter().map(|x| x.1).find(|t| lies(*t))
+    }
+
+    fn hole_title(&self) -> String {
+        self.holing().and_then(|h| h.change.as_ref()).map_or(String::from("Hole"), |b| b.row.clone())
+    }
+
+    // `negative change ...` with what the panel says now and did not say when it was opened
+    fn hole_change_command(&self, h: &Holing, b: &Before, mouth: &str) -> Result<String, String> {
+        let was = |w: What| b.values.iter().find(|v| v.0 == w).map_or("", |v| &v.1);
+        let same = |w: What| h.text(w) == was(w);
+        let mut line = String::new();
+        let size = |w: What| h.number(w).filter(|v| *v > 0.0).ok_or_else(|| format!("hole: {} is a number above 0", h.fields().iter().find(|f| f.0 == w).map_or("the size", |f| f.1)));
+        if !same(What::Diameter) {
+            line += &format!(" diameter {}", size(What::Diameter)?);
+        }
+        if h.through != b.through || !h.through && !same(What::Depth) {
+            line += &if h.through { String::from(" through") } else { format!(" depth {}", size(What::Depth)?) };
+        }
+        let of_mouth: &[What] = [&[][..], &[What::Sink, What::Angle], &[What::Bore, What::BoreDepth], &[What::Round], &[What::Round]][h.mouth];
+        if h.mouth != b.mouth || of_mouth.iter().any(|w| !same(*w)) {
+            line += if mouth.is_empty() { " mouth plain" } else { mouth };
+        }
+        if !h.through && h.tip != (b.tip && !b.through) {
+            line += if h.tip { " bottom cone 118" } else { " bottom flat" };
+        }
+        if let Some(s) = &h.spot {
+            // (the texts of the two distances are rounded: only another text, or a click, is another place)
+            let far = sub(s.at, b.at);
+            if !same(What::One) || !same(What::Two) || dot(far, far).sqrt() > num!(length.lies_on.model) || dot(s.normal, b.normal) < 1.0 - num!(angle.parallel.model) {
+                let (of, at, normal) = self.hole_stands(s)?;
+                if of != b.part {
+                    return Err(format!("hole: {} stays in {}: a hole in another part is a new one", b.row, self.project.nodes[b.part].name));
+                }
+                line += &format!(" at {} normal {}", three(at), three(normal));
+            }
+        }
+        match line.is_empty() {
+            true => Err(format!("hole: nothing is changed in {}: type another number, or Esc", b.row)),
+            false => Ok(format!("negative change row \"{}\"{line}", b.row)),
+        }
+    }
+
+    /// the part that is cut at this place, and the place there (an instance stands elsewhere than the part it repeats, and that one is cut)
+    fn hole_stands(&self, s: &Spot) -> Result<(usize, V3, V3), String> {
+        if s.node >= self.project.nodes.len() {
+            return Err(String::from("hole: the part is gone: click a face again"));
+        }
+        let of = self.project.owner(s.node);
+        let (mut at, mut normal) = (s.at, s.normal);
+        if of != s.node {
+            let ((t, p), (u, q)) = (self.project.pose_of(s.node), self.project.pose_of(of));
+            let own = project::apply(&project::back(&t), sub(at, p));
+            let r = project::apply(&u, own);
+            at = [0, 1, 2].map(|k| r[k] + q[k]);
+            normal = project::apply(&u, project::apply(&project::back(&t), normal));
+        }
+        Ok((of, at, normal))
+    }
+
     /// the one command the panel stands for
     pub(crate) fn hole_command(&self) -> Result<String, String> {
         let h = self.holing().ok_or("no hole panel is open")?;
@@ -334,24 +469,14 @@ impl App {
             let to = h.number(What::Depth).filter(|t| *t > from).ok_or("hole: To is a number above From")?;
             return Ok(format!("hole diameter {d} from {from} to {to}{mouth}"));
         }
+        if let Some(b) = &h.change {
+            return self.hole_change_command(h, b, &mouth);
+        }
         let s = h.spot.as_ref().ok_or("hole: click its place on a flat face first")?;
-        if s.node >= self.project.nodes.len() {
-            return Err(String::from("hole: the part is gone: click a face again"));
-        }
-        // an instance stands elsewhere than the part it repeats, and that one is cut
-        let of = self.project.owner(s.node);
-        let (mut at, mut normal) = (s.at, s.normal);
-        if of != s.node {
-            let ((t, p), (u, q)) = (self.project.pose_of(s.node), self.project.pose_of(of));
-            let own = project::apply(&project::back(&t), sub(at, p));
-            let r = project::apply(&u, own);
-            at = [0, 1, 2].map(|k| r[k] + q[k]);
-            normal = project::apply(&u, project::apply(&project::back(&t), normal));
-        }
+        let (of, at, normal) = self.hole_stands(s)?;
         let deep = if h.through { String::from("through") } else { format!("depth {}", above(What::Depth)?) };
         let tip = if h.tip && !h.through { " bottom cone 118" } else { "" };
-        let nums = |v: V3| v.map(|x| plain(x).to_string()).join(" ");
-        Ok(format!("negative hole diameter {d} {deep}{mouth}{tip} at {} normal {} of {}", nums(at), nums(normal), self.project.name_of(of)))
+        Ok(format!("negative hole diameter {d} {deep}{mouth}{tip} at {} normal {} of {}", three(at), three(normal), self.project.name_of(of)))
     }
 
     fn hole_ok(&mut self) {
@@ -410,6 +535,10 @@ impl App {
         let Some(h) = self.holing() else { return vec![] };
         let (x, y) = panels::corner(self);
         let mut v = vec![(x + 8.0, y + KINDS_AT, 115.0, 22.0, Box4::Kind(false)), (x + 127.0, y + KINDS_AT, 115.0, 22.0, Box4::Kind(true))];
+        if h.change.is_some() {
+            // (a hole that is there stays the kind it is)
+            v.clear();
+        }
         let fields = h.fields();
         for (k, f) in fields.iter().enumerate() {
             v.push((x + 130.0, y + TOP + k as f64 * gn!(panel.field_row), 108.0, 22.0, Box4::Field(f.0)));
@@ -469,7 +598,11 @@ impl App {
         let fields = h.fields();
         let tall = TOP + fields.len() as f64 * gn!(panel.field_row) + 56.0;
         self.panel_box(c, x, y, tall);
-        self.head_paint(c, x, y, gn!(panel.width) - 2.0, "Hole");
+        self.head_paint(c, x, y, gn!(panel.width) - 2.0, &self.hole_title());
+        if h.change.is_some() {
+            let part = h.spot.as_ref().and_then(|s| self.project.nodes.get(s.node)).map_or("", |n| &n.name);
+            c.letters(x as isize + 10, (y + KINDS_AT) as isize + 4, &crate::letters::fit_dots(&format!("a hole in {part}: other numbers"), gn!(panel.width) - 20.0), col("text_dim"));
+        }
         let now = if fields.iter().any(|f| f.0 == h.now) { h.now } else { What::Diameter };
         for (bx, by, bw, bh, what) in self.hole_boxes() {
             let (label, lit) = match what {

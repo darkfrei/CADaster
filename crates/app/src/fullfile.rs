@@ -385,8 +385,8 @@ impl App {
         Ok((n?, why))
     }
 
-    /// a project file of either kind is opened: into an empty project as the working project, into one that holds something as the
-    /// setting files.open_into says: added to it, or in its place. (Who asks is `open_project_file`; a typed line is not asked: added)
+    /// `open file` as a typed line: into an empty project as the working project, into one that holds something as the setting
+    /// files.open_into says: added to it, or in its place. (The window opens in place and asks: opening.rs)
     pub(crate) fn open_file(&mut self, path: &Path, name: &str) -> bool {
         // (code makes a project of its own: it is run again and again, and takes the place of what it made before)
         match self.project.nodes.is_empty() || crate::code::is_code(name) || self.set.s("files.open_into") == "replace" {
@@ -485,6 +485,7 @@ impl App {
         self.note = match read {
             Ok((n, why)) => {
                 self.project_name = path.file_stem().map(|n| n.to_string_lossy().into_owned());
+                self.is_in_file(path);
                 self.project.meshes_beside(path.parent().unwrap_or(Path::new("")));
                 let trouble = self.unfinished();
                 let bad = self.project.refused_now() > 0 || !trouble.is_empty() || why.as_ref().is_some_and(|w| w.bad);
@@ -526,6 +527,7 @@ impl App {
         };
         if done.is_ok() {
             self.project_name = path.file_stem().map(|n| n.to_string_lossy().into_owned());
+            self.is_in_file(path);
         }
         done.is_ok()
     }
@@ -538,7 +540,12 @@ impl App {
     /// `save file <name>` and `open file <name>`: a name without a folder lies in the folder projects beside the program
     /// (open looks in examples too)
     pub(crate) fn file_command(&mut self, word: &str, rest: &str) -> bool {
-        let example = if word == "save" { "save file cover.cdg   (.cdf: the formula; .cdg: with its bodies and a picture)" } else { "open file cover.cdg   (.cdf, .cdg, .cadaster, .txt)" };
+        let example = if word == "save" { "save file cover.cdg   (.cdf: the formula; .cdg: with its bodies and a picture)" } else { "open file cover.cdg   (.cdf, .cdg, .cadaster, .txt; to a project that holds something it is added)   or   open file cover.cdg replace   (in place of the open project)" };
+        // (the word stands behind the name, and a name in quotes may end with it)
+        let (rest, place) = match rest.strip_suffix("replace").filter(|r| word == "open" && r.ends_with([' ', '"'])).map(str::trim_end) {
+            Some(r) if r.len() > "file".len() => (r, true),
+            _ => (rest, false),
+        };
         let given = rest.strip_prefix("file").filter(|r| r.starts_with([' ', '='])).map(|r| r.trim_start_matches([' ', '=']).trim().trim_matches('"').trim());
         let Some(name) = given.filter(|n| !n.is_empty()) else {
             self.note = format!("! {word}: the name of the file is missing. It is: {example}");
@@ -569,7 +576,7 @@ impl App {
         match tried.iter().find(|p| p.is_file()) {
             Some(p) => {
                 let name = crate::stepin::ascii(&p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default());
-                self.open_file(&p.clone(), &name)
+                if place { self.open_in_place(&p.clone(), &name) } else { self.open_file(&p.clone(), &name) }
             }
             None => {
                 self.note = format!("! open: there is no file {name}{}. A STEP file is opened with step.open file ...", if bare { " in the folders projects and examples beside the program" } else { "" });

@@ -235,7 +235,7 @@ impl Project {
         let size = |p: &Project| p.doc_at(i).and_then(|d| d.part.as_ref()).map(|p| (p.volume, p.faces));
         let before = size(self);
         let done = match &mut self.nodes[i].kind {
-            Kind::Part(d) => d.join_steps(vec![(how, format!("a {cmd} ({})", what.trim_start_matches("through ")), body, None, vec![(ID, [0.0; 3])])]).map(|_| ()),
+            Kind::Part(d) => d.join_steps(vec![(how, format!("a {cmd} ({})", what.trim_start_matches("through ")), body, None, vec![(ID, [0.0; 3])], None)]).map(|_| ()),
             _ => Err(format!("{cmd}: {part} is not a part")),
         };
         let fine = done.and_then(|_| {

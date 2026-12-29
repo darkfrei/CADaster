@@ -11,7 +11,7 @@
 // holds something the kernel cannot hold exactly. Nothing in this file depends on the list of
 // surface kinds: a new kind comes through the same calls and gets its name from the kernel.
 use crate::doc::short;
-use crate::model::{Drill, Frame, How, Outline, Part, Shape, Tool, WORLD};
+use crate::model::{Drill, Frame, How, Outline, Part, Shape, WORLD};
 use crate::project::{Turn, ID};
 use cadaster_kernel as kernel;
 use kernel::{Body, Edge, Measured, Mesh, StepPart, StepRefusal, Surface};
@@ -719,7 +719,7 @@ impl ReadPart {
 /// change it. Every change is tried with the kernel; what the kernel refuses is refused here with
 /// its reason, and what it makes is checked before it is taken.
 #[allow(clippy::too_many_arguments)]
-pub fn build(read: &ReadPart, frame: &Frame, shapes: &[Shape], quality: [f64; 2], drills: &[Drill], tools: &[Tool], mirror: Option<(V3, V3)>) -> Result<Part, String> {
+pub fn build(read: &ReadPart, frame: &Frame, shapes: &[Shape], quality: [f64; 2], drills: &[Drill], tools: crate::project::Tools, mirror: Option<(V3, V3)>) -> Result<Part, String> {
     if shapes.is_empty() && drills.is_empty() && tools.is_empty() && mirror.is_none() && quality == read.quality {
         let mut p = read.ready.clone();
         p.stand_on(frame);
@@ -797,6 +797,7 @@ pub(crate) fn raw_plain(on: &Body, frame: &Frame, shapes: &[Shape], quality: [f6
         if s.outlines.is_empty() {
             return Err(String::from("nothing to extrude: draw a closed outline first"));
         }
+        let s = &*crate::pulling::right_through(&body, frame, s);
         if s.anywhere && s.how == How::Pull {
             body = crate::pulling::free_step(&body, frame, s, true, quality, notes)?;
             continue;

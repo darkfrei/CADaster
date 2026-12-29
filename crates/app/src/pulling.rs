@@ -543,6 +543,32 @@ fn nested(s: &crate::model::Shape) -> Vec<crate::model::FacePiece> {
     }).collect()
 }
 
+/// `extrude cut through`: the cut as deep as this body needs it, over what the cut takes. It is never less deep than its line says, and number for
+/// number what the line says where that is enough; None of its words: the shape as it is
+pub(crate) fn right_through<'a>(body: &cadaster_kernel::Body, frame: &Frame, s: &'a crate::model::Shape) -> std::borrow::Cow<'a, crate::model::Shape> {
+    use std::borrow::Cow;
+    let Some(both) = s.through.filter(|_| s.cut && s.how == How::Pull) else { return Cow::Borrowed(s) };
+    let taken: Vec<&Outline> = if s.pieces.is_empty() { s.outlines.iter().collect() } else { s.pieces.iter().map(|p| &p.outer.0).collect() };
+    let lines: Vec<Vec<[f64; 2]>> = taken.into_iter().map(crate::stepin::polygon).collect();
+    let Some((low, high)) = crate::project::Skin::of(body).and_then(|m| m.reach(frame, &s.frame, spread(&lines))) else { return Cow::Borrowed(s) };
+    // (the points of a mesh are the true ones but for the last digits)
+    let tidy = |v: f64| (v * num!(output.rounding.model_closed_words)).round() / num!(output.rounding.model_closed_words);
+    let (low, high, hair) = (tidy(low), tidy(high), num!(march.step.model_hair));
+    let mut out = s.clone();
+    match (s.anywhere, s.height < 0.0) {
+        (true, _) if both => {
+            let (from, to) = (if low < -hair { low } else { 0.0 }, if high > s.height + hair { high } else { s.height });
+            out.frame.o = space::along(s.frame.o, s.frame.n, from);
+            out.height = to - from;
+        }
+        (true, true) if low < s.height - hair => out.height = low,
+        (true, false) if high > s.height + hair => out.height = high,
+        (false, _) if -low > s.height + hair => out.height = -low,
+        _ => return Cow::Borrowed(s),
+    }
+    Cow::Owned(out)
+}
+
 /// `anywhere`: one more step of a part whose piece stands where its sketch lies, up or down as the height says
 pub(crate) fn free_step(body: &cadaster_kernel::Body, frame: &crate::model::Frame, s: &crate::model::Shape, checked: bool, quality: [f64; 2], notes: &mut crate::combining::Notes) -> Result<cadaster_kernel::Body, String> {
     use crate::model::{piece_noted, why, Shape};

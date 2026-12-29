@@ -124,17 +124,36 @@ impl App {
         self.pull_try(Pull { op, screw: if op == Op::New { p.screw } else { [0.0; 2] }, ..p })
     }
 
-    // the button Through: the depth that reaches the last point of the part behind the sketch
-    pub(super) fn pull_through(&mut self) -> bool {
+    /// how far the last point of the part lies behind the sketch of the step that is changed
+    pub(super) fn step_depth(&self) -> f64 {
         let f = self.sketch_frame();
-        let rows = self.pull_places();
+        let rows = Some(self.pull_places()).filter(|r| !r.is_empty()).unwrap_or_else(|| vec![self.project.part]);
         let depth = rows.iter().filter_map(|&t| self.part_of(t)).flat_map(|p| &p.points).map(|q| -(0..3).map(|k| (q[k] - f.o[k]) * f.n[k]).sum::<f64>()).fold(0.0, f64::max);
-        if depth < 1e-6 {
+        // (the points of a mesh are the true ones but for the last digits)
+        (depth * 1e6).round() / 1e6
+    }
+
+    // the switch Through of a step that is changed: right through the part, whatever it becomes
+    pub(super) fn pull_through(&mut self) -> bool {
+        let Some(p) = self.pull() else { return false };
+        if let Some((h, stand)) = self.pui.proposal.through.take() {
+            return self.pull_try(Pull { h, stand, ..p });
+        }
+        // (off its face the height says which way it goes, and that stays)
+        let h = if p.stand.plain() && !self.pui.proposal.anywhere { -self.step_depth() } else { p.h };
+        if h == 0.0 {
             self.note = String::from("! there is no material behind this sketch");
             return false;
         }
-        // (the points of a mesh are the true ones but for the last digits)
-        self.pull_set(-((depth * 1e6).round() / 1e6), Op::Cut)
+        self.pui.proposal.through = Some((p.h, p.stand));
+        if self.pull_try(Pull { h, op: Op::Cut, ..p }) {
+            return true;
+        }
+        let said = std::mem::take(&mut self.note);
+        self.pui.proposal.through = None;
+        self.pull_try(p);
+        self.note = said;
+        false
     }
 
     // Esc and Cancel: the preview goes, and a number that was typed with it

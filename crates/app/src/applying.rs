@@ -11,6 +11,7 @@
 //
 // Places are in the coordinates of the project: the point where the origin of the tool goes, `normal`: where its Z goes, `turn`: how far it is
 // turned about its own Z before that (degrees). The step keeps them in the coordinates of the part.
+use super::holes::{Bore, Skin};
 use super::repeats::{after, inverse};
 use super::*;
 use crate::doc::short;
@@ -46,8 +47,12 @@ pub(crate) fn line(cmd: &str) -> Norm {
 
 const LETTERS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
 
-/// a body as one word: the bytes of the inner form (inner.rs) in base 64, with the number of that form and a checksum before them
-fn body_word(b: &Body) -> String {
+/// behind the body of a tool that is a hole by numbers and goes right through: those numbers. Without the word (a file of before 0.0.116)
+/// the step is the body as it is
+const THROUGH: &str = crate::doc::THROUGH;
+
+/// a body or a hole as one word: the bytes of the inner form (inner.rs) in base 64, with the number of that form and a checksum before them
+fn packed(b: &impl Inner) -> String {
     let mut w = Out::default();
     b.put(&mut w);
     let mut pieces = vec![w.bytes];
@@ -62,6 +67,12 @@ fn body_word(b: &Body) -> String {
 }
 
 fn body_of(word: &str) -> Result<Body, String> {
+    let b: Body = unpacked(word)?;
+    b.check().map_err(|_| wrong("the body of the tool in the line is damaged"))?;
+    Ok(b)
+}
+
+fn unpacked<T: Inner>(word: &str) -> Result<T, String> {
     let bad = || wrong("the body of the tool in the line is damaged");
     let mut parts = word.splitn(3, ':');
     let (Some(form), Some(sum), Some(text)) = (parts.next(), parts.next(), parts.next()) else { return Err(bad()) };
@@ -83,9 +94,7 @@ fn body_of(word: &str) -> Result<Body, String> {
     }
     let pieces = crate::fullfile::split(&bytes).ok_or_else(bad)?;
     let (first, blobs) = pieces.split_first().ok_or_else(bad)?;
-    let b = Body::take(&mut In::of_form(first, blobs.to_vec(), form)).map_err(|_| bad())?;
-    b.check().map_err(|_| bad())?;
-    Ok(b)
+    T::take(&mut In::of_form(first, blobs.to_vec(), form)).map_err(|_| bad())
 }
 
 // ---------------------------------------------------------------- places
@@ -151,6 +160,8 @@ struct Stage {
     /// how exactly a file says that the faces of the tool meet
     loose: Option<f64>,
     body: Option<Body>,
+    /// the hole by numbers that the tool is (only one that goes through: the others need no more than their body)
+    bore: Option<Bore>,
 }
 
 fn kind_word(how: char) -> &'static str {
@@ -178,7 +189,10 @@ impl Stage {
             out += &format!(" loose {l}");
         }
         if let Some(b) = &self.body {
-            out += &format!(" body {}", body_word(b));
+            out += &format!(" body {}", packed(b));
+        }
+        if let Some(b) = &self.bore {
+            out += &format!(" {THROUGH} {}", packed(b));
         }
         out
     }
@@ -200,13 +214,14 @@ fn unquoted(w: &str) -> String {
     w.trim_matches('"').to_string()
 }
 
-/// places, looseness and body from word i on; the first word that is none of it ends them
-fn read_places(w: &[String], i: &mut usize) -> Result<(Vec<Place>, Option<f64>, Option<Body>), String> {
+/// places, looseness, body and hole from word i on; the first word that is none of it ends them
+#[allow(clippy::type_complexity)]
+fn read_places(w: &[String], i: &mut usize) -> Result<(Vec<Place>, Option<f64>, Option<Body>, Option<Bore>), String> {
     let three = |k: usize| -> Option<V3> {
         let v: Vec<f64> = w.get(k..k + 3)?.iter().filter_map(|x| x.replace(',', ".").parse().ok()).filter(|x: &f64| x.is_finite() && x.abs() < num!(limit.largest_size.model_read_places)).collect();
         v.try_into().ok()
     };
-    let (mut places, mut loose, mut body): (Vec<Place>, _, _) = (vec![], None, None);
+    let (mut places, mut loose, mut body, mut bore): (Vec<Place>, _, _, _) = (vec![], None, None, None);
     while let Some(word) = w.get(*i) {
         match word.as_str() {
             "at" => {
@@ -237,10 +252,14 @@ fn read_places(w: &[String], i: &mut usize) -> Result<(Vec<Place>, Option<f64>, 
                 body = Some(body_of(w.get(*i + 1).map_or("", |x| x.as_str()))?);
                 *i += 2;
             }
+            THROUGH if body.is_some() => {
+                bore = Some(unpacked(w.get(*i + 1).map_or("", |x| x.as_str()))?);
+                *i += 2;
+            }
             _ => break,
         }
     }
-    Ok((places, loose, body))
+    Ok((places, loose, body, bore))
 }
 
 fn ask(cmd: &str) -> Result<Ask, String> {
@@ -281,8 +300,8 @@ fn ask(cmd: &str) -> Result<Ask, String> {
                 let kind = w.get(i + 1).and_then(|k| kind_of(k)).ok_or_else(|| example(String::from("step needs cut, fuse or common")))?;
                 let name = is_name(w.get(i + 2)).ok_or_else(|| example(String::from("step needs the name of its tool")))?;
                 i += 3;
-                let (places, loose, body) = read_places(&w, &mut i)?;
-                out.stages.push(Stage { how: kind, name, places, loose, body });
+                let (places, loose, body, bore) = read_places(&w, &mut i)?;
+                out.stages.push(Stage { how: kind, name, places, loose, body, bore });
             }
             "at" if !all && w.get(i + 1).is_some_and(|x| x == "members" || x == "points") => {
                 let from = is_name(w.get(i + 3)).filter(|_| w[i + 2..].first().is_some_and(|x| x == "of")).ok_or_else(|| wrong(&format!("at {0} of needs the name of {1}", w[i + 1], if w[i + 1] == "members" { "an array" } else { "a sketch" })))?;
@@ -290,12 +309,12 @@ fn ask(cmd: &str) -> Result<Ask, String> {
                 i += 4;
             }
             "at" | "body" | "loose" if !all => {
-                let (places, loose, body) = read_places(&w, &mut i)?;
+                let (places, loose, body, bore) = read_places(&w, &mut i)?;
                 if !places.is_empty() {
                     out.at = Where::Places(places.clone());
                 }
                 if body.is_some() {
-                    out.stages.push(Stage { how: how.unwrap_or('c'), name: String::new(), places, loose, body });
+                    out.stages.push(Stage { how: how.unwrap_or('c'), name: String::new(), places, loose, body, bore });
                 }
             }
             x => return Err(example(format!("{x} is not understood here"))),
@@ -314,12 +333,12 @@ fn ask(cmd: &str) -> Result<Ask, String> {
 
 // ---------------------------------------------------------------- the same step in the file of a part (part_file.rs)
 
-/// one step: how, what the tool was called, its body, how exact a file says it is, the places
-pub(super) type OneStep = (char, String, Body, Option<f64>, Vec<Pose>);
+/// one step: how, what the tool was called, its body, how exact a file says it is, the places, the hole that goes through that it is
+pub(crate) type OneStep = (char, String, Body, Option<f64>, Vec<Pose>, Option<Bore>);
 
 /// `cut by "Tool.1" apply at 0 0 5 body ...`: no row is named, the places are in the coordinates of the part
-pub(super) fn step_line(how: char, name: &str, body: &Body, loose: Option<f64>, places: &[Pose]) -> String {
-    let words = Stage { how, name: String::new(), places: places.iter().map(Place::of).collect(), loose, body: Some(body.clone()) }.words();
+pub(super) fn step_line(how: char, name: &str, body: &Body, loose: Option<f64>, places: &[Pose], bore: Option<&Bore>) -> String {
+    let words = Stage { how, name: String::new(), places: places.iter().map(Place::of).collect(), loose, body: Some(body.clone()), bore: bore.cloned() }.words();
     format!("{} {} \"{name}\" apply {words}", kind_word(how), if how == 'c' { "by" } else { "with" })
 }
 
@@ -327,7 +346,7 @@ pub(super) fn step_line(how: char, name: &str, body: &Body, loose: Option<f64>, 
 pub(super) fn step_of(line: &str) -> Result<OneStep, String> {
     let s = ask(line)?.stages.pop().ok_or_else(|| wrong("the body of the tool is missing in the line"))?;
     let body = s.body.ok_or_else(|| wrong("the body of the tool is missing in the line"))?;
-    Ok((s.how, s.name, body, s.loose, s.places.iter().map(Place::pose).collect()))
+    Ok((s.how, s.name, body, s.loose, s.places.iter().map(Place::pose).collect(), s.bore))
 }
 
 /// the body that an outline (its line of a sketch in this plane, the axis is V) makes when it is turned, as such a step that cuts
@@ -338,7 +357,7 @@ pub(super) fn live_step(name: &str, frame: Frame, outline: &str) -> Result<Strin
     let p = d.part.as_ref().ok_or_else(|| format!("{name} has no body"))?;
     let (body, f) = (&p.solid, p.base);
     let at_home = kernel::placed_any(body, f.o, f.u, f.v, f.n).map_err(|_| format!("the body of {name} cannot be moved into place"))?;
-    Ok(step_line('c', name, &at_home, None, &[(ID, [0.0; 3])]))
+    Ok(step_line('c', name, &at_home, None, &[(ID, [0.0; 3])], None))
 }
 
 /// a place as words, and read again: `at 10 0 0 normal 0 1 0 turn 30`
@@ -366,6 +385,8 @@ pub struct Joining {
     pub loose: Option<f64>,
     /// in the coordinates of the part
     pub places: Vec<Pose>,
+    /// the hole by numbers that goes through that the body is
+    pub bore: Option<Bore>,
     /// the mirror of the part: what stands in the seen part has its image in the body the steps make
     pub mirror: Option<(V3, V3)>,
 }
@@ -379,20 +400,30 @@ pub(crate) fn lay(body: &mut Body, frame: &Frame, j: &Joining, step: usize, qual
     let here: Pose = ([[frame.u[0], frame.v[0], frame.n[0]], [frame.u[1], frame.v[1], frame.n[1]], [frame.u[2], frame.v[2], frame.n[2]]], frame.o);
     let back_to = inverse(&here);
     let mut tools: Vec<crate::model::Tool> = Vec::with_capacity(j.places.len());
+    // (a hole that goes through is as long as this body needs it: holes.rs)
+    let skin: Vec<Skin> = j.bore.as_ref().and_then(|_| Skin::of(body)).into_iter().collect();
     for p in &j.places {
-        let (m, t) = after(&back_to, p);
+        let way = after(&back_to, p);
+        let (m, t) = way;
         let mut b = kernel::placed_any(&j.body, t, [m[0][0], m[1][0], m[2][0]], [m[0][1], m[1][1], m[2][1]], [m[0][2], m[1][2], m[2][2]]).map_err(|_| format!("the body of {} cannot be moved into place", j.name))?;
         if let Some((at, normal)) = j.mirror {
             b = b.mirrored(at, normal).map_err(|_| format!("the body of {} cannot be mirrored as the part is", j.name))?;
+        }
+        let bore = j.bore.as_ref().map(|b| b.moved(&way)).map(|b| match j.mirror {
+            Some((at, normal)) => b.mirrored(at, kernel::space::unit(normal)),
+            None => b,
+        });
+        if let Some(long) = bore.filter(|_| !skin.is_empty()).and_then(|b| b.grown(&skin)) {
+            b = long.body()?;
         }
         tools.push((j.how, b, j.loose));
     }
     let read = j.loose.is_some() || crate::combining::bent(body);
     let mut made = body.clone();
-    let cut = crate::model::cut_by_others(&mut made, frame, &tools, &[], read, quality, true);
+    let cut = crate::model::cut_by_others(&mut made, frame, tools[..].into(), &[], read, quality, true);
     if let Some(e) = cut.not_cut {
         // which of the places it is
-        let alone = |t: &crate::model::Tool| crate::model::cut_by_others(&mut body.clone(), frame, std::slice::from_ref(t), &[], read, quality, true).not_cut;
+        let alone = |t: &crate::model::Tool| crate::model::cut_by_others(&mut body.clone(), frame, std::slice::from_ref(t).into(), &[], read, quality, true).not_cut;
         let which = if (2..=60).contains(&tools.len()) { tools.iter().position(|t| alone(t).is_some()) } else { None };
         return Err(match which {
             Some(k) => format!("place {} ({}): {e}", k + 1, nums(j.places[k].1)),
@@ -455,6 +486,12 @@ impl Project {
         Ok((b, p.read.as_ref().map(|r| r.uncertainty)))
     }
 
+    /// the hole by numbers that this row is, when it goes through and cuts part i
+    fn goes_through(&self, r: usize, i: usize, how: char) -> Option<Bore> {
+        let b = self.nodes[self.owner(r)].kind.part()?.bore_seen()?;
+        (b.through && how == 'c').then(|| Bore { home: b.of == self.nodes[self.owner(i)].name, ..b })
+    }
+
     // the finished bodies of these tools (how, label) with the places they stand at, for part i. Tools that share one body and follow each
     // other are one step at many places; what is common with an array or an assembly is common with all of it together, as one body
     fn stages_of<'n>(&self, i: usize, tools: impl Iterator<Item = (char, &'n str)>) -> Result<Vec<Stage>, String> {
@@ -471,7 +508,7 @@ impl Project {
                     loose = l.into_iter().chain(loose).reduce(f64::max);
                 }
                 let one = super::tools_many::united(bodies).map_err(|e| format!("{name}: {e}"))?;
-                stages.push((NONE, Stage { how, name: name.to_string(), places: vec![Place::of(&(ID, [0.0; 3]))], loose, body: Some(one) }));
+                stages.push((NONE, Stage { how, name: name.to_string(), places: vec![Place::of(&(ID, [0.0; 3]))], loose, body: Some(one), bore: None }));
                 continue;
             }
             let rows = if how == 'm' { vec![j] } else { self.twins(j, i) };
@@ -482,7 +519,7 @@ impl Project {
                     Some(s) => s.1.places.push(place),
                     None => {
                         let (body, loose) = self.finished(r)?;
-                        stages.push((k, Stage { how, name: name.to_string(), places: vec![place], loose, body: Some(body) }));
+                        stages.push((k, Stage { how, name: name.to_string(), places: vec![place], loose, body: Some(body), bore: self.goes_through(r, i, how) }));
                     }
                 }
             }
@@ -497,7 +534,7 @@ impl Project {
         let stages = self.stages_of(i, d.combined.iter().map(|c| (c.0, c.1.as_str())))?;
         Ok(stages.iter().filter_map(|s| {
             let places: Vec<Pose> = s.places.iter().map(|p| after(&to_part, &p.pose())).collect();
-            Some(step_line(s.how, &s.name, s.body.as_ref()?, s.loose, &places))
+            Some(step_line(s.how, &s.name, s.body.as_ref()?, s.loose, &places, s.bore.as_ref()))
         }).collect())
     }
 
@@ -564,7 +601,7 @@ impl Project {
                 return Err(wrong("there is no place: the sketch has no marks and no circles"));
             }
             let (body, loose) = self.finished(j)?;
-            let s = Stage { how: *how, name: self.nodes[self.leader(j)].name.clone(), places, loose, body: Some(body) };
+            let s = Stage { how: *how, name: self.nodes[self.leader(j)].name.clone(), places, loose, body: Some(body), bore: self.goes_through(j, i, *how) };
             return Ok((format!("{} row \"{part}\" {} \"{}\" apply{drop} {}", kind_word(*how), if *how == 'c' { "by" } else { "with" }, s.name, s.words()), said));
         }
         if !a.stages.is_empty() {
@@ -615,9 +652,9 @@ impl Project {
         let size = |p: &Project| p.doc_at(i).and_then(|d| d.part.as_ref()).map(|p| (p.volume, p.faces));
         let before = size(self);
         let to_part = inverse(&self.pose_of(seen));
-        let steps: Vec<(char, String, Body, Option<f64>, Vec<Pose>)> = a.stages.into_iter().filter_map(|s| {
+        let steps: Vec<OneStep> = a.stages.into_iter().filter_map(|s| {
             let places: Vec<Pose> = s.places.iter().map(|p| after(&to_part, &p.pose())).collect();
-            Some((s.how, s.name, s.body?, s.loose, places))
+            Some((s.how, s.name, s.body?, s.loose, places, s.bore))
         }).collect();
         let what: Vec<String> = steps.iter().map(|s| told(s.0, &s.1, s.4.len())).collect();
         let counts: Vec<usize> = steps.iter().map(|s| s.4.len()).collect();

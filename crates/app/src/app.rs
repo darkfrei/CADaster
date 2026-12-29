@@ -251,6 +251,8 @@ pub struct App {
     pub(crate) file_window: Option<crate::filedialog::What>,
     /// the name the project was saved under or opened from in this run
     pub(crate) project_name: Option<String>,
+    /// the file the open project was written to or opened from last, and what was in it (opening.rs)
+    pub(crate) saved_as: Option<crate::opening::Saved>,
     /// the unfolding animation and the rows shown flat (addons/sheet/unfold_play.rs)
     /// the meshes that are drawn (screen.rs)
     pub(crate) screen: crate::screen::Screen,
@@ -261,7 +263,7 @@ pub struct App {
     pub(crate) sheet_material: String,
     /// a large STEP file waits for the answer whether it is opened
     pub(crate) step_big: Option<std::path::PathBuf>,
-    /// a project file that waits for the answer: added, or in place of the open one (files.open_into = ask)
+    /// a project file that waits for the answer to the question before it is opened (opening.rs)
     pub(crate) open_which: Option<(std::path::PathBuf, String)>,
     /// the words of the tool Open STEP that go with the next file (`as part`, `name ...`)
     pub(crate) step_words: String,
@@ -393,6 +395,7 @@ impl App {
             file_windows: false,
             file_window: None,
             project_name: None,
+            saved_as: None,
             unfold: Default::default(),
             screen: Default::default(),
             mesh_nets: Default::default(),
@@ -518,12 +521,12 @@ impl App {
                 let (folder, name) = item.split_once(": ").unwrap_or(("projects", item));
                 self.open_project_file(&crate::places::named(&self.folder(), folder).join(name), name);
             }
-            "insert" => self.insert_part_file(&crate::places::parts(&self.folder()).join(item), item),
+            "insert" => self.insert_chosen(item),
             "step_open" => self.step_chosen(item),
             "step_big" => self.step_answer(item),
             "stl_open" => self.mesh_chosen(item),
             "stl_part" => self.mesh_part_chosen(item),
-            "open_into" => self.open_answer(item),
+            "open_into" | "open_over" => self.open_answer(item),
             "material" => {
                 if self.pull().is_some_and(|p| p.how == How::Sheet) {
                     // the sheet panel: the material and its first thickness that fits
@@ -578,29 +581,6 @@ impl App {
                 crate::addons::picked(self, kind, &[(String::from("item"), item.to_string())]);
             }
         }
-    }
-
-    /// a project file or an example becomes the working project; when it is none, the open project
-    /// stays as it was. Into a project that is not empty it is added; with files.open_into = ask a list asks first
-    pub(crate) fn open_project_file(&mut self, path: &std::path::Path, name: &str) {
-        if self.set.s("files.open_into") == "ask" && !self.project.nodes.is_empty() {
-            self.open_which = Some((path.to_path_buf(), name.to_string()));
-            self.note = format!("{name}: the open project is not empty");
-            self.popup_open("open_into", vec![format!("Add {name} to the open project"), format!("Open {name} in its place"), String::from("Do not open it")]);
-            return;
-        }
-        self.open_file(path, name);
-    }
-
-    fn open_answer(&mut self, item: &str) {
-        match self.open_which.take() {
-            Some((path, name)) if item.starts_with("Add ") => self.open_beside(&path, &name),
-            Some((path, name)) if item.starts_with("Open ") => self.open_in_place(&path, &name),
-            _ => {
-                self.note = String::from("not opened");
-                true
-            }
-        };
     }
 
     // a new sketch on a plane of the world (the buttons XY, XZ, YZ; every other way: new_sketch.rs)
@@ -1008,7 +988,7 @@ impl App {
         (fresh.height, fresh.quality, fresh.detail, fresh.fillet_tolerance) = (self.project.height, self.project.quality, self.project.detail, self.project.fillet_tolerance);
         self.project = fresh;
         self.tell_densities();
-        self.project_name = None;
+        (self.project_name, self.saved_as) = (None, None);
         (self.section, self.section_by, self.section_side) = (false, None, None);
         crate::addons::sheet::unfold_play::clear(self);
         if crate::panels::now(self).is_some_and(|p| !p.stays) {
@@ -2231,6 +2211,10 @@ impl App {
     fn change_step(&mut self, node: usize, number: usize) {
         crate::panels::leave_bodies(self);
         let node = self.project.owner(node);
+        // (a hole by numbers has one step: the panel Hole with its numbers)
+        if self.project.bore_of(node).is_some() {
+            return self.hole_change_open(node);
+        }
         if let Kind::Part(d) = &self.project.nodes[node].kind {
             if d.chamfer_of(number).is_some() {
                 if self.run(&format!("activate row {}", self.project.name_of(node))) {
@@ -2457,7 +2441,7 @@ impl App {
         self.project.doc_mut().end_region_choice();
         self.run_drop();
         self.pui.take_top = 0;
-        self.pui.take_inner = None;
+        (self.pui.take_inner, self.pui.take_own) = (None, false);
         if how == How::Sheet && self.sheet_material.is_empty() {
             self.sheet_material = self.part_words().material.unwrap_or(self.lib.material.clone());
         }
@@ -2486,6 +2470,15 @@ impl App {
         let stood = (same && how == How::Pull).then(|| d.stand());
         let want = Pull { h, op: d.op(), how, angle, screw, sheet, drag: false, grab: Default::default(), stand: stood.unwrap_or_default(), pick: 0 };
         let want = if how == How::Pull { self.pull_way_first(want, stood) } else { want };
+        // (a cut that goes right through has no height of its own: as deep as the part is now)
+        let want = match same && how == How::Pull && !self.project.sketch_open() && self.doc().pulls_through() {
+            true => {
+                let h = if want.stand.plain() && !self.doc().pulls_anywhere() { -self.step_depth() } else { want.h };
+                self.pui.proposal.through = Some((h, want.stand));
+                Pull { h, ..want }
+            }
+            false => want,
+        };
         // what was picked before the tool (regions, lines that close an outline) is what it takes
         let picked = self.region_picks();
         crate::panels::open(self, &app_panels::PANEL, want);
@@ -2595,7 +2588,7 @@ impl App {
             self.project.cancel_preview();
             let mut tried = Ok(());
             if want.span() != 0.0 {
-                tried = self.project.preview(Make { h: want.h, op: want.op, how: want.how, angle: want.angle, screw: want.screw, sheet: want.sheet, anywhere: self.pui.proposal.anywhere, stand: want.stand });
+                tried = self.project.preview(Make { h: want.h, op: want.op, how: want.how, angle: want.angle, screw: want.screw, sheet: want.sheet, anywhere: self.pui.proposal.anywhere, stand: want.stand, through: self.pui.proposal.through.is_some() });
             }
             self.project.settle();
             // sides with a lean of their own make one part of one outline: what the preview refuses the command would refuse too
@@ -2614,7 +2607,7 @@ impl App {
         // through the rows that are chosen (through_panel.rs), else on the part the sketch lies on
         let tried = match self.preview_by_rows(want) {
             Some(t) => t,
-            None => self.project.preview(Make { h, op: want.op, how: want.how, angle: want.angle, screw: want.screw, sheet: want.sheet, anywhere: self.pui.proposal.anywhere, stand: want.stand }),
+            None => self.project.preview(Make { h, op: want.op, how: want.how, angle: want.angle, screw: want.screw, sheet: want.sheet, anywhere: self.pui.proposal.anywhere, stand: want.stand, through: self.pui.proposal.through.is_some() }),
         };
         self.project.settle();
         match tried {
@@ -3410,7 +3403,7 @@ impl App {
             }
             '\u{e038}' => self.step_list(),
             '}' => {
-                let items = self.files_in("parts", &[".cadaster-part"]);
+                let items = self.insert_list();
                 self.popup_open("insert", items);
             }
             c @ ('\u{e001}' | '\u{e002}' | '\u{e003}') => {

@@ -143,7 +143,7 @@ impl App {
             What::OpenMeshPart => (false, "Make a part of a closed STL file", &[("STL file (*.stl)", "*.stl"), ALL], &[".stl"], "import-stl", String::new()),
             What::OpenMesh => (false, "Show an STL file as a reference", &[("STL file (*.stl)", "*.stl"), ALL], &[".stl"], "import-stl", String::new()),
             What::SavePicture => (true, "Save picture as", &[("PNG picture (*.png)", "*.png"), ALL], &[".png"], "exports", self.picture_name()),
-            What::Insert => (false, "Insert a saved part", &[("CADaster part (*.cadaster-part)", "*.cadaster-part"), ALL], &[".cadaster-part"], "parts", String::new()),
+            What::Insert => (false, "Insert a saved part or a project", &[("CADaster part or project (*.cadaster-part, *.cdf, *.cdg, *.cdc, *.cadaster, *.txt)", "*.cadaster-part;*.cdf;*.cdg;*.cdc;*.cadaster;*.txt"), ALL], &[".cadaster-part"], "parts", String::new()),
         };
         let name = if save { format!("{}{}", file_name(&name), endings[0]) } else { name };
         Ask { save, title, filter, endings, folder: crate::places::named(&base, folder), name }
@@ -165,13 +165,12 @@ impl App {
                 None => self.note = String::from("! not saved: the name of the file is not valid text"),
             },
             // a wrong file must not cost the open project
-            What::Open if !ends(&crate::fullfile::PROJECTS) => self.note = format!("! {name} is not a project or an example (.cdf, .cdg, .cdc, .cadaster, .txt); Open STEP reads STEP files, Insert reads saved parts"),
+            What::Open if !ends(&crate::fullfile::PROJECTS) => self.note = format!("! {name} is not a project or an example (.cdf, .cdg, .cdc, .cadaster, .txt); Open STEP reads STEP files, Insert adds saved parts and projects"),
             What::Open => self.open_project_file(path, &name),
             What::OpenStep => self.step_path(path),
             What::OpenMesh => self.mesh_path(path),
             What::OpenMeshPart => self.mesh_part_path(path),
-            What::Insert if !ends(&[".cadaster-part"]) => self.note = format!("! {name} is not a saved part (.cadaster-part)"),
-            What::Insert => self.insert_part_file(path, &name),
+            What::Insert => self.insert_file(path, &name),
             What::SavePicture => self.save_picture_to(path),
         }
         // the font of the program has no other letters

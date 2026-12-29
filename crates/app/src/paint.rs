@@ -942,7 +942,8 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
             (true, Tool::Select, Sel::End(..)) => "drag the corner: the lines on it stretch   Move: by numbers",
             (true, Tool::Select, Sel::Size(_) | Sel::Dia(_)) => "type another size and press Enter   Delete: the size goes, the piece stays",
             (true, Tool::Select, Sel::Helper(_)) => "drag: sideways   a typed number and Enter: that far sideways   Move: a typed way   right click: turn about a point   Delete",
-            (false, ..) if self.region_tool() => "click a region: it alone is taken; Ctrl + click adds or drops one   drag the arrow, or type a height   Enter: done   Esc: cancel",
+            (false, ..) if self.region_tool() && self.pull().is_some_and(|p| p.how == How::Turn) => "click a region: it alone is taken; Ctrl + click adds or drops one   Enter: done   Esc: cancel",
+            (false, ..) if self.region_tool() => "click a region: it is taken (filled) or left out   drag the arrow, or type a height   Enter: done   Esc: cancel",
             (false, ..) => "click: select   double click a flat face: sketch on it   right click: menu   arrows: turn",
             _ => "",
         };

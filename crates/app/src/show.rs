@@ -30,7 +30,7 @@ const LONGEST: f64 = 3600.0;
 
 // ---------------------------------------------------------------- where a show may write
 
-thread_local!(static JAIL: RefCell<Option<PathBuf>> = const { RefCell::new(None) });
+thread_local!(pub(crate) static JAIL: RefCell<Option<PathBuf>> = const { RefCell::new(None) });
 
 /// the folder of the show that is being played on this thread
 pub(crate) fn jail() -> Option<PathBuf> {

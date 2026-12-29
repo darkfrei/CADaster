@@ -143,6 +143,8 @@ const PAIRS: &[(&str, &str, &str)] = &[
     ("poly points 5 0 6 0 6 1 5 1", "helix pitch 3 turns 4", "body:helix { turns = 4, pitch = 3 }"),
     ("rect from 0 0 to 40 40; extrude height 10; sketch cut on 1 face top; circle at 20 20 radius 18", "conecut angle 30", "body:cone_cut { slope = 30 }"),
     (FACED, "extrude height 5 cut", "body:extrude { height = 5, mode = \"cut\" }"),
+    (FACED, "extrude cut through", "body:extrude { mode = \"cut\", through = true }"),
+    (BLOCK, "negative hole diameter 5 through at 20 15 20 of Part.1; negative change row \"Hole D5.1\" diameter 6.5 countersink_diameter 12 countersink_angle 90; negative change row \"Hole D6,5.1\" depth 7 mouth plain bottom cone 118", "negative:hole { row = \"Part.1\", diameter = 5, through = true, at = {20, 15, 20} } negative:change { tool = \"Hole D5.1\", diameter = 6.5, mouth = {\"countersink\", diameter = 12, angle = 90} } negative:change { tool = \"Hole D6,5.1\", depth = 7, mouth = \"plain\", bottom = {\"cone\", angle = 118} }"),
     ("rect from 0 0 to 20 20; extrude height 10; activate row Part.1", "edit sketch 1; extrude height 15", "body:edit_step { step = 1 } body:extrude { height = 15 }"),
     // booleans
     (TWO, "cut row Plate.1 by Part.1", "body:cut { row = \"Plate.1\", tool = \"Part.1\" }"),

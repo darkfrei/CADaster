@@ -1363,3 +1363,21 @@ Lines of a `.cadaster-part` file that are new: `sketch origin .. x_axis .. y_axi
 
 Keys: a letter with Ctrl held does nothing but: Ctrl with the key of Undo (takes back), Ctrl+C, Ctrl+V; Ctrl+Y and Ctrl+Shift with the key
 of Undo say "there is no redo yet".
+
+## Changed in 0.0.117 (holes and cuts that hold; Open opens)
+
+
+| Command | New |
+|---|---|
+| `extrude cut through [angle ..] [regions ..] [row ..]` | a cut right through the part, as deep as the part is each time it is made; no height. With `anywhere`, `shift`, `back`, `symmetric`, `each_side` a height beside it says which way it goes: `extrude height -5 cut anywhere through`. Code: `through = true` |
+| `negative hole .. through` | the word keeps its place; it means through for good now |
+| `negative change row "Hole D6.1" diameter 7 [depth 5\|through] [mouth ..\|mouth plain\|countersink_.. \|counterbore_..] [bottom ..] [at ..] [normal ..] [name ..]` | other numbers for a hole that is there; what is not named stays. The log gets the new name when it followed the diameter. Code: `negative:change { tool = "Hole D6.1", diameter = 7 }` |
+| `negative hole .. mouth plain` | said in words, the same as no mouth |
+| `delete row "Hole D6.1"` | the answer says "whole again there: Part.1" |
+| `open file x.cdf replace` | in place of the open project, without a question (it is kept as project-old.cadaster). Code: `replace = true` (that name was in the table before and did nothing) |
+| `open file x.cdf` | as it was: added, or as `files.open_into` says; the answer begins "added to the project from x.cdf: 1 part ..." (was "added 1 part from x.cdf: ...") |
+
+Settings: `files.open_into`: `add` is about the typed line and Insert now, the window opens in place and asks; `replace`: nothing asks; `ask`: Open asks
+whether to add, as before. New: `colors.region_add`, `colors.region_cut`; `colors.region` is the colour of a region picked before a tool is open.
+
+In the lines `apply ..`, `cut .. apply ..` the word `through` with a packed word stands behind `body ..` when the tool is a hole that goes through.

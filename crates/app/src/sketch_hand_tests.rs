@@ -478,16 +478,21 @@ fn regions_are_picked_before_the_tool() {
 #[test]
 fn crossing_outlines_give_three_regions_each_alone() {
     let mut a = app("rect from 0 0 to 40 40; rect from 20 20 to 60 60; key e");
+    // (they cross: the pull begins with all three)
+    let left_out = |a: &App| -> Vec<f64> { let t = a.doc().taken_region_ids(); a.doc().region_ids().iter().filter(|i| !t.contains(i)).map(|i| a.doc().cell_area(i)).collect() };
+    let alone = |v: Vec<f64>, area: f64| v.len() == 1 && (v[0] - area).abs() < 1e-9;
+    assert_eq!(a.doc().taken_region_ids().len(), 3);
     for (p, area) in [([10.0, 10.0], 1200.0), ([30.0, 30.0], 400.0), ([50.0, 50.0], 1200.0)] {
+        // a click leaves out the one under the mouse, the next one takes it again
         at(&mut a, p[0], p[1]);
-        let t = a.doc().taken_region_ids();
-        assert!(t.len() == 1 && (a.doc().cell_area(&t[0]) - area).abs() < 1e-9, "{p:?} {t:?}");
+        assert!(alone(left_out(&a), area), "{p:?} {:?}", left_out(&a));
+        at(&mut a, p[0], p[1]);
+        assert!(left_out(&a).is_empty(), "{p:?}");
     }
     // under the arrow too: a click on it without a drag is meant for the region
     let q = a.view.at(&a.pull_arrow().unwrap().0, a.size.0, a.size.1);
     a.script(&format!("click {} {}", q[0], q[1])).unwrap();
-    let t = a.doc().taken_region_ids();
-    assert!(t.len() == 1 && (a.doc().cell_area(&t[0]) - 400.0).abs() < 1e-9, "{t:?}");
+    assert!(alone(left_out(&a), 400.0), "{:?}", left_out(&a));
 }
 
 #[test]

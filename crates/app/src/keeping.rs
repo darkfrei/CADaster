@@ -168,7 +168,7 @@ impl App {
     /// the same with any way to fill the empty project (`read`: the number of lines it ran or took; fullfile.rs)
     pub(crate) fn open_by(&mut self, read: &mut dyn FnMut(&mut App) -> Result<usize, String>) -> Result<usize, String> {
         let look = (self.view.clone(), self.mode, self.tool, self.project_name.clone(), std::mem::take(&mut self.unfold));
-        let cut = (self.section, self.section_by.clone(), self.section_side);
+        let (cut, saved) = ((self.section, self.section_by.clone(), self.section_side), self.saved_as.clone());
         let old = std::mem::replace(&mut self.project, crate::project::Project::new());
         (self.project.height, self.project.quality, self.project.detail) = (old.height, old.quality, old.detail);
         self.empty_project();
@@ -188,6 +188,7 @@ impl App {
                 self.tool(look.2);
                 (self.view, self.mode, self.tool, self.project_name, self.unfold) = look;
                 (self.section, self.section_by, self.section_side) = cut;
+                self.saved_as = saved;
             }
         }
         read
@@ -197,7 +198,7 @@ impl App {
     /// are as before, whatever happens
     pub(crate) fn read_beside<T>(&mut self, read: &mut dyn FnMut(&mut App) -> Result<T, String>) -> Result<(crate::project::Project, T), String> {
         let look = (self.view.clone(), self.mode, self.tool, self.project_name.clone(), std::mem::take(&mut self.unfold));
-        let cut = (self.section, self.section_by.clone(), self.section_side);
+        let (cut, saved) = ((self.section, self.section_by.clone(), self.section_side), self.saved_as.clone());
         let fresh = self.project.beside();
         let old = std::mem::replace(&mut self.project, fresh);
         self.empty_project();
@@ -210,6 +211,7 @@ impl App {
         self.forget();
         self.tool(look.2);
         (self.view, self.mode, self.tool, self.project_name, self.unfold) = look;
+        self.saved_as = saved;
         (self.section, self.section_by, self.section_side) = cut;
         read.map(|said| (sub, said))
     }

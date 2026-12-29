@@ -168,7 +168,7 @@ impl Core {
 
     /// the part with everything that was done to the gear, as stepin::build makes a read one
     #[allow(clippy::too_many_arguments)]
-    pub fn build(&self, read: &ReadPart, frame: &Frame, shapes: &[Shape], quality: [f64; 2], drills: &[Drill], tools: &[Tool], mirror: Option<(V3, V3)>) -> Result<Part, String> {
+    pub fn build(&self, read: &ReadPart, frame: &Frame, shapes: &[Shape], quality: [f64; 2], drills: &[Drill], tools: crate::project::Tools, mirror: Option<(V3, V3)>) -> Result<Part, String> {
         let mut notes = crate::combining::Notes::default();
         let (mut body, core, rounds) = self.lay(&read.part.body, frame, shapes, quality, &mut notes)?;
         let no = |e| format!("this gear cannot be mirrored: {}", crate::model::why(e));
@@ -182,6 +182,7 @@ impl Core {
                     let k = 2.0 * dot(v, by);
                     [0, 1, 2].map(|i| v[i] - k * by[i])
                 };
+                let given = tools;
                 let tools = tools.iter().map(|t| Ok((t.0, t.1.mirrored(at, normal)?, t.2))).collect::<Result<Vec<Tool>, kernel::Refusal>>().map_err(no)?;
                 // (the holes are given in space)
                 let (o, w) = (frame.at(at[0], at[1], at[2]), [0, 1, 2].map(|i| frame.u[i] * n[0] + frame.v[i] * n[1] + frame.n[i] * n[2]));
@@ -189,7 +190,8 @@ impl Core {
                     let p = turn([0, 1, 2].map(|i| d.o[i] - o[i]), w);
                     Drill { o: [0, 1, 2].map(|i| p[i] + o[i]), dir: turn(d.dir, w), profile: d.profile.clone(), chamfer: d.chamfer }
                 }).collect();
-                let made = self.cut(&mut body, core, frame, &tools, &drills, quality);
+                let bores: Vec<Vec<crate::project::Bore>> = given.bores.iter().map(|v| v.iter().map(|b| b.mirrored(at, kernel::space::unit(normal))).collect()).collect();
+                let made = self.cut(&mut body, core, frame, crate::project::Tools { list: &tools, bores: &bores }, &drills, quality);
                 body = body.mirrored(at, normal).map_err(no)?;
                 made
             }
@@ -205,8 +207,8 @@ impl Core {
     }
 
     /// what the bodies and holes of other parts do to it
-    fn cut(&self, body: &mut Body, core: Option<Body>, frame: &Frame, tools: &[Tool], drills: &[Drill], quality: [f64; 2]) -> crate::model::Cut {
-        if let Some(mut b) = core.filter(|_| self.others_clear(frame, tools, drills)) {
+    fn cut(&self, body: &mut Body, core: Option<Body>, frame: &Frame, tools: crate::project::Tools, drills: &[Drill], quality: [f64; 2]) -> crate::model::Cut {
+        if let Some(mut b) = core.filter(|_| self.others_clear(frame, &tools, drills)) {
             let made = crate::model::cut_by_others(&mut b, frame, tools, drills, true, quality, true);
             if let (true, Ok(t)) = (made.changed || made.not_cut.is_some(), self.toothed(&b)) {
                 *body = t;

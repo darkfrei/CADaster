@@ -17,6 +17,9 @@ impl App {
     pub(crate) fn pull_line(&self, p: Pull, rg: &str, lean: &str) -> String {
         let st = p.stand.words();
         let angle = if p.angle == 0.0 { String::new() } else { format!(" angle {}", p.angle) };
+        // (right through is a word of its own, no depth that happens to be enough)
+        let through = p.op == Op::Cut && self.pui.proposal.through.is_some();
+        let goes = if through { format!(" {}", crate::doc::THROUGH) } else { String::new() };
         match p.how {
             // the first body keeps the side in its height; on a face the word says it
             How::Pull if self.pull_first() && p.screw[0] != 0.0 => format!("extrude height {}{st} twist {}{rg}", p.h, p.screw[0]),
@@ -26,7 +29,8 @@ impl App {
             How::Pull if self.pull_first() => format!("extrude height {}{st}{angle}{lean}{rg}", p.h),
             How::Turn if p.screw[1] != 0.0 => format!("helix pitch {} turns {}", p.screw[0], p.screw[1]),
             How::Turn if p.op != Op::New => format!("revolve {}{rg}", p.op.word()),
-            How::Pull if self.pui.proposal.anywhere => format!("extrude height {}{st} {} {}{angle}{lean}{rg}", p.h, p.op.word(), crate::doc::ANYWHERE),
+            How::Pull if self.pui.proposal.anywhere => format!("extrude height {}{st} {} {}{goes}{angle}{lean}{rg}", p.h, p.op.word(), crate::doc::ANYWHERE),
+            How::Pull if through => format!("extrude cut{goes}{angle}{lean}{rg}"),
             How::Pull => format!("extrude height {} {}{angle}{lean}{rg}", p.h.abs(), p.op.word()),
             How::Turn => format!("revolve{rg}"),
             How::Chamfer => format!("conecut angle {}", p.angle),
@@ -64,7 +68,7 @@ impl App {
             tried = self.preview_line(&self.pull_line(want, &rg, &lean), only.clone());
             if matches!(tried, Ok(false)) && straight {
                 // (the part the sketch lies on: Project::preview shows it)
-                let m = crate::doc::Make { h: want.h.abs(), op: want.op, how: want.how, angle: want.angle, screw: want.screw, sheet: want.sheet, anywhere: false, stand: want.stand };
+                let m = crate::doc::Make { h: want.h.abs(), op: want.op, how: want.how, angle: want.angle, screw: want.screw, sheet: want.sheet, anywhere: false, stand: want.stand, through: self.pui.proposal.through.is_some() };
                 tried = self.project.preview(m).map(|_| true);
             }
         }

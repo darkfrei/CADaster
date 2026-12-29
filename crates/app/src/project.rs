@@ -170,12 +170,29 @@ fn hides_a_tool(cmd: &str) -> bool {
     hides(cmd) || cmd.split_whitespace().next() == Some("negative") && !crate::pairs::has_word(cmd, "off")
 }
 
-// the line without the word hide_tool, and whether it was there
-fn hide_word(cmd: &str) -> (String, bool) {
-    if !hides_a_tool(cmd) || !crate::pairs::has_word(cmd, HIDE_TOOL) {
+// the line without one of the words the program writes itself, where such a line may have it (`has`); and whether it was there
+fn word_off(cmd: &str, word: &str, has: fn(&str) -> bool) -> (String, bool) {
+    if !has(cmd) || !crate::pairs::has_word(cmd, word) {
         return (cmd.to_string(), false);
     }
-    (crate::pairs::tokens(cmd).into_iter().filter(|w| w != HIDE_TOOL).collect::<Vec<_>>().join(" "), true)
+    (crate::pairs::tokens(cmd).into_iter().filter(|w| w != word).collect::<Vec<_>>().join(" "), true)
+}
+
+fn hide_word(cmd: &str) -> (String, bool) {
+    word_off(cmd, HIDE_TOOL, hides_a_tool)
+}
+
+/// a word at the end of a line of the log: the part that a cut, fuse, common or apply changed is the active one after it. The
+/// program writes it for a new line when another part was active; a line of a file from before has none and leaves things as they were
+pub(crate) const MAKE_ACTIVE: &str = "make_active";
+
+// a cut, fuse or common of whole parts, live or applied
+fn combines(cmd: &str) -> bool {
+    matches!(cmd.split_whitespace().next(), Some("cut" | "fuse" | "common")) && !crate::pairs::has_word(cmd, "propose") || cmd.starts_with("apply row ")
+}
+
+fn active_word(cmd: &str) -> (String, bool) {
+    word_off(cmd, MAKE_ACTIVE, combines)
 }
 
 /// the last word of a line of the log that moved a part: its negative bodies went with it (setting negative.follow on when
@@ -196,6 +213,17 @@ fn small_number(s: &str) -> Option<u32> {
         return None;
     }
     s.parse().ok()
+}
+
+/// a word at the end of a line `replace ...` of the log: the rows got names with a comma in a number (Bolt M2,5x12,5.1). Other lines say
+/// the name itself
+pub(crate) const COMMA_NAMES: &str = "comma_names";
+
+/// a name without a dot inside a number, so that the dot before the running number is the only one: "Hole D9.6" is "Hole D9,6"
+pub(crate) fn undotted(name: &str) -> String {
+    let c: Vec<char> = name.chars().collect();
+    let digit = |i: Option<usize>| i.and_then(|i| c.get(i)).is_some_and(char::is_ascii_digit);
+    c.iter().enumerate().map(|(i, x)| if *x == '.' && digit(i.checked_sub(1)) && digit(Some(i + 1)) { ',' } else { *x }).collect()
 }
 
 // a label as its name and the numbers at its end: Wall hook.1.2 is (Wall hook, [1, 2])
@@ -234,6 +262,8 @@ pub use repeats::{Array, Way};
 mod applying;
 pub(crate) use applying::{is_ours as is_applied, lay as lay_joined, line as applied_line, told as joined_words};
 pub use applying::Joining;
+#[path = "part_file.rs"]
+mod part_file;
 #[path = "lofting.rs"]
 mod lofting;
 pub(crate) use lofting::{is_loft, line as loft_line};
@@ -353,6 +383,9 @@ pub struct Project {
     ways: std::collections::HashMap<(String, String), Pose>,
     /// the line that is being run is a new one and names are numbered (run sets it)
     numbering: bool,
+    /// names made from numbers have a comma in them although a line is run again (its word comma_names); such a name was made
+    commas: bool,
+    comma_used: bool,
     /// the label the running line gave to its row, when the log has to write it out
     pinned: Option<String>,
     /// what is wrong with rows fixed to marks or joined by them
@@ -395,7 +428,7 @@ pub struct Project {
 
 impl Project {
     pub fn new() -> Project {
-        Project { items: vec![], densities: vec![], split_one: true, number_names: true, hide_tools: false, loft_ruled: false, loft_by_length: false, sweep_zero: false, sweep_upright: false, mesh_fit: (crate::mesh_outline::Fit::Arcs, 0.02), recognising: Default::default(), offset_sharp: false, shell_out: false, point_level: false, text_stroke: 0.125, text_gap: 0.15, take_apart: false, inner_holes: true, over_edge: true, hiding: false, cuts_wait: false, follow: true, following: false, stood: Default::default(), carried: vec![], left: vec![], ways: Default::default(), numbering: false, pinned: None, tints: 0, nodes: vec![], part: NONE, open: NONE, trial: None, shown_only: vec![], home: None, height: 40.0, quality: [num!(mesh.chord.model_new), num!(mesh.chord.model_new_2)], fillet_tolerance: num!(iterate.residual.fillet_general_tolerance), detail: crate::doc::Detail { holes: true, sinks: true, chamfer: 0.0 }, tie_trouble: vec![], imports: Default::default(), replaying: false, missing: vec![], waiting: 0, held: Default::default(), #[cfg(test)] refuse_at: None, selection: vec![], blank: Box::new(Doc::new("", WORLD, "XY")), up: 'z', names: Default::default(), counts: Default::default(), log: vec![], placed: vec![], with: Default::default(), logged: Default::default(), began: cadaster_kernel::numbers::ZERO, of_file: false, unknown: vec![], with_read: None, hands: Default::default() }
+        Project { items: vec![], densities: vec![], split_one: true, number_names: true, hide_tools: false, loft_ruled: false, loft_by_length: false, sweep_zero: false, sweep_upright: false, mesh_fit: (crate::mesh_outline::Fit::Arcs, 0.02), recognising: Default::default(), offset_sharp: false, shell_out: false, point_level: false, text_stroke: 0.125, text_gap: 0.15, take_apart: false, inner_holes: true, over_edge: true, hiding: false, cuts_wait: false, follow: true, following: false, stood: Default::default(), carried: vec![], left: vec![], ways: Default::default(), numbering: false, commas: false, comma_used: false, pinned: None, tints: 0, nodes: vec![], part: NONE, open: NONE, trial: None, shown_only: vec![], home: None, height: 40.0, quality: [num!(mesh.chord.model_new), num!(mesh.chord.model_new_2)], fillet_tolerance: num!(iterate.residual.fillet_general_tolerance), detail: crate::doc::Detail { holes: true, sinks: true, chamfer: 0.0 }, tie_trouble: vec![], imports: Default::default(), replaying: false, missing: vec![], waiting: 0, held: Default::default(), #[cfg(test)] refuse_at: None, selection: vec![], blank: Box::new(Doc::new("", WORLD, "XY")), up: 'z', names: Default::default(), counts: Default::default(), log: vec![], placed: vec![], with: Default::default(), logged: Default::default(), began: cadaster_kernel::numbers::ZERO, of_file: false, unknown: vec![], with_read: None, hands: Default::default() }
     }
 
     /// the numbers and settings of the program that a project is built with, from another one
@@ -1018,6 +1051,13 @@ impl Project {
                 _ => return Err(format!("{} rows are called {word}: {}. Write the name with its number", named.len(), named.iter().map(|&i| self.name_of(i)).collect::<Vec<_>>().join(", "))),
             }
         }
+        // a script of before 0.0.112 says "Hole D9.6.1" where the hole is called "Hole D9,6.1" now, and the other way round
+        let dots = |n: &str| n.replace(',', ".");
+        if word.contains([',', '.']) {
+            if let Some(i) = self.nodes.iter().position(|n| n.name.contains([',', '.']) && dots(&n.name) == dots(word)) {
+                return Ok(i);
+            }
+        }
         // files from before 0.0.25 wrote the number after a space: "Part 2" is Part.2 now
         if let Some((name, n)) = word.rsplit_once(' ').filter(|(_, n)| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit())) {
             let label = format!("{name}.{n}");
@@ -1066,6 +1106,19 @@ impl Project {
                 return label;
             }
         }
+    }
+
+    /// the label for a name the program makes from numbers (Hole D9,6; Weld stud M8x12,5). Up to 0.0.111 such a name had dots in its numbers:
+    /// a line of a file without the name in it gives that name again, a new line is written with its name
+    fn made_name(&mut self, plain: &str) -> String {
+        let name = undotted(plain);
+        if name == plain || self.replaying && !self.commas {
+            return self.numbered(plain, &[]);
+        }
+        let label = self.numbered(&name, &[]);
+        self.comma_used = true;
+        self.pinned = Some(label.clone());
+        label
     }
 
     /// the label for the name a person gave to a row. `exact` (the line says exact_name, every
@@ -1346,7 +1399,8 @@ impl Project {
             }
         };
         let (cmd, follows) = follow_word(cmd);
-        let (cmd, mut hide) = hide_word(cmd);
+        let (cmd, mut active) = active_word(cmd);
+        let (cmd, mut hide) = hide_word(&cmd);
         // the rows a pull goes through (through.rs)
         let (cmd, through) = through::row_word(&cmd);
         let cmd = cmd.as_str();
@@ -1479,6 +1533,9 @@ impl Project {
         };
         let canon = self.active_form(canon);
         let (canon, beside) = self.through_form(canon, through)?;
+        // a cut anywhere: a height above 0 goes into the material (pulling.rs)
+        let turned = if self.replaying { None } else { self.cut_side(&canon) };
+        let canon = turned.as_ref().map_or(canon, |t| t.0.clone());
         // a protected standard part is not changed. A line of a file is run again: what was
         // possible when it was given stays as it is
         if !self.replaying {
@@ -1487,16 +1544,22 @@ impl Project {
         // whether the other part is hidden is settled now, not when the line is run again
         hide |= self.hide_tools && !self.replaying && hides_a_tool(&canon);
         let canon = if hide { format!("{canon} {HIDE_TOOL}") } else { canon };
+        // the part that is changed is the active one after it
+        active |= !self.replaying && self.combined_row(&canon).is_some_and(|i| !self.has_part() || self.owner(self.part) != self.owner(i));
+        let canon = if active { format!("{canon} {MAKE_ACTIVE}") } else { canon };
+        if !self.replaying && canon.starts_with("delete row ") {
+            self.tools_kept(&canon)?;
+        }
         // a line of a file is run again: its names are what the file says, not what the setting
         // is today
         self.numbering = self.number_names && !self.replaying;
-        self.pinned = None;
+        (self.pinned, self.comma_used) = (None, false);
         // a line that fails uses up no number: it is not in the log, a replay does not know it
         let was = (self.names.clone(), self.counts.clone());
         (self.carried, self.left) = (vec![], vec![]);
         let was_following = std::mem::replace(&mut self.following, follows);
         let had = if self.replaying { vec![] } else { self.gaps() };
-        let said = self.apply(&canon);
+        let said = self.apply(&canon).map_err(|e| self.cut_went(&canon, turned.is_some(), e));
         if said.is_err() {
             (self.names, self.counts) = was;
         }
@@ -1510,7 +1573,7 @@ impl Project {
         if !self.carried.is_empty() {
             said += &format!("; with {}: {}", if self.carried.len() == 1 { "its negative body" } else { "the negative bodies" }, self.carried.join(", "));
         }
-        for l in self.left.iter().chain(&beside) {
+        for l in self.left.iter().chain(&beside).chain(turned.iter().map(|t| &t.1)) {
             said += &format!("; note: {l}");
         }
         if !self.replaying {
@@ -1518,6 +1581,7 @@ impl Project {
         }
         // the log keeps the name the row got
         let canon = match self.pinned.take() {
+            Some(_) if self.comma_used && canon.starts_with("replace ") => format!("{} {COMMA_NAMES}", canon.strip_suffix(COMMA_NAMES).unwrap_or(&canon).trim_end()),
             Some(label) => crate::pairs::with_exact_name(&canon, &label),
             None => canon,
         };
@@ -1765,10 +1829,16 @@ impl Project {
             self.settle();
             self.following = true;
         }
-        let (line, hide) = hide_word(line);
+        let (line, commas) = line.strip_suffix(COMMA_NAMES).filter(|l| l.starts_with("replace ") && l.ends_with(' ')).map_or((line, false), |l| (l.trim_end(), true));
+        let were = std::mem::replace(&mut self.commas, commas);
+        let (line, active) = active_word(line);
+        let (line, hide) = hide_word(&line);
         let was = std::mem::replace(&mut self.hiding, hide);
         let done = self.apply_line(&line);
-        self.hiding = was;
+        (self.hiding, self.commas) = (was, were);
+        if let Some(i) = self.combined_row(&line).filter(|_| active && done.is_ok()) {
+            self.part = i;
+        }
         if follows {
             self.settle();
             self.following = was_following;
@@ -1781,6 +1851,14 @@ impl Project {
         }
         self.sync_items();
         done
+    }
+
+    // the part that a cut, fuse or common changes, as the row that is active when it is activated
+    fn combined_row(&self, line: &str) -> Option<usize> {
+        if !combines(line) {
+            return None;
+        }
+        self.find(crate::pairs::word_value(line, "row")?.trim_matches('"')).ok().map(|i| self.workable(i))
     }
 
     fn apply_line(&mut self, cmd: &str) -> Result<String, String> {
@@ -2068,7 +2146,7 @@ impl Project {
             Some("profiles.bar") => {
                 let (doc, material, says) = crate::addons::profiles::bar::make(&w[1..], self.height, self.quality, |label, wish| match wish {
                     Some(n) => self.given(&n, exact, None),
-                    None => self.numbered(label, &[]),
+                    None => self.made_name(label),
                 })?;
                 let name = doc.name.clone();
                 let volume = doc.part.as_ref().map_or(0.0, |p| p.volume);
@@ -2583,7 +2661,7 @@ impl Project {
                     return Err(String::from("history: there is no part"));
                 }
                 let line = cmd_given.trim().strip_prefix("history").unwrap_or("").trim();
-                if let Some(done) = self.history_words(line) {
+                if let Some(done) = self.history_words(line).or_else(|| self.history_step(line)) {
                     return done;
                 }
                 self.part_doc_mut().run(line)
@@ -3001,7 +3079,7 @@ impl Project {
             // worked out from the rest when the state is taken (settle, note_stood)
             placed: _, stood: _, tie_trouble: _,
             // the settings of the program: it sets them before a project is read, or before every line
-            densities: _, split_one: _, height: _, quality: _, fillet_tolerance: _, detail: _, number_names: _, hide_tools: _, loft_ruled: _, loft_by_length: _, sweep_zero: _, sweep_upright: _, mesh_fit: _, recognising: _, offset_sharp: _, shell_out: _, point_level: _, text_stroke: _, text_gap: _, take_apart: _, inner_holes: _, over_edge: _, follow: _,
+            densities: _, split_one: _, height: _, quality: _, fillet_tolerance: _, detail: _, number_names: _, commas: _, comma_used: _, hide_tools: _, loft_ruled: _, loft_by_length: _, sweep_zero: _, sweep_upright: _, mesh_fit: _, recognising: _, offset_sharp: _, shell_out: _, point_level: _, text_stroke: _, text_gap: _, take_apart: _, inner_holes: _, over_edge: _, follow: _,
             // only while a line runs, a file is read, a panel is open or the mouse drags
             trial: _, shown_only: _, hiding: _, cuts_wait: _, following: _, carried: _, left: _, numbering: _, pinned: _, replaying: _, held: _,
             // of the window and the disk

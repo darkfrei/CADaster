@@ -2,6 +2,31 @@
 
 All notable changes to CADaster, newest version first. Russian version: [CHANGELOG.ru.md](CHANGELOG.ru.md).
 
+## 0.0.115
+
+Seven faults found by building twenty parts and an assembly with the program.
+
+### Fixed
+- **Save part lost steps without a word.** The file of a part now holds shells, applied cuts, fuses and commons, lofts and sweeps that
+  cut or join, a mirror, the plane the part was begun on (a part drawn on XZ came back lying on XY), its precision and its place. Live
+  cuts, fuses, commons and holes are written as applied steps, because no other row is in the file; the answer says so. Before anything
+  is written the lines are run in an empty project and compared with the part: other volume, faces or box: no file, and the answer says
+  why and what to do. A part that begins as a vase, a gear, a loft, a sweep, a mesh or a STEP file, and a bearing with its balls, are
+  refused with what to do instead.
+- A picture of an assembly or an array left out its instances (20 of 25 things): it draws everything in it, from the list STEP and STL
+  use; the answer counts things.
+- `measure volume` and `measure box` of an assembly or an array answered "has no body": the sum and the common box of everything in it.
+- After Cut, Fuse, Common and Apply the hidden helper stayed the active part: the part that was changed is the active one.
+- A made name with a fraction read as two numbers ("Hole D9.6.1"): it has a comma inside its numbers ("Hole D9,6.1"). The old spelling
+  still finds the row.
+
+### Changed
+- A cut with `anywhere` and a height above 0 goes into the material, as the form without the word does (before: along the normal of the
+  sketch, and the same number was refused). Below 0 goes against the normal, as ever. Lines of older files act as before.
+- `delete row` of a tool that a live cut, fuse or common of another part still needs is refused and names the part and the step
+  (before: the row was deleted and the part silently went back). Deleting the part and its tool in one line is allowed.
+- Version 0.0.111 and older cannot read part files written from now on.
+
 ## 0.0.114
 
 The form of a code's parameters: what a worker met in the real window.

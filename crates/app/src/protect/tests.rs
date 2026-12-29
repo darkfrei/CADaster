@@ -193,7 +193,7 @@ fn what_leaves_the_body_alone_is_allowed() {
     all(&mut a, "rename row \"Bolt M8x30.1\" to Screw; copy row Screw.1; instance row Screw.1");
     assert!((volume(&a, "Screw.1") - was).abs() < 1e-6);
     // as a tool; and what is drawn free makes parts of its own while a bolt is the active part
-    all(&mut a, "cut row Block.1 by Screw.1; activate row Screw.1; sketch xy; circle at 0 0 radius 3; extrude height 5; delete row Screw.1.1; delete row Screw.1");
+    all(&mut a, "cut row Block.1 by Screw.1; activate row Screw.1; sketch xy; circle at 0 0 radius 3; extrude height 5; delete row Screw.1.1; combine row Block.1; delete row Screw.1");
 }
 
 #[test]

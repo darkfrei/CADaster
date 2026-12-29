@@ -88,16 +88,36 @@ impl App {
         Ok((i, if self.project.mesh_row(i).is_some() { Held::Net(self.project.mesh_tree(i)?) } else { Held::Whole(self.body_in_space(i)?) }))
     }
 
+    /// the rows with bodies a question about this row is about: itself, or everything an assembly or an array holds where it stands, as
+    /// a picture and the files of it have it (Project::written_rows)
+    pub(crate) fn things_in(&self, row: usize) -> Result<Vec<usize>, String> {
+        if !self.project.holds_many(row) {
+            return Ok(vec![row]);
+        }
+        let all: Vec<usize> = self.project.written_rows(Some(row), &self.not_exported()).into_iter().filter(|&r| self.part_of(r).is_some()).collect();
+        if all.is_empty() {
+            return Err(format!("{} holds no body that is shown", self.project.nodes[row].name));
+        }
+        Ok(all)
+    }
+
     pub(super) fn box_answer(&self, args: &[String]) -> Result<(String, Option<(V3, V3, f64)>), String> {
         let p = pairs::parse(&BOX, args)?;
         let named: Vec<&String> = p.items.iter().filter(|i| i.0 == "row").filter_map(|i| i.1.first()).collect();
-        let rows: Vec<usize> = match (p.has("all"), named.is_empty()) {
+        let mut rows: Vec<usize> = match (p.has("all"), named.is_empty()) {
             (true, true) => (0..self.project.nodes.len()).filter(|&i| self.project.visible(i) && !self.project.is_sketch(i) && (self.part_of(i).is_some() || self.project.mesh_shown(i).is_some())).collect(),
             (true, false) => return Err(pairs::refuse(&BOX, "all or row, not both")),
             (false, true) if self.project.has_part() => vec![self.project.part],
             (false, true) => return Err(pairs::refuse(&BOX, "no part is active: say which row, or all")),
             _ => named.iter().map(|n| self.project.find(n.trim_matches('"'))).collect::<Result<_, _>>()?,
         };
+        // an assembly or an array: everything in it
+        let held = rows.iter().any(|&i| self.project.holds_many(i));
+        let named_rows = std::mem::take(&mut rows);
+        for i in named_rows {
+            let all = if held { self.things_in(i).map_err(|e| format!("measure box: {e}"))? } else { vec![i] };
+            rows.extend(all.into_iter().filter(|r| !held || !rows.contains(r)).collect::<Vec<_>>());
+        }
         if rows.is_empty() {
             return Err(String::from("measure box: nothing is shown"));
         }
@@ -112,7 +132,10 @@ impl App {
             };
             (0..3).for_each(|k| (lo[k], hi[k]) = (lo[k].min(a[k]), hi[k].max(b[k])));
         }
-        let what = if rows.len() == 1 { self.project.nodes[rows[0]].name.clone() } else { format!("{} rows", rows.len()) };
+        let what = if held {
+            let named = if named.is_empty() { String::from("what is active") } else { named.iter().map(|n| n.trim_matches('"')).collect::<Vec<_>>().join(", ") };
+            format!("{named}, {}", crate::picture_export::count(rows.len(), "thing"))
+        } else if rows.len() == 1 { self.project.nodes[rows[0]].name.clone() } else { format!("{} rows", rows.len()) };
         let size = [0, 1, 2].map(|k| hi[k] - lo[k]);
         let off = if within > 0.0 { format!("; a free surface could only be followed by its triangles: right within {} mm", mm6(within)) } else { String::new() };
         let text = format!("box of {what}: from {} to {}, size {} x {} x {} mm, middle {}{off} (along x, y and z of the project)", mm3(lo), mm3(hi), mm6(size[0]), mm6(size[1]), mm6(size[2]), mm3(half(lo, hi)));

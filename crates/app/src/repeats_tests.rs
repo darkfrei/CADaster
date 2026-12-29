@@ -110,7 +110,7 @@ fn a_hole_around_an_axis_is_changed_by_one_number() {
 
 #[test]
 fn the_source_and_the_row_of_the_array_change_all_cuts() {
-    let mut a = app(&format!("{DISC}; cut row Plate by Pin; array row Pin around count 6"));
+    let mut a = app(&format!("{DISC}; negative row Pin of Plate; array row Pin around count 6"));
     // the source is moved: all follow
     ok(&mut a, "place row Pin.1 dx -10");
     near(volume(&a, "Plate.1"), holes(6.0));
@@ -152,9 +152,9 @@ fn the_source_and_the_row_of_the_array_change_all_cuts() {
 
 #[test]
 fn what_an_array_repeats_is_not_deleted_or_the_array_comes_apart() {
-    let mut a = app(&format!("{DISC}; cut row Plate by Pin; array row Pin around count 6"));
+    let mut a = app(&format!("{DISC}; negative row Pin of Plate; array row Pin around count 6"));
     refused(&mut a, "delete row Pin.1", "is what Array.1 repeats");
-    // (a tool that is gone is said, as always: the part keeps its name in mind)
+    // (a negative body goes with its hole; the tool of a cut row .. by is refused: part_file_tests.rs)
     assert!(a.run("delete row Pin.1 apart"), "{}", a.note);
     near(volume(&a, "Plate.1"), holes(5.0));
     assert!(a.project.at_label("Array.1").is_none() && a.project.at_label("Pin.6").is_some());

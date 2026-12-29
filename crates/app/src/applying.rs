@@ -312,6 +312,49 @@ fn ask(cmd: &str) -> Result<Ask, String> {
     Ok(out)
 }
 
+// ---------------------------------------------------------------- the same step in the file of a part (part_file.rs)
+
+/// one step: how, what the tool was called, its body, how exact a file says it is, the places
+pub(super) type OneStep = (char, String, Body, Option<f64>, Vec<Pose>);
+
+/// `cut by "Tool.1" apply at 0 0 5 body ...`: no row is named, the places are in the coordinates of the part
+pub(super) fn step_line(how: char, name: &str, body: &Body, loose: Option<f64>, places: &[Pose]) -> String {
+    let words = Stage { how, name: String::new(), places: places.iter().map(Place::of).collect(), loose, body: Some(body.clone()) }.words();
+    format!("{} {} \"{name}\" apply {words}", kind_word(how), if how == 'c' { "by" } else { "with" })
+}
+
+/// such a line read again
+pub(super) fn step_of(line: &str) -> Result<OneStep, String> {
+    let s = ask(line)?.stages.pop().ok_or_else(|| wrong("the body of the tool is missing in the line"))?;
+    let body = s.body.ok_or_else(|| wrong("the body of the tool is missing in the line"))?;
+    Ok((s.how, s.name, body, s.loose, s.places.iter().map(Place::pose).collect()))
+}
+
+/// the body that an outline (its line of a sketch in this plane, the axis is V) makes when it is turned, as such a step that cuts
+pub(super) fn live_step(name: &str, frame: Frame, outline: &str) -> Result<String, String> {
+    let mut d = Doc::new(name, frame, "a plane of its own");
+    d.run(outline)?;
+    d.run("revolve")?;
+    let p = d.part.as_ref().ok_or_else(|| format!("{name} has no body"))?;
+    let (body, f) = (&p.solid, p.base);
+    let at_home = kernel::placed_any(body, f.o, f.u, f.v, f.n).map_err(|_| format!("the body of {name} cannot be moved into place"))?;
+    Ok(step_line('c', name, &at_home, None, &[(ID, [0.0; 3])]))
+}
+
+/// a place as words, and read again: `at 10 0 0 normal 0 1 0 turn 30`
+pub(super) fn pose_words(p: &Pose) -> String {
+    Place::of(p).words()
+}
+
+pub(super) fn pose_read(words: &str) -> Result<Pose, String> {
+    let w = pairs::tokens(words);
+    let mut i = 0;
+    match read_places(&w, &mut i)?.0[..] {
+        [p] if i == w.len() => Ok(p.pose()),
+        _ => Err(wrong("one place is meant: at x y z normal x y z turn degrees")),
+    }
+}
+
 // ---------------------------------------------------------------- what the step does to the body
 
 /// a step that cuts, joins or crosses with a kept body, as the body of the part needs it
@@ -445,6 +488,17 @@ impl Project {
             }
         }
         Ok(stages.into_iter().map(|s| s.1).collect())
+    }
+
+    /// the live tools of part i as lines of the file of a part
+    pub(super) fn live_lines(&self, i: usize) -> Result<Vec<String>, String> {
+        let Some(d) = self.doc_at(i) else { return Ok(vec![]) };
+        let to_part = inverse(&self.pose_of(i));
+        let stages = self.stages_of(i, d.combined.iter().map(|c| (c.0, c.1.as_str())))?;
+        Ok(stages.iter().filter_map(|s| {
+            let places: Vec<Pose> = s.places.iter().map(|p| after(&to_part, &p.pose())).collect();
+            Some(step_line(s.how, &s.name, s.body.as_ref()?, s.loose, &places))
+        }).collect())
     }
 
     /// the line of the log for one of these lines: the names in full, every place as numbers, the bodies of the tools in it

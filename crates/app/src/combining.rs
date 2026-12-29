@@ -683,7 +683,7 @@ impl Project {
     }
 
     /// the rows that an export of this row (None: the whole project) writes
-    fn written_rows(&self, node: Option<usize>, without: &[usize]) -> Vec<usize> {
+    pub(crate) fn written_rows(&self, node: Option<usize>, without: &[usize]) -> Vec<usize> {
         let part = |i: usize| matches!(self.nodes[i].kind, Kind::Part(_) | Kind::Instance(_) | Kind::Sharer(_));
         match node {
             Some(n) if part(n) => vec![n],

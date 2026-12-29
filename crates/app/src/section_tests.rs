@@ -278,7 +278,7 @@ fn the_log_says_whether_the_other_part_was_hidden() {
             let mut a = app(&format!("{TWO}; set model.keep_tool {keep}; {word}"));
             assert_eq!(shown(&a, "Part.2"), seen, "{word}: {}", a.note);
             assert!(shown(&a, "Part.1") && a.note.contains(if seen { "stays shown" } else { "is hidden" }), "{}", a.note);
-            assert_eq!(a.project.recipe().last().unwrap().ends_with(" hide_tool"), !seen);
+            assert_eq!(a.project.recipe().last().unwrap().ends_with(" hide_tool make_active"), !seen);
             // read by a program with the other setting, and by undo of a later step: the same
             for other in ["on", "off"] {
                 assert_eq!(shown(&again(&a, other), "Part.2"), seen, "{word}, read with {other}");

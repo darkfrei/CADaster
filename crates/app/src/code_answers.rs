@@ -153,7 +153,7 @@ impl App {
     fn code_answer(&mut self, c: &Command, lines: &[String], said: &str) -> Option<Answer> {
         let one = |v: Vec<f64>| v.first().map(|x| Answer::Num(*x));
         match (c.space.as_str(), c.verb.as_str()) {
-            ("measure", "volume") => self.volume_of(lines.last()?).ok().map(Answer::Num),
+            ("measure", "volume") => self.volume_of(lines.last()?).ok().map(|v| Answer::Num(v.0)),
             ("measure", "distance" | "compare") => self.measured.map(|m| Answer::Num(m.2)),
             ("measure", "box") => self.measured.map(|(lo, hi, _)| {
                 let by = |f: &dyn Fn(usize) -> f64| list(&[f(0), f(1), f(2)]);
@@ -192,8 +192,9 @@ impl App {
         }
     }
 
-    // the exact volume of the rows of `measure volume [row <name>]...`
-    fn volume_of(&self, line: &str) -> Result<f64, String> {
+    // the exact volume of the rows of `measure volume [row <name>]...`; of an assembly or an array that of everything in it, and then how
+    // many things they are
+    fn volume_of(&self, line: &str) -> Result<(f64, Option<usize>), String> {
         let t = crate::pairs::tokens(line);
         let named: Vec<&str> = t.windows(2).filter(|w| w[0] == "row").map(|w| w[1].trim_matches('"')).collect();
         let rows = match named.is_empty() {
@@ -201,12 +202,20 @@ impl App {
             true if self.project.has_part() => vec![self.project.part],
             true => return Err(String::from("no part is active: say which row")),
         };
-        rows.iter().map(|i| self.part_of(*i).map(|p| p.volume).ok_or_else(|| format!("{} has no body", self.project.nodes[*i].name))).sum()
+        let held = rows.iter().any(|&i| self.project.holds_many(i));
+        let mut all: Vec<usize> = vec![];
+        for i in rows {
+            let more = self.things_in(i)?;
+            all.extend(more.into_iter().filter(|r| !held || !all.contains(r)).collect::<Vec<_>>());
+        }
+        let v = all.iter().map(|i| self.part_of(*i).map(|p| p.volume).ok_or_else(|| format!("{} has no body", self.project.nodes[*i].name))).sum::<Result<f64, String>>()?;
+        Ok((v, held.then_some(all.len())))
     }
 
     /// `measure volume [row <name>]...`: the words (measure.rs asks)
     pub(crate) fn volume_answer(&self, line: &str) -> Result<String, String> {
-        self.volume_of(line).map(|v| format!("volume {:.3} mm3", v)).map_err(|e| format!("measure volume: {e}. It is: measure volume (the active part) or measure volume row \"Part.1\""))
+        let more = |n: Option<usize>| n.map_or(String::new(), |n| format!(", the sum of {}", crate::picture_export::count(n, "thing")));
+        self.volume_of(line).map(|(v, n)| format!("volume {v:.3} mm3{}", more(n))).map_err(|e| format!("measure volume: {e}. It is: measure volume (the active part) or measure volume row \"Part.1\""))
     }
 
     /// a project file is added to the project, as one entry of its log

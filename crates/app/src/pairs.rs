@@ -1151,6 +1151,15 @@ fn name_end(t: &[String], at: usize) -> usize {
 /// word that says that it is exactly this one
 pub(crate) fn with_exact_name(canon: &str, label: &str) -> String {
     let mut t = tokens(canon);
+    // (a hole is written with its name only when the numbers alone would not give it: the form writes a name in quotes, as one word)
+    if canon.starts_with("negative hole ") {
+        if let Some(at) = t.iter().position(|w| w == "name") {
+            t.drain(at..(at + 2).min(t.len()));
+        }
+        t.retain(|w| w != EXACT);
+        t.splice(2..2, [String::from("name"), format!("\"{label}\""), EXACT.to_string()]);
+        return t.join(" ");
+    }
     let Some(at) = name_at(&t) else { return canon.to_string() };
     let end = name_end(&t, at);
     let key = t[at].split('=').next().unwrap_or("name").to_string();

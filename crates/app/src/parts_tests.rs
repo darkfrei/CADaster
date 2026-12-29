@@ -342,7 +342,7 @@ fn the_cover_is_one_model_in_three_materials() {
 #[test]
 fn a_saved_part_keeps_its_words() {
     let mut a = app(&format!("{PLATE}part set row Part.1 material \"Steel S235\" coating \"blue paint\" article 0815 color #112233"));
-    let lines = a.project.part_lines(row(&a, "Part.1"));
+    let lines = a.project.part_lines(row(&a, "Part.1")).unwrap().0;
     assert!(a.run("part name Again"), "{}", a.note);
     for l in &lines {
         assert!(a.run(&format!("history {l}")), "{l}: {}", a.note);

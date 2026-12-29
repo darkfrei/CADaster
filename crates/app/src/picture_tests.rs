@@ -143,7 +143,7 @@ fn pictures_and_atlases_are_written() {
     let file = temp("one.png");
     let log = a.project_text();
     assert!(a.run(&format!("picture file \"{}\" row Low size 200", file.display())), "{}", a.note);
-    assert!(a.note.contains("200 x 200, 1 part, 12 triangles") || a.note.contains("200 x 200, 1 part, "), "{}", a.note);
+    assert!(a.note.contains("200 x 200, 1 thing, "), "{}", a.note);
     assert_eq!((read(&file).0, read(&file).1), (200, 200));
     assert_eq!(a.project_text(), log);
     assert!(a.run(&format!("picture atlas file \"{}\" columns 2", file.display())), "{}", a.note);
@@ -161,7 +161,7 @@ fn pictures_and_atlases_are_written() {
     // each at its own scale: the low part fills its cell, so it reaches higher than before
     assert!(a.note.contains("each at a scale of its own") && top(&rgb, 0) < low, "{} {low}", top(&rgb, 0));
     // a selected row alone; a name that is none
-    assert!(a.run("select row Tall") && a.run(&format!("picture file \"{}\" size 64", file.display())) && a.note.contains("1 part"), "{}", a.note);
+    assert!(a.run("select row Tall") && a.run(&format!("picture file \"{}\" size 64", file.display())) && a.note.contains("1 thing"), "{}", a.note);
     assert!(!a.run("picture file x row Nothing") && a.note.starts_with("! "), "{}", a.note);
     let _ = std::fs::remove_file(file);
 }

@@ -24,7 +24,7 @@ SKETCH (points are {x, y} in its plane; an outline inside another one is a hole 
   Take a new sketch for every body.
 BODY
   body:extrude { height = 10, name = "Plate" }                        a new part from the open sketch;  lean = 5: the walls lean inwards;  twist = 45
-  body:extrude { height = 4, mode = "cut", row = plate, anywhere = true }    taken out of plate, from the sketch along its normal ("add": joined to it). height below 0: the other way
+  body:extrude { height = 4, mode = "cut", row = plate, anywhere = true }    taken out of plate, from the sketch into its material (on both sides: along the normal; below 0: against it). "add": joined, along the normal
      with row = always write anywhere = true, also for "add" (a block beside or on the part); without it the outline must lie inside ONE face of the part
      into a face: sketch:new { on = {"top", of = plate}, mode = "cut" }, draw, body:extrude { height = 3, mode = "cut" }: 3 deep
   body:revolve { name = "Knob" }     round the line x = 0 of the sketch (its y axis): draw at x >= 0

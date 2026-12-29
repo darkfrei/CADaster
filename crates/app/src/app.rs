@@ -603,30 +603,6 @@ impl App {
         };
     }
 
-    /// a saved part comes in as a new part
-    pub(crate) fn insert_part_file(&mut self, path: &std::path::Path, item: &str) {
-        match std::fs::read_to_string(path) {
-            Ok(text) => {
-                // in quotes (the name may have blanks), in letters a command can hold
-                let name = crate::stepin::ascii(item.trim_end_matches(".cadaster-part"));
-                if self.run(&format!("part name \"{name}\"")) {
-                    // the part is made from its history: no sketch objects come with it
-                    let lines: Vec<String> = text.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')).map(|l| format!("history {l}")).collect();
-                    // a file that is read, not typed: an add-on that is off does not matter
-                    let bad = lines.iter().find(|l| !self.run_quiet(l)).cloned();
-                    self.keep();
-                    self.mode = Mode::Model;
-                    self.tool(Tool::Select);
-                    self.note = match bad {
-                        Some(l) => format!("! {item}: stopped at \"{l}\": {}", self.note.trim_start_matches("! ")),
-                        None => format!("{item} inserted as a new part: {} lines of its history", lines.len()),
-                    };
-                }
-            }
-            Err(e) => self.note = format!("! {item}: {e}"),
-        }
-    }
-
     // a new sketch on a plane of the world (the buttons XY, XZ, YZ; every other way: new_sketch.rs)
     fn new_sketch(&mut self, where_: &str) {
         if let Some(word) = ["xy", "xz", "yz"].into_iter().find(|p| where_.contains(&format!("plane {}", p.to_uppercase()))) {
@@ -996,11 +972,7 @@ impl App {
             self.save_project_to(path);
             return;
         }
-        let text = format!("# CADaster part {}: the commands that make it\n{}\n", self.part_doc().name, self.project.part_lines(self.project.part).join("\n"));
-        self.note = match crate::keeping::write(path, text) {
-            Ok(()) => format!("saved {} (File > Insert part brings it back)", path.display()),
-            Err(e) => format!("! not saved: {e}"),
-        };
+        self.write_part(path);
     }
 
     /// a project nothing was done in yet takes the up axis of the settings
@@ -3427,6 +3399,7 @@ impl App {
             '{' if self.part_doc().vase.is_some() => self.note = String::from("! a vase is saved with the project, as STEP or as STL; the command vase.list says the line that makes it again"),
             '{' if self.part_doc().gear.is_some() => self.note = String::from("! a gear is saved with the project, as STEP or as STL; the command gears.list says the line that makes it again"),
             '{' if self.part_doc().read.as_ref().is_some_and(|r| r.file.starts_with("recognised ")) => self.note = String::from("! a part made of a mesh is saved with the project (Save as: the body is in the file, the STL file is not needed), as STEP or as STL"),
+            '{' if self.part_doc().read.as_ref().is_some_and(|r| r.file.starts_with("loft ") || r.file.starts_with("sweep ")) => self.note = String::from("! a part that begins as a loft or a sweep is saved with the project (Save as): its sketches are rows of the project, and the file of a part has none"),
             '{' if self.part_doc().read.is_some() => self.note = String::from("! a part read from a STEP file is saved with Save STEP; Save part writes the commands of a part, and this one is not made of commands"),
             '{' if !self.project.has_part() => self.note = String::from("! no part is active: there is nothing to save"),
             ']' if self.wants_file(What::SaveProject) => {}
@@ -3654,7 +3627,7 @@ impl App {
                 continue;
             };
             let name = format!("{front}{}", clean(&called));
-            let done = crate::show::write(crate::places::export_file(&dir, &format!("{name}.step")), text.as_bytes()).and_then(|_| crate::show::write(crate::places::export_file(&dir, &format!("{name}.txt")), self.project.part_lines(i).join("\n")));
+            let done = crate::show::write(crate::places::export_file(&dir, &format!("{name}.step")), text.as_bytes()).and_then(|_| crate::show::write(crate::places::export_file(&dir, &format!("{name}.txt")), self.project.part_lines(i).map_or_else(|e| format!("# {e}"), |l| l.0.join("\n"))));
             if let Err(e) = done {
                 self.note = format!("! not saved: {e}");
                 return;

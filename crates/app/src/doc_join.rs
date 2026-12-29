@@ -4,6 +4,9 @@ use super::*;
 use crate::project::{Joining, Pose};
 use std::sync::Arc;
 
+/// the line of the history for such a step, with its number behind it
+pub(crate) const JOINED: &str = "applied";
+
 #[derive(Clone)]
 pub(super) struct JoinStep {
     /// c cut, f fuse, m common
@@ -50,7 +53,44 @@ impl Doc {
         // (the live tools are handed over anew when the project settles: until then none of them counts)
         (self.tools, self.tool_names, self.tools_lost) = (vec![], vec![], None);
         self.rebuild()?;
+        // (the lines with the bodies in them are only written where they are wanted: in the file of the part)
+        self.history.extend((first..self.steps.len()).map(|k| format!("{JOINED} {}", k + 1)));
         Ok(first)
+    }
+
+    /// how, name, body, looseness and places of the kept body behind a line `JOINED` of the history
+    #[allow(clippy::type_complexity)]
+    pub(crate) fn joined_step(&self, line: &str) -> Option<(char, &str, &cadaster_kernel::Body, Option<f64>, &[Pose])> {
+        let k: usize = line.strip_prefix(JOINED)?.trim().parse().ok()?;
+        let j = self.steps.get(k.checked_sub(1)?)?.joined.as_ref()?;
+        Some((j.how, &j.name, &j.body, j.loose, &j.places))
+    }
+
+    /// how many steps of the part have a kept body
+    pub(crate) fn joined_count(&self) -> usize {
+        self.steps.iter().filter(|s| s.joined.is_some()).count()
+    }
+
+    /// the plane the part was begun on
+    pub(crate) fn first_frame(&self) -> Frame {
+        self.steps[0].frame
+    }
+
+    /// a part without any step is begun on this plane
+    pub(crate) fn begin_on(&mut self, frame: Frame, plane: &str) {
+        (self.steps[0].frame, self.steps[0].plane) = (frame, plane.to_string());
+    }
+
+    /// the bodies that fasteners take out of this part, each as an outline to be turned and the plane it lies in
+    pub(crate) fn drill_sketches(&self) -> Vec<(Frame, String)> {
+        self.drills.iter().map(|d| {
+            let (v, off) = (d.dir, if d.dir[0].abs() < d.dir[1].abs() { [1.0, 0.0, 0.0] } else { [0.0, 1.0, 0.0] });
+            let u = cadaster_kernel::space::unit(cadaster_kernel::space::cross(v, off));
+            let mut line = format!("poly points 0 {}", d.profile[0][0]);
+            d.profile.iter().for_each(|q| line += &format!(" {} {}", q[1], q[0]));
+            line += &format!(" 0 {}", d.profile[d.profile.len() - 1][0]);
+            (Frame { o: d.o, u, v, n: cadaster_kernel::space::cross(u, v) }, line)
+        }).collect()
     }
 
     /// how the tools of this part went when its body was made

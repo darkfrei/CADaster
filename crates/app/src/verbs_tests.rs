@@ -330,7 +330,7 @@ fn a_file_is_written_in_commands_and_read_again() {
     assert!(a.run("set files.commands luaml") && a.run("set files.handles off"), "{}", a.note);
     let text = a.project_text();
     assert!(text.starts_with("# CADaster project, format 3\n-- ") && !text.lines().skip(1).any(|l| l.starts_with('#')), "{text}");
-    for l in ["body:cut { row = \"Plate.1\", tool = \"Part.1\", hide_tool = true }", "vase:make { section = {\"lobes\", count = 5, depth = 4}, height = 40", "array:line { row = \"Part.1\", by = {20, 0, 0}, count = 2 }", "project:precision_new { value = 0.0001 }"] {
+    for l in ["body:cut { row = \"Plate.1\", tool = \"Part.1\", hide_tool = true, make_active = true }", "vase:make { section = {\"lobes\", count = 5, depth = 4}, height = 40", "array:line { row = \"Part.1\", by = {20, 0, 0}, count = 2 }", "project:precision_new { value = 0.0001 }"] {
         assert!(text.contains(l), "{l} is not in\n{text}");
     }
     assert_eq!(text.matches("old:line").count(), 0, "{text}");

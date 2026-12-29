@@ -198,8 +198,11 @@ fn a_part_with_a_failed_cut_is_written_with_a_warning_or_refused() {
     // the switch
     ok(&mut a, &format!("set export.failed_cut warn; stl file {} row Part.1", out.display()));
     assert!(a.note.contains("NOT cut"), "{}", a.note);
-    // a tool that is gone: the part is not what its line says any more
-    let mut a = app(&format!("{SPLIT}; set export.failed_cut refuse; delete row Upper"));
+    // a tool that is gone, as a file of before 0.0.112 may have it: the part is not what its line says any more
+    let text = format!("{}\ndelete row \"Upper.1\"\n", app(SPLIT).project_text());
+    let mut a = App::new(Settings::defaults());
+    a.load(&text).unwrap();
+    ok(&mut a, "set export.failed_cut refuse");
     assert!(a.script(&format!("stl file {} row House", out.display())).unwrap_err().contains("is gone"));
     let _ = std::fs::remove_file(out);
 }

@@ -689,7 +689,7 @@ impl Project {
             Some(h) => {
                 let name = match line.wish.clone() {
                     Some(n) => self.given(&n, exact, None),
-                    None => self.numbered(&line.label, &[]),
+                    None => self.made_name(&line.label),
                 };
                 if let Kind::Part(d) = &mut self.nodes[h].kind {
                     d.made_from = d.made_from.take().or(line.made_from.clone());
@@ -701,7 +701,7 @@ impl Project {
             None => {
                 let (mut doc, says) = crate::addons::library::make(w, self.height, self.quality, |label, wish| match wish {
                     Some(n) => self.given(&n, exact, None),
-                    None => self.numbered(label, &[]),
+                    None => self.made_name(label),
                 })?;
                 if line.shared {
                     (doc.model, doc.norm) = (Some(line.model.clone()), Some(line.norm.clone()).filter(|n| !n.is_empty()));
@@ -832,13 +832,6 @@ impl Project {
         let (at, change) = (self.leader(self.part), vec![(word, Some(value.clone()).filter(|v| v != "off" && !v.is_empty()))]);
         self.sync_items();
         Some(self.change_words(&BTreeSet::from([at]), &change).map(|_| format!("{word}: {value}")))
-    }
-
-    /// the lines that make the part of a row by itself: its history and its words
-    pub(crate) fn part_lines(&self, i: usize) -> Vec<String> {
-        let mut v = self.doc_at(i).map(|d| d.history().to_vec()).unwrap_or_default();
-        v.extend(self.words_of(i).lines());
-        v
     }
 
     /// a line `material`, `color` typed now for some instances of a part only: the line that gives them a part of their own
@@ -1061,17 +1054,17 @@ impl Project {
         for (r, old) in olds {
             let new = self.designation(r);
             let (name, _) = self.split(r);
-            if name != old || new == old || self.doc_at(r).is_none_or(|d| d.library.is_none()) {
+            if super::undotted(&name) != super::undotted(&old) || new == old || self.doc_at(r).is_none_or(|d| d.library.is_none()) {
                 continue;
             }
             let before = self.nodes[r].name.clone();
-            let label = self.numbered(&new, &[]);
+            let label = self.made_name(&new);
             self.names.remove(&before);
             self.relabel(r, label);
             // its instances, those in arrays too, are called after it
-            let (_, under) = self.split(r);
+            let (new, under) = self.split(r);
             for x in (0..self.nodes.len()).filter(|&x| matches!(self.nodes[x].kind, Kind::Instance(s) if s == r)).collect::<Vec<_>>() {
-                if self.split(x).0 == old {
+                if super::undotted(&self.split(x).0) == super::undotted(&old) {
                     let label = self.numbered(&new, &under);
                     let before = self.nodes[x].name.clone();
                     self.names.remove(&before);

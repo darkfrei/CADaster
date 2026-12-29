@@ -375,7 +375,7 @@ fn a_hole_by_a_click_and_typed_distances() {
         good(&a);
         assert!(panels::now(&a).is_none());
         let line = a.project.last_step().to_string();
-        assert!(line.starts_with("negative hole diameter 6.6 through"), "{line}");
+        assert!(line.starts_with("negative hole name \"Hole D6,6.1\" exact_name diameter 6.6 through"), "{line}");
         let b = by_commands(&format!("rect from 0 0 to 80 50; extrude height 8; negative hole diameter 6.6 through{words} at 10 12.5 8 normal 0 0 1 of Part.1"));
         same(&a, &b);
         // the volume by hand

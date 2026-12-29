@@ -143,13 +143,11 @@ fn size_of_row(app: &App, i: usize) -> f64 {
     app.part_of(i).map_or(1.0, |p| 2.0 * p.reach).max(num!(guard.division.model_size_of_row))
 }
 
-/// the parts a named row stands for: itself, or the shown parts in it
-fn parts_of_row(app: &App, i: usize) -> Vec<usize> {
-    if is_place(app, i) {
-        return vec![i];
-    }
-    let without = app.not_exported();
-    app.project.parts_in(i).into_iter().filter(|&c| app.project.visible(c) && !without.contains(&c)).collect()
+// what a row puts into a picture: itself, or everything an assembly or an array holds where it stands, as the files of it write it
+// (Project::written_rows). An atlas shows every part once: no instances
+fn parts_of_row(app: &App, i: usize, atlas: bool) -> Vec<usize> {
+    let once = |c: &usize| *c == i || !(atlas && matches!(app.project.nodes[*c].kind, Kind::Instance(_)));
+    app.project.written_rows(Some(i), &app.not_exported()).into_iter().filter(once).collect()
 }
 
 /// the rows of a picture: the named ones, else the selected ones, else all that are shown. `atlas`: a part that only stands
@@ -160,7 +158,7 @@ fn rows_for(app: &App, named: &[String], atlas: bool) -> Result<Vec<usize>, Stri
     let mut rows = vec![];
     for name in given {
         let i = app.project.find(name)?;
-        let inside: Vec<usize> = parts_of_row(app, i).into_iter().filter(|&c| app.part_of(c).is_some()).collect();
+        let inside: Vec<usize> = parts_of_row(app, i, atlas).into_iter().filter(|&c| app.part_of(c).is_some()).collect();
         if inside.is_empty() && !named.is_empty() {
             return Err(format!("{name} has no body"));
         }
@@ -251,10 +249,10 @@ fn one(app: &App, wish: &Wish, camera: &Camera) -> Result<Made, String> {
     let place = Place::standing(e, Place::fitting(e[2] - e[0], e[3] - e[1], room, room), [0.0, 0.0, size as f64, size as f64], false);
     let rgb = picture::render(&solids, camera, &style(app), size, size, place);
     let triangles: usize = solids.iter().map(|s| s.triangles.len()).sum();
-    Ok((size, size, rgb, format!("{}, {triangles} triangles{}", count(rows.len(), "part"), rough(meshes.rough))))
+    Ok((size, size, rgb, format!("{}, {triangles} triangles{}", count(rows.len(), "thing"), rough(meshes.rough))))
 }
 
-fn count(n: usize, what: &str) -> String {
+pub(crate) fn count(n: usize, what: &str) -> String {
     format!("{n} {what}{}", if n == 1 { "" } else { "s" })
 }
 

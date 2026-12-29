@@ -18,6 +18,7 @@ mod doc_regions;
 #[path = "doc_face.rs"]
 mod doc_face;
 pub(crate) use doc_face::Replays;
+pub(crate) use doc_join::JOINED;
 #[path = "doc_fillet.rs"]
 mod doc_fillet;
 #[path = "doc_delete.rs"]
@@ -1015,6 +1016,10 @@ impl Doc {
             let _ = self.rebuild();
             return Err(e);
         }
+        self.history.push(match plane {
+            Some((p, n)) => format!("mirror at {} normal {}", p.map(|v| format!("{v}")).join(" "), n.map(|v| format!("{v}")).join(" ")),
+            None => String::from("mirror off"),
+        });
         Ok(())
     }
 

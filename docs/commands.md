@@ -1337,3 +1337,18 @@ table of names and values otherwise). Where the button is: the arrow at Open > P
 arrow of Properties > Parameters (set direct: tab Structure, the list More). Messages say "code" where they said "script":
 `pitch = 16 (in the code 12)`, `! the code has no parameter X`. A value that the code refuses: `! pitch = 5 is not taken, the model is as
 before: <the reason of the code>`.
+
+## Changed in 0.0.115 (seven faults from building twenty parts)
+
+| Command | New |
+|---|---|
+| `extrude height 16 cut anywhere [row ..]` | above 0: into the material. Has only the side against the normal any, the log gets `height -16`. Below 0: against the normal, as ever. With shift, back, symmetric or each_side: along the normal, as ever |
+| `cut`, `fuse`, `common`, `apply row` | the part that was changed becomes the active one; the log gets the word `make_active` when another part was active; code: `make_active = true` |
+| `delete row "Tool.1"` | refused while a live cut, fuse or common of a part that stays needs it, or one of its instances or members |
+| `negative hole .. name <name>` | a name of its own; the log writes `name "Hole D9,6.1" exact_name` when the diameter has a fraction |
+| `replace ..` | the log gets the word `comma_names` when the new names have a comma |
+| `measure volume row <assembly>`, `measure box row <assembly>` | also arrays; says how many things |
+| `picture file .. row <assembly>` | everything in it; "25 things" (was "20 parts"); one part: "1 thing" |
+
+Lines of a `.cadaster-part` file that are new: `sketch origin .. x_axis .. y_axis .. normal ..` first, `precision <mm>`,
+`cut by "Tool.1" apply at .. body ..` (fuse, common: with), `mirror at .. normal ..`, `mirror off`, `place at .. normal .. turn ..` last.

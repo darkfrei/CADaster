@@ -7,10 +7,15 @@
 //   ANYWHERE       a pull goes along the arrow from the plane of the sketch, wherever that lies. Up to 0.0.87 a sketch had to lie on a flat face,
 //                  material grew out of it and a cut went into it. What cannot be said that way gets the word `anywhere`: the height counts along
 //                  the normal of the sketch (minus: against it), whatever is there.
+//   INTO IT        `extrude height 16 cut` goes 16 mm INTO the material of the face the sketch lies on. With `anywhere` a height above 0 does the
+//                  same where only one side of the plane has material (Project::cut_side): is that the side against the normal, the line is
+//                  written with the height that says so in the old form (height -16 ... anywhere). So a line of a file never needs this
+//                  question, and one from before reads as ever. Material on both sides, or shift, back, symmetric, each_side: along the normal
 use crate::app::{App, Pull};
 use crate::doc::Op;
-use crate::model::{How, Outline, Part};
+use crate::model::{Frame, How, Outline, Part};
 use crate::project::Project;
+use cadaster_kernel::space;
 
 type V3 = [f64; 3];
 
@@ -198,7 +203,102 @@ fn points_in(outline: &[Vec<[f64; 2]>]) -> Vec<[f64; 2]> {
     out
 }
 
+// the box around the outlines
+fn spread(outline: &[Vec<[f64; 2]>]) -> ([f64; 2], [f64; 2]) {
+    let all = || outline.iter().flatten();
+    ([0, 1].map(|k| all().map(|p| p[k]).fold(f64::MAX, f64::min)), [0, 1].map(|k| all().map(|p| p[k]).fold(f64::MIN, f64::max)))
+}
+
+// the triangles of a body over that box, as the plane of the sketch sees them
+fn seen_by(f: &Frame, lo: [f64; 2], hi: [f64; 2], p: &Part) -> Vec<[V3; 3]> {
+    let q: Vec<V3> = p.points.iter().map(|q| {
+        let d = space::sub(*q, f.o);
+        [space::dot(d, f.u), space::dot(d, f.v), space::dot(d, f.n)]
+    }).collect();
+    p.triangles.iter().map(|t| t.map(|i| q[i as usize])).filter(|t| (0..2).all(|k| t.iter().any(|p| p[k] >= lo[k]) && t.iter().any(|p| p[k] <= hi[k]))).collect()
+}
+
+// `extrude .. cut` with its height
+fn cut_height(t: &[String]) -> Option<(usize, f64)> {
+    if t.first()? != "extrude" || !t.iter().any(|w| w == Op::Cut.word()) {
+        return None;
+    }
+    let at = t.iter().position(|w| w == "height")? + 1;
+    Some((at, t.get(at)?.replace(',', ".").parse().ok()?))
+}
+
 impl Project {
+    /// a new line `extrude height <above 0> cut anywhere` whose material lies only against the normal of the sketch: the line with
+    /// the height below 0 that goes there, and what is to be said. None: it stays as it is
+    pub(crate) fn cut_side(&self, canon: &str) -> Option<(String, String)> {
+        let mut t = crate::pairs::tokens(canon);
+        let (at, h) = cut_height(&t)?;
+        if h <= 0.0 || !t.iter().any(|w| w == crate::doc::ANYWHERE) || t.iter().any(|w| crate::doc::STANDS.contains(&w.as_str())) {
+            return None;
+        }
+        let other = crate::doc::short(-h);
+        let there = match self.sketch_open() {
+            true => {
+                let from = t.iter().position(|w| crate::doc::TAKES.contains(&w.as_str()));
+                let w: Vec<&str> = t.iter().map(String::as_str).collect();
+                let d = self.sketch_doc();
+                let taken: Vec<Outline> = match from {
+                    Some(k) => d.take_pieces(&crate::doc::read_takes(&w[k..]).ok()?.0).ok()?.into_iter().flat_map(|(o, holes)| std::iter::once(o).chain(holes)).collect(),
+                    None => d.pulled_outlines(),
+                };
+                let outline: Vec<Vec<[f64; 2]>> = taken.iter().map(crate::stepin::polygon).filter(|p: &Vec<[f64; 2]>| p.len() > 2).collect();
+                let (lo, hi) = spread(&outline);
+                let f = self.open_frame();
+                let named = t.iter().position(|w| w == "row").map(|k| t[k + 1..].iter().take_while(|w| w.starts_with('"')).filter_map(|n| self.find(n.trim_matches('"')).ok()).collect::<Vec<_>>());
+                let rows = named.unwrap_or_else(|| self.pull_wants());
+                let bodies: Vec<(usize, Vec<[V3; 3]>)> = rows.into_iter().filter_map(|r| self.placed.get(r)?.as_ref().map(|p| (r, seen_by(&f, lo, hi, p)))).collect();
+                let far = bodies.iter().flat_map(|b| &b.1).flatten().map(|p| p[2].abs()).fold(0.0, f64::max) + h;
+                let room = Room { key: String::new(), inside: points_in(&outline), outline, bodies };
+                let has = |ends: (f64, f64)| room.bodies.iter().any(|b| room.meets_in(&b.1, ends));
+                !has((0.0, far)) && has((-far, 0.0))
+            }
+            // the numbers of a step that was made before: does it do nothing this way and something the other way
+            false => {
+                if !self.has_part() || !self.part_doc().pulls_anywhere() {
+                    return None;
+                }
+                let does = |line: &str| {
+                    let mut d = self.part_doc().clone();
+                    d.run(line).is_ok() && self.did_it(Some(self.part_doc()), &d).is_ok()
+                };
+                t[at] = other.clone();
+                !does(canon) && does(&t.join(" "))
+            }
+        };
+        t[at] = other.clone();
+        there.then(|| (t.join(" "), format!("the material lies against the normal of the sketch, and the height of a cut goes into it: the line says height {other}")))
+    }
+
+    /// the refusal of a cut that takes nothing away, or of a height below 0, with the way it went and what goes the other way
+    pub(crate) fn cut_went(&self, canon: &str, turned: bool, e: String) -> String {
+        let Some((_, h)) = cut_height(&crate::pairs::tokens(canon)) else { return e };
+        let (free, far) = (crate::pairs::has_word(canon, crate::doc::ANYWHERE), crate::doc::short(h.abs()));
+        if !free && h < 0.0 && e.contains("must be above 0") {
+            return format!("{e}. A cut goes from the face its sketch lies on into the material with a height above 0: height {far}; a height below 0 is for the word anywhere and goes against the normal of the sketch");
+        }
+        if !e.contains("takes nothing away") {
+            return e;
+        }
+        let n = self.sketch_open().then(|| format!(" ({})", self.open_frame().n.map(crate::doc::short).join(" "))).unwrap_or_default();
+        let went = format!("{}. It went {far} mm {} the normal of the sketch{n}", e.trim_end_matches('.'), if free && h > 0.0 { "along" } else { "against" });
+        match () {
+            () if turned => format!("{went}, the side where the material is, and does not reach it: a larger height goes further"),
+            () if free => format!("{went}; height {} goes the other way", crate::doc::short(-h)),
+            () => format!("{went}, into the face the sketch lies on; the other way goes a cut with the word anywhere"),
+        }
+    }
+
+    /// the plane of the open sketch in space
+    fn open_frame(&self) -> Frame {
+        let ((t, s), f) = (self.pose_of(self.open), self.sketch_doc().frame());
+        Frame { o: space::add(crate::project::apply(&t, f.o), s), u: crate::project::apply(&t, f.u), v: crate::project::apply(&t, f.v), n: crate::project::apply(&t, f.n) }
+    }
+
     /// the rows an open pull may change: those that are selected, else the active one, else the part the sketch lies on
     pub(crate) fn pull_wants(&self) -> Vec<usize> {
         match self.pull_rows_now() {
@@ -238,18 +338,8 @@ impl App {
             self.project.settle();
             let f = self.sketch_frame();
             let outline: Vec<Vec<[f64; 2]>> = self.doc().pulled_outlines().iter().map(crate::stepin::polygon).filter(|p: &Vec<[f64; 2]>| p.len() > 2).collect();
-            let all = || outline.iter().flatten();
-            let lo = [0, 1].map(|k| all().map(|p| p[k]).fold(f64::MAX, f64::min));
-            let hi = [0, 1].map(|k| all().map(|p| p[k]).fold(f64::MIN, f64::max));
-            let dot = |a: V3, b: V3| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-            let seen = |p: &Part| -> Vec<[V3; 3]> {
-                let q: Vec<V3> = p.points.iter().map(|q| {
-                    let d = [0, 1, 2].map(|i| q[i] - f.o[i]);
-                    [dot(d, f.u), dot(d, f.v), dot(d, f.n)]
-                }).collect();
-                p.triangles.iter().map(|t| t.map(|i| q[i as usize])).filter(|t| (0..2).all(|k| t.iter().any(|p| p[k] >= lo[k]) && t.iter().any(|p| p[k] <= hi[k]))).collect()
-            };
-            let bodies = rows.iter().filter_map(|&r| self.part_of(r).map(|p| (r, seen(p)))).collect();
+            let (lo, hi) = spread(&outline);
+            let bodies = rows.iter().filter_map(|&r| self.part_of(r).map(|p| (r, seen_by(&f, lo, hi, p)))).collect();
             self.pui.proposal.room = Some(Room { key, inside: points_in(&outline), outline, bodies });
         }
         self.pui.proposal.room.get_or_insert_with(|| Room { key: String::new(), outline: vec![], inside: vec![], bodies: vec![] })

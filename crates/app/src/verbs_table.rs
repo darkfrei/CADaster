@@ -35,6 +35,7 @@ const SPAN: Kind = Point(2, "two numbers {from, to}");
 /// names every command takes; the program writes them, a person hardly ever
 pub(crate) const COMMON: &[Name] = &[
     may("hide_tool", Yes, Old::Flag("hide_tool"), "the tool is hidden once it has cut"),
+    may("make_active", Yes, Old::Flag("make_active"), "the part that a cut, fuse or common changed is the active one after it"),
     may("with_negatives", Yes, Old::Flag("with_negatives"), "the negative bodies of a part that moves go along"),
     may("with_before", Yes, Old::Flag("with_before"), "one step together with the command before it"),
 ];
@@ -890,8 +891,8 @@ pub(crate) const VERBS: &[Verb] = &[
         may("normal", TO3, Old::As("normal"), "the way out of it"),
         may("direction", TO3, Old::As("direction"), "instead of normal: the way in"),
         may("towards", XYZ, Old::As("towards"), "instead of normal: the point it goes to"),
-        NAMED,
-    ], NONE, &["hole", "diameter", "depth", "through", "mouth", "countersink_diameter", "countersink_angle", "counterbore_diameter", "counterbore_depth", "bottom", "at", "normal", "direction", "towards", "of"], "a hole by numbers", "negative:hole { row = \"Plate.1\", diameter = 6, depth = 12, mouth = {\"fillet\", radius = 2}, at = {35, 0, 10} }", Row),
+        may("name", Text, Old::As("name"), "its name; left out: Hole D and its diameter"), EXACT,
+    ], NONE, &["hole", "name", "exact_name", "diameter", "depth", "through", "mouth", "countersink_diameter", "countersink_angle", "counterbore_diameter", "counterbore_depth", "bottom", "at", "normal", "direction", "towards", "of"], "a hole by numbers", "negative:hole { row = \"Plate.1\", diameter = 6, depth = 12, mouth = {\"fillet\", radius = 2}, at = {35, 0, 10} }", Row),
     // ---- gears
     verb!("gears":"make", "gears.make", [], gear_names!([may("teeth", Whole, Old::As("teeth"), "how many")], Choice(&[INVOLUTE, CYCLOID]), [RING, GEAR_BORE, ADDENDUM, QNAME, EXACT]), NONE, &[], "a gear", "gears:make { teeth = 24, module = 2, width = 10, bore = 8 }", Part),
     verb!("gears":"pair", "gears.pair", [], gear_names!([must("teeth", Point(2, "two numbers {20, 35}"), Old::As("teeth"), "how many of each")],
@@ -1030,7 +1031,7 @@ pub(crate) const VERBS: &[Verb] = &[
     verb!("measure":"lean", "measure lean", [], &[ONE_ROW, may("up", Word(&[("x", "x"), ("y", "y"), ("z", "z")]), Old::As("up"), "which axis points up in the printer")], NONE, &[], "a question: how far walls lean", "measure:lean { row = \"Vase.1\" }"),
     verb!("measure":"radius", "measure radius", [], &[must("height", Num, Old::As("at"), "mm"), ONE_ROW], NONE, &[], "a question: of a vase at a height", "measure:radius { height = 60, row = \"Vase.1\" }"),
     verb!("measure":"size", "measure size", [], &[ONE_ROW], NONE, &[], "a question: the size of a part", "measure:size { row = \"Part.1\" }"),
-    verb!("measure":"volume", "measure volume", [], &[may("row", Many(&Row), Old::As("row"), "these rows, together; left out: the active part")], NONE, &[], "a question: the volume, mm3", "measure:volume { row = \"Plate.1\" }"),
+    verb!("measure":"volume", "measure volume", [], &[may("row", Many(&Row), Old::As("row"), "these rows, together; an assembly or an array: everything in it; left out: the active part")], NONE, &[], "a question: the volume, mm3", "measure:volume { row = \"Plate.1\" }"),
     verb!("measure":"clear", "measure off", [], &[], NONE, &[], "the drawing of a measurement goes away", "measure:clear {}"),
     verb!("project":"about", "about", [], &[], NONE, &[], "a question: the program and its version", "project:about {}"),
     verb!("project":"detail", "detail", [], &[may("holes", OnOff, Old::As("holes"), "negative bodies cut"), may("sinks", OnOff, Old::As("sinks"), "countersinks and counterbores too"), may("chamfer", Num, Old::As("chamfer"), "on every hole edge, mm")], NONE, &[], "how much of the holes is built; without a name a question", "project:detail { holes = true, chamfer = 0.5 }"),

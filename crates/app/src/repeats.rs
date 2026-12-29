@@ -1016,9 +1016,9 @@ const FORM_ARRAY: Form = Form {
 const FORM_NEGATIVE: Form = Form {
     cmd: "negative",
     example: "negative row Pin of Plate   or   negative row Pin off   or   negative hole diameter 6 depth 12 mouth fillet 2 at 10 0 8   or   negative hole diameter 6 through countersink_diameter 12 countersink_angle 90 at 10 0 8   (row: the selected rows, of: the active part when left out)",
-    names: &[("row", REST), ("of", REST), ("off", 0), ("hole", 0), ("diameter", 1), ("depth", 1), ("through", 0), ("countersink_diameter", 1), ("countersink_angle", 1), ("counterbore_diameter", 1), ("counterbore_depth", 1), ("mouth", 2), ("bottom", REST), ("at", 3), ("normal", 3)],
+    names: &[("row", REST), ("of", REST), ("off", 0), ("hole", 0), ("diameter", 1), ("depth", 1), ("through", 0), ("countersink_diameter", 1), ("countersink_angle", 1), ("counterbore_diameter", 1), ("counterbore_depth", 1), ("mouth", 2), ("bottom", REST), ("at", 3), ("normal", 3), ("name", REST), (pairs::EXACT, 0)],
     repeat: &["row"],
-    text: &["row", "of", "mouth", "bottom"],
+    text: &["row", "of", "mouth", "bottom", "name"],
 };
 
 const KINDS: [&str; 4] = ["line", "around", "helix", "along"];
@@ -1143,6 +1143,12 @@ fn negative_line(f: &'static Form, p: &Pairs, mut o: Out, c: &Ctx) -> Result<Nor
             return Err(pairs::refuse(f, "mouth, countersink and counterbore: give one of them"));
         }
         o.put("hole", vec![]);
+        if let Some(v) = p.get("name") {
+            o.put("name", vec![quoted(v)]);
+            if p.has(pairs::EXACT) {
+                o.put(pairs::EXACT, vec![]);
+            }
+        }
         for (n, v) in p.items.iter().filter(|i| shape.contains(&i.0)) {
             o.put(n, v.clone());
         }
@@ -1150,7 +1156,7 @@ fn negative_line(f: &'static Form, p: &Pairs, mut o: Out, c: &Ctx) -> Result<Nor
             o.fill("bottom", vec![String::from("flat")]);
         }
     } else {
-        if let Some(n) = shape.iter().find(|n| p.has(n)) {
+        if let Some(n) = shape.iter().chain(&["name", pairs::EXACT]).find(|n| p.has(n)) {
             return Err(pairs::refuse(f, &format!("{n} goes with hole")));
         }
         pairs::only_one(f, p, "of", "off")?;
@@ -1590,7 +1596,7 @@ impl Project {
     }
 
     /// the arrays that would lose their source, or the part whose edge they hang on, with this row
-    fn arrays_losing(&self, i: usize) -> Vec<usize> {
+    pub(super) fn arrays_losing(&self, i: usize) -> Vec<usize> {
         let mut gone = vec![false; self.nodes.len()];
         self.rows_from(i).into_iter().for_each(|r| gone[r] = true);
         for c in 0..self.nodes.len() {
@@ -1827,7 +1833,10 @@ impl Project {
         let seed = if v[0].abs() < 0.9 { [1.0, 0.0, 0.0] } else { [0.0, 1.0, 0.0] };
         let u = unit(on(seed, v, -dot(seed, v))).ok_or("negative hole: normal")?;
         let frame = Frame { o: at, u, v, n: cross(u, v) };
-        let name = self.numbered(&format!("Hole D{}", short(2.0 * r)), &[]);
+        let name = match p.get("name").map(|n| n.iter().map(|w| w.trim_matches('"')).collect::<Vec<_>>().join(" ")) {
+            Some(n) => self.given(&n, p.has(pairs::EXACT), None),
+            None => self.made_name(&format!("Hole D{}", short(2.0 * r))),
+        };
         let mut doc = Doc::new(&name, frame, "a plane of its own");
         (doc.default_height, doc.quality) = (self.height, self.quality);
         doc.run(&line)?;

@@ -1,4 +1,4 @@
-CADaster 0.0.114   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.115   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
@@ -39,6 +39,26 @@ I WANT TO ...                          -> READ
   write a project as code, parameters  -> New in 0.0.99 (CADaster Code)
   watch a lesson, record a video      -> New in 0.0.105 (a show)
   pictures of parts, an atlas          -> guides\pictures.md ; New in 0.0.96 (pictures)
+
+New in 0.0.115: seven faults found by building twenty parts and an assembly
+  Save part  File > Part > Save part keeps EVERY step of the part, or writes nothing. Before, a shell, an applied
+             cut or fuse, a mirror and the plane the part was begun on were lost without a word (a brick with a
+             shell and fused studs was saved as a plain box). Now the lines of the file are run in an empty
+             project and compared with the part (volume, faces, box) before anything is written:
+             "saved ..: 7 lines, checked: they make the same body". A part that begins as a vase, a gear, a
+             loft, a sweep, a mesh or a STEP file, and a bearing with its balls, are refused: save the project.
+             A part comes back where it stood.
+  Picture    A picture of an assembly or an array row draws everything in it, instances too ("25 things").
+  Cut        A cut with a sketch that lies anywhere: a height above 0 goes INTO the material, as without the
+             word anywhere. Material on both sides of the sketch: above 0 along the normal, below 0 against it.
+  Delete     A row that a live cut, fuse or common of another part still needs is not deleted: "Part.2 is the
+             tool of the fuse of Part.1: nothing is deleted". Press Apply on Part.1 first, or take the fuse back.
+  Active     After Cut, Fuse, Common and Apply the part that was changed is the active one (before: the hidden
+             helper stayed active and Save part offered it).
+  Names      A made name has a comma inside its numbers: "Hole D9,6.1" (the dot stands only before the running
+             number). The old spelling still finds the row; projects of before open unchanged.
+  Measure    measure volume and measure box of an assembly or an array: the sum and the common box, with how
+             many things.
 
 New in 0.0.114: the form of a code's parameters, what the real window showed
   Read       A long comment of a parameter stands in up to three lines under its field (before: one line, cut);

@@ -7,6 +7,7 @@
 //   REFUSED WHOLE    when one body cannot be joined, reaches nothing or adds nothing: it is named, and nothing is changed
 //   SAID             how many bodies it were, in the answer and in `list`
 use super::*;
+use crate::pairs;
 use crate::combining::{boxed, but_idle, clear, meet, new_problems};
 use cadaster_kernel::Body;
 
@@ -37,7 +38,7 @@ pub(super) fn united(bodies: Vec<Body>) -> Result<Body, String> {
 
 impl Project {
     /// is this row an array or an assembly
-    pub(super) fn holds_many(&self, i: usize) -> bool {
+    pub(crate) fn holds_many(&self, i: usize) -> bool {
         matches!(self.nodes[i].kind, Kind::Array(_) | Kind::Assembly)
     }
 
@@ -180,6 +181,37 @@ impl Project {
             self.nodes[j].shown = false;
         }
         Ok(format!("{name} is {} {}: {said}; {tool} stays {} and {}: move or change what is in it and {name} follows", word_of(how), bodies_of(all.len(), &tool), if self.array_of(j).is_some() { "an array" } else { "an assembly" }, self.seen_words(&tool)))
+    }
+
+    /// `delete row "A" "B"`: refused when a live cut, fuse or common of a part that stays needs one of the rows that go (themselves, what
+    /// lies in them, instances and members of arrays). A negative body goes with its hole, as ever
+    pub(super) fn tools_kept(&self, line: &str) -> Result<(), String> {
+        let named: Vec<usize> = pairs::tokens(line).iter().filter(|w| w.starts_with('"')).filter_map(|w| self.find(w.trim_matches('"')).ok()).collect();
+        // (what an array places or repeats is refused by itself, with what to do: delete_row)
+        if named.iter().any(|&i| self.member_of(i).is_some()) || !pairs::has_word(line, "apart") && named.iter().any(|&i| self.array_of(i).is_none() && !self.arrays_losing(i).is_empty()) {
+            return Ok(());
+        }
+        let mut gone: Vec<bool> = (0..self.nodes.len()).map(|i| named.contains(&i)).collect();
+        // (of an array the thing that it repeats stays)
+        let stays: Vec<usize> = named.iter().filter_map(|&i| self.array_of(i)).filter_map(|a| self.at_label(&a.source)).filter(|s| !named.contains(s)).collect();
+        for _ in 0..self.nodes.len() {
+            for c in (0..self.nodes.len()).filter(|c| !stays.contains(c)) {
+                gone[c] |= self.nodes[c].parent.is_some_and(|p| gone[p]) || matches!(self.nodes[c].kind, Kind::Instance(s) if gone[s]);
+            }
+        }
+        for (i, n) in self.nodes.iter().enumerate().filter(|(i, _)| !gone[*i]) {
+            let Kind::Part(d) = &n.kind else { continue };
+            for (how, tool) in d.combined.iter().filter(|c| c.0 != 'n') {
+                let Some(t) = self.at_label(tool) else { continue };
+                let mut used = if self.holds_many(t) { self.bodies_in(t) } else if *how == 'm' { vec![t] } else { self.twins(t, i) };
+                used.push(t);
+                let Some(&r) = used.iter().filter(|&&r| gone[r]).min_by_key(|&&r| (r != t, !named.contains(&r))) else { continue };
+                let step = match how { 'f' => "fuse", 'm' => "common", _ => "cut" };
+                let all = if used.len() > 2 && r != t { format!(" one of the {} bodies of", used.len() - 1) } else { String::new() };
+                return Err(format!("{} is{all} the tool of the {step} of {}: nothing is deleted. Apply the {step} first (apply row \"{}\"; or write {step} ... apply at once), or take it back first (combine row \"{}\" takes back every live cut, fuse and common of it)", self.nodes[r].name, n.name, n.name, n.name));
+            }
+        }
+        Ok(())
     }
 
     fn seen_words(&self, tool: &str) -> String {

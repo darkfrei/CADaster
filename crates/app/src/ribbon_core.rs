@@ -230,10 +230,10 @@ pub(crate) fn register(r: &mut Registry) {
     r.add(Action::new("file.save_full", "Save .cdg", "file.save_full", m::SAVE_FULL_KEY,
         "the project under a name as a full file: the formula, the finished bodies and a picture (command save file x.cdg)"));
     r.add(Action::new("code.panel", "Code", icon_or("file.code", "sys.command"), crate::code_panel::KEY,
-        "the script (.cdc) that was run last: its text, the line of an error, what it printed; it runs again when an editor writes the file (File > Open takes a .cdc)")
+        "the code (.cdc) that was run last: its text, the line of an error, what it printed; it runs again when an editor writes the file (File > Open takes a .cdc)")
         .lit(|a: &App| crate::code::held(&a.code).ui.open));
     r.add(Action::new("code.again", "Run code", icon_or("file.code_run", "edit.repeat"), crate::code_panel::AGAIN,
-        "reads the file of the script again and runs it: the project becomes what it makes now"));
+        "reads the file of the code again and runs it: the project becomes what it makes now"));
     r.add(Action::new("sys.command_line", "Commands", icon_or("util.command", "sys.command"), crate::command_line::KEY,
         "the command line at the bottom of the window: every command can be typed there (Up: the lines before; the answer stands in the status line)")
         .lit(|a: &App| a.cline.open));
@@ -375,7 +375,7 @@ pub(crate) fn default_menu(run: &str, tab: &str, group: &str) -> Vec<crate::ribb
         "ui sketch.spline" => vec![ui_line("Spline through points", "sketch.spline"), way_line("Ellipse, parabola, conic", "tool.curves", "way.conic"), ui_line("Offset, outline of a stroke", "tool.offset"), ui_line("Text", "tool.text")],
         "ui tool.measure" => vec![ui_line("Measure", "tool.measure"), way_line("Distances, box, compare", "tool.distance", "way.distances")],
         "ui helper.parallel" => vec![ui_line("Parallel to a line", "helper.parallel"), way_line("Level, upright, centre lines", "tool.helper", "way.helper_level")],
-        "ui file.open" => vec![ui_line("Open", "file.open"), ui_line("Code (.cdc)", "code.panel"), ui_line("Run the code again", "code.again")],
+        "ui file.open" => vec![ui_line("Open", "file.open"), ui_line("Code (.cdc)", "code.panel"), ui_line("Parameters", "tool.parameters"), ui_line("Run the code again", "code.again")],
         "ui tool.properties" => vec![ui_line("Properties", "tool.properties"), ui_line("Parameters", "tool.parameters")],
         "ui file.open_step" => vec![ui_line("Open STEP", "file.open_step"), way_line("With a name, one part or tree", "tool.step", "way.step_named"), ui_line("Mesh for reference (STL)", "tool.mesh"), way_line("Part from a closed mesh (STL)", "tool.recognise", "way.mesh_part")],
         "ui fasteners.panel" => vec![ui_line("Standard part", "fasteners.panel"), ui_line("Thread tag", "tool.thread")],

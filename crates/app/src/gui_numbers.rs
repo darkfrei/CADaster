@@ -158,12 +158,12 @@ table! {
         press_seconds = 0.15, "s", 0.01 .. 5, "how long a mouse button stays down";
         after_press = 0.3, "s", 0 .. 5, "a rest after a press";
         letter_seconds = 0.12, "s", 0.01 .. 2, "between two letters that are typed";
-        after_command = 0.5, "s", 0 .. 10, "a rest after a command of the script";
+        after_command = 0.5, "s", 0 .. 10, "a rest after a command of the show";
         say_least = 1.2, "s", 0 .. 20, "the words of ui:say stand at least so long";
         say_letter = 0.04, "s", 0 .. 1, "and so much longer for each letter";
         end_seconds = 2.0, "s", 0 .. 30, "the last picture stands so long before your project comes back";
         words_width = 420.0, "px", 160 .. 1600, "the widest box of the words";
-        line_width = 560.0, "px", 200 .. 1600, "the box with the line of the script that runs";
+        line_width = 560.0, "px", 200 .. 1600, "the box with the line of the show that runs";
     }
     look "how the window looks: plates that stand out, fields that lie in (colours: settings colors.*)" {
         plate_radius = 4, "px", 0 .. 16, "the round corners of buttons and fields";

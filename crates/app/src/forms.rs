@@ -219,6 +219,11 @@ impl App {
         (f.mode, f.now, f.fresh) = (mode, 0, true);
         let m = &f.tool.modes[mode];
         self.note = String::from(m.about);
+        // (the form of a code says itself what it is; an old question or refusal of it is over)
+        if self.params_of_code() {
+            self.note.clear();
+            self.params_forget();
+        }
         if matches!(self.tool, Draw::Measure | Draw::MeasureAngle) {
             self.tool(Draw::Select);
         }

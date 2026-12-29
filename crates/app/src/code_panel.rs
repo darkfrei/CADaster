@@ -87,8 +87,13 @@ impl App {
         (wide > 180.0 && tall > 220.0).then_some((w - beside - wide - 10.0, y, wide, tall))
     }
 
-    fn code_buttons(b: Box4) -> [(Box4, &'static str); 2] {
-        [((b.0 + b.2 - 166.0, b.1 + 6.0, 92.0, 22.0), "Run again"), ((b.0 + b.2 - 66.0, b.1 + 6.0, 58.0, 22.0), "Close")]
+    // Parameters: the form of the code, while it is closed
+    fn code_buttons(&self, b: Box4) -> Vec<(Box4, &'static str)> {
+        let mut all = vec![((b.0 + b.2 - 166.0, b.1 + 6.0, 92.0, 22.0), "Run again"), ((b.0 + b.2 - 66.0, b.1 + 6.0, 58.0, 22.0), "Close")];
+        if b.2 >= 380.0 && !self.params_shown() && self.code_form().is_some() {
+            all.push(((b.0 + b.2 - 270.0, b.1 + 6.0, 96.0, 22.0), "Parameters"));
+        }
+        all
     }
 
     // how many lines of the text fit
@@ -109,10 +114,11 @@ impl App {
     pub(crate) fn code_press(&mut self, sx: f64, sy: f64, button: &str) -> bool {
         let Some(b) = self.code_box().filter(|b| within(*b, sx, sy)) else { return false };
         if button == "left" {
-            match App::code_buttons(b).iter().find(|x| within(x.0, sx, sy)).map(|x| x.1) {
+            match self.code_buttons(b).iter().find(|x| within(x.0, sx, sy)).map(|x| x.1) {
                 Some("Run again") => {
                     self.code_again();
                 }
+                Some("Parameters") => self.params_tool(),
                 Some(_) => held(&self.code).ui.open = false,
                 None => {}
             }
@@ -135,13 +141,14 @@ impl App {
         let rows = App::code_rows(b);
         let top = self.code_top(rows);
         let untouched = self.code_untouched();
+        let buttons = self.code_buttons(b);
         let code = held(&self.code);
         let most = w - 22.0;
         let whole = |t: &str| shown(t, 4000);
         self.window_box(c, b, HEAD - 1.0);
         let name = code.path.file_name().map_or(String::from("Code"), |n| format!("Code: {}", n.to_string_lossy()));
-        c.letters_bold(x as isize + 10, y as isize + 9, &fit_dots_bold(&name, (w - 190.0).max(30.0)), self.col("text"));
-        for (r, label) in App::code_buttons(b) {
+        c.letters_bold(x as isize + 10, y as isize + 9, &fit_dots_bold(&name, (w - 190.0 - 104.0 * (buttons.len() - 2) as f64).max(30.0)), self.col("text"));
+        for (r, label) in buttons {
             self.plate_word(c, r, label, self.plate_of(r, false, true), self.col("strip"));
         }
         // the text

@@ -1329,3 +1329,11 @@ Code form: `sketch:line { from = {0, 0}, angle = 30, length = 40 }`, `sketch:lin
 `sketch:line { touching = {{"circle", id = 2}, {"circle", id = 5}}, near = {{10, 20}, {60, 25}} }`; `parallel = {"line", id = 3}` instead of `angle`.
 
 Buttons: `ui sketch.line_angle`, `ui sketch.line_touch_angle`, `ui sketch.line_touch_point`, `ui sketch.line_touch_two`.
+
+## Changed in 0.0.114 (the form of a code's parameters)
+
+No new command. `ui tool.parameters` shows the form of the parameters whenever a code with parameters made the open project (the plain
+table of names and values otherwise). Where the button is: the arrow at Open > Parameters; panel Code > Parameters; tab Structure, the
+arrow of Properties > Parameters (set direct: tab Structure, the list More). Messages say "code" where they said "script":
+`pitch = 16 (in the code 12)`, `! the code has no parameter X`. A value that the code refuses: `! pitch = 5 is not taken, the model is as
+before: <the reason of the code>`.

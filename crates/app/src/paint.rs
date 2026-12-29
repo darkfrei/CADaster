@@ -895,15 +895,16 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
             m if m.is_empty() => text,
             m => format!("{m}  |  {text}"),
         };
-        // both lines end before a panel that is open at the right
-        let room = self.size.0 as f64 - left - if crate::panels::shown(self) { gn!(panel.width) + 18.0 } else { 8.0 };
+        // both lines end before a panel that is open at the right, the panel Code too where that leaves room for words (else it covers them)
+        let beside_code = self.code_box().map(|b| b.0 - left - 8.0).filter(|r| *r >= 240.0);
+        let room = (self.size.0 as f64 - left - if crate::panels::shown(self) { gn!(panel.width) + 18.0 } else { 8.0 }).min(beside_code.unwrap_or(f64::MAX));
         // (a line that is too long goes on below)
         let mut top = top + self.said_paint(c, left, top, room, &text, 2, words);
         // the answer of the program
         match &self.asking {
             Some((what, typed)) => top += self.asking_paint(c, left, top, room, what, typed),
             None if !self.note.is_empty() => {
-                top += self.said_paint(c, left, top, room, &self.note, 4, if self.note.starts_with('!') { self.col("warning") } else { words });
+                top += self.said_paint(c, left, top, room, &self.note, if beside_code.is_some() { 6 } else { 4 }, if self.note.starts_with('!') { self.col("warning") } else { words });
             }
             None => {}
         }

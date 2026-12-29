@@ -2,6 +2,32 @@
 
 All notable changes to CADaster, newest version first. Russian version: [CHANGELOG.ru.md](CHANGELOG.ru.md).
 
+## 0.0.114
+
+The form of a code's parameters: what a worker met in the real window.
+
+### Changed
+- A description under a field takes as many lines as it needs, three at most, broken between words (before: one line, cut); the tip has
+  the whole of what is longer. A file name that does not fit the title stands whole under the title "Parameters".
+- While the form is open the message after a run no longer lists the parameters. "code" instead of "script" wherever a person reads about
+  a `.cdc`.
+- A run started from the form (or "Run again") never turns, shifts or zooms the view; only the first run of a file fits it.
+- The words over the view end before the panel Code and may take six lines there.
+
+### Added
+- Ways back to the form: a line "Parameters" in the list of the button Open, a button "Parameters" in the panel Code, and the button
+  Parameters of the ribbon shows the form whenever a code with parameters made the project. Closing the panel Code leaves the form.
+- `code.open_shows` on the page Program of the settings window; it is kept over a restart.
+
+### Fixed
+- The form was lost after the panel Code was shown and closed, or after its own X, and nothing brought it back.
+- A value the code refused held the whole form until Esc, and the field kept the refused number. Now the reason stands under the form,
+  the field shows the value of the model, and the next click or Tab works. The message speaks of the value, not of the file.
+- The question after work by hand moved the rows between the first and the second click.
+- "Run again" after work by hand said the old project "is kept as project-old.cadaster" also when no project file exists (`--open`):
+  it says what is true in each case.
+- Old refusals stayed under the form after later good runs.
+
 ## 0.0.113
 
 Lines at an angle and lines that touch.

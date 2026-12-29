@@ -16,7 +16,7 @@ SKETCH (points are {x, y} in its plane; an outline inside another one is a hole 
   sketch:new { on = "xy" }  "xz"  "yz"    on = {"top", of = plate}  or {"bottom", of = plate}: on that face of a part; its zero point and axes are those of the part's own sketch
                                           (on the bottom y runs the other way: the place {60, 10} is {60, -10} there)
   on = {"plane", origin = {0, 0, 40}, x_axis = {1, 0, 0}, y_axis = {0, 1, 0}, normal = {0, 0, 1}}     any plane
-  beside on also origin_lines = true, two endless helper lines through its zero point, for a person who draws on; not needed for a script
+  beside on also origin_lines = true, two endless helper lines through its zero point, for a person who draws on; not needed for a code
   sketch:rect { from = {0, 0}, size = {80, 50} }    sketch:circle { at = {20, 10}, radius = 5 }    sketch:polygon { at = {0, 0}, count = 6, across = 17 }
   sketch:outline { path = {{0, 0}, {20, 0}, {"arc", to = {20, 10}, center = {20, 5}, turn = "left"}, {0, 10}} }     closed by itself; turn left = counter-clockwise
   sketch:line { from = {0, 0}, angle = 30, length = 40 }     or onto = {"circle", id = 2}, it ends there; touching = {{"circle", id = 0}, {"circle", id = 1}}, near = {{x, y}, {x, y}}: touches both
@@ -53,11 +53,11 @@ READY THINGS
 QUESTIONS
   measure:volume { row = a } -> mm3          measure:size { row = a } -> a list of three: s[1] along x, s[2] along y, s[3] along z (no s.x)          measure:lean { row = a } -> degrees from the vertical
   measure:box { row = a } -> {min = , max = , size = , middle = }, each such a list of three          measure:distance { between = {{"row", row = a}, {"row", row = b}} } -> mm
-FILES (a script writes beside itself)
+FILES (a code writes beside itself)
   file:step { row = a, file = "plate.step" }     file:stl { row = a, file = "plate.stl" }     file:save { file = "all.cdf" }
   local foot = run("foot.cdf")          a saved project is added: the handle of what it brought, or a list
-  local leg = run("leg.cdc", { length = 80 })     another script with its parameters; it gives what that one returns
+  local leg = run("leg.cdc", { length = 80 })     another code with its parameters; it gives what that one returns
 LUA
   Variables, loops, functions, tables, string, math, print, pcall are there; os, io, require are not. print goes to the answer.
   Do not call a variable like a space (row, part, body, sketch, file, vase, array, view, measure ...): it hides those commands.
-  A refused command is an error with its line, the names it takes and an example; nothing of the script is kept then.
+  A refused command is an error with its line, the names it takes and an example; nothing of the code is kept then.

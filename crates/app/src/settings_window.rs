@@ -1157,6 +1157,30 @@ mod tests {
     use super::*;
 
     #[test]
+    fn what_a_code_shows_is_set_on_the_page_program() {
+        let mut a = App::new(Settings::defaults());
+        a.sized(1400, 900);
+        open(&mut a);
+        a.swin.page = Page::Program;
+        refresh(&mut a);
+        let at = a.swin.lines.iter().position(|l| l.id == Id::Key(String::from("code.open_shows"))).expect("a line of its own");
+        let head = a.swin.lines[..at].iter().rev().find(|l| l.head).unwrap();
+        assert!(head.text.starts_with("code "), "{}", head.text);
+        for (word, taken) in [("both", true), ("panel", false)] {
+            a.swin.top = at;
+            let g = geo(&a, &a.swin);
+            press(&mut a, g.x + g.pane + 60.0, g.area_y + g.row / 2.0, "left");
+            assert_eq!(a.swin.edit.as_ref().map(|e| e.0.as_str()), Some("code.open_shows"), "{}", a.note);
+            (0..20).for_each(|_| key(&mut a, '\x08'));
+            word.chars().for_each(|c| key(&mut a, c));
+            key(&mut a, '\n');
+            assert_eq!(a.set.s("code.open_shows"), "both");
+            assert_eq!(a.swin.edit.is_none(), taken, "{}", a.note);
+        }
+        assert!(a.note.contains("one of parameters, code, both"), "{}", a.note);
+    }
+
+    #[test]
     fn values_are_checked() {
         assert_eq!(check_value("mouse.edge_pixels", "7", "9").unwrap(), "9");
         assert_eq!(check_value("mouse.edge_pixels", "7", " 8,5 ").unwrap(), "8.5");

@@ -125,7 +125,7 @@ impl App {
         // (what the words mean for a script)
         let more = match () {
             _ if said.contains("does not lie on a flat face of this part") => ". A sketch that lies on no face of the part is pulled with anywhere = true",
-            _ if said.contains("nothing is selected") => ". (A script selects nothing: say which one, row = plate)",
+            _ if said.contains("nothing is selected") => ". (A code selects nothing: say which one, row = plate)",
             _ => "",
         };
         format!("{}{more}", said.trim_end_matches('.'))

@@ -35,9 +35,17 @@ A name whose value is nil is an error when the command needs it, or when the var
 
 ## 5. In the program
 
-`cadaster --open x.cdc [--param a=1]... [--run "commands"]`; exit code 1 after an error. In the window: File > Open and dropping the file. The code is run beside the window. The result takes the place of the open project, which is kept as `project-old.cadaster`; when the code runs again, the project it made before is not kept there, so the person's own stays. As long as nothing was done by hand since, the code runs again when its file changes and when a parameter is set. After work by hand it does not run by itself, and the button asks a second time.
+**Opening.** `cadaster --open x.cdc [--param a=1]... [--run "commands"]`; exit code 1 after an error. In the window: File > Open and dropping the file. The code is run beside the window. The result takes the place of the open project, and the project that was there is kept as `project-old.cadaster`. With `--open` no project file is read or written, so nothing is kept. When the code runs again, the project it made before is not kept there, so the person's own stays.
 
-Tool for language models: `cad_code { code, params, add }`; `cad_help` with the topic `code` gives the card.
+**The panels.** A code with parameters shows the form of its parameters (the panel Parameters) beside the model; a code without parameters, or one that ended with an error, shows the panel Code (the text, the line of an error, what it printed, "Run again"). The setting `code.open_shows parameters|code|both` chooses; it is on the page Program of the settings window, group `code`, and is kept over a restart. A script of `--run` opens no form.
+
+**The form.** Its title is "Parameters: x.cdc"; a file name that does not fit there stands in lines of its own under "Parameters". One row per parameter: the name, a field (a tick box for true or false) and under it the formula of a calculated default and the comment on the line that declares it, broken between words into three lines at most; the tip has the whole. A value that is not that of the code is marked and has a button that puts it back; "All values as in the code" puts all back. Enter and Tab enter what was typed. Rows that do not fit scroll with the wheel. Below stands what the code printed last, or why the last run failed. The commands are `param:set { name = value }` and `param:reset { parameter = "name" }` (without a name: all).
+
+**Running again.** As long as nothing was done by hand since the run, the code runs again when a parameter is set, when "Run again" is pressed and, with `code.reload on`, when its file is written while the panel Code or the form is open. After work by hand it does not run by itself: the button and a new value ask first, and the same once more runs it. The message of the question says where the work by hand goes: `project-old.cadaster` keeps it, or, when the run has no project file (`--open`), it is lost. A `param:set` of a `--run` script after work by hand is refused.
+
+**The message after a run** names the file, the commands, the time and what was made. It lists the parameters too, except in the window while the form is open. The answer of `cad_code` and the line printed for `--open` always list them.
+
+**For language models:** `cad_code { code, params, add }`; `cad_help` with the topic `code` gives the card.
 
 ## 6. How it is built
 

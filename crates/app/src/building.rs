@@ -149,6 +149,13 @@ fn commands(text: &str) -> usize {
     crate::project::entries(text).iter().filter(|l| !l.starts_with('#')).count()
 }
 
+impl App {
+    /// is something built beside the window that has the file of the project meanwhile (App::home is None then)
+    pub(crate) fn building_keeps(&self) -> bool {
+        self.building.as_ref().is_some_and(|b| b.home.is_some())
+    }
+}
+
 /// something else than looking was asked for while a project is built: it is refused (the line of the building says so, the note too)
 pub(crate) fn busy(app: &mut App) -> bool {
     if let Some(b) = &app.building {

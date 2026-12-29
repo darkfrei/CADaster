@@ -1,4 +1,4 @@
-CADaster 0.0.113   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.114   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
@@ -39,6 +39,20 @@ I WANT TO ...                          -> READ
   write a project as code, parameters  -> New in 0.0.99 (CADaster Code)
   watch a lesson, record a video      -> New in 0.0.105 (a show)
   pictures of parts, an atlas          -> guides\pictures.md ; New in 0.0.96 (pictures)
+
+New in 0.0.114: the form of a code's parameters, what the real window showed
+  Read       A long comment of a parameter stands in up to three lines under its field (before: one line, cut);
+             what is still longer is whole in the tip. A long file name stands whole under the title "Parameters".
+  Back       The form can always be shown again: the arrow at Open > Parameters; the button "Parameters" in the
+             panel Code; tab Structure > the arrow of Properties > Parameters. Closing the panel Code leaves it.
+  Refused    A value the code refuses holds nothing: the reason stands under the form ("pitch = 5 is not taken,
+             the model is as before: ..."), the field shows the value the model has, the next click works.
+  By hand    The question after work by hand moves nothing in the form, and it says the truth: with a project file
+             the work by hand is kept as project-old.cadaster; started with --open nothing is written: it is lost.
+  View       A run started from the form never turns, shifts or zooms the view; only the first run of a file fits.
+  Messages   With the form open the message after a run no longer repeats all parameters. Esc, or the next thing
+             done in the form that succeeds, takes an old message of the form away. "code", not "script".
+  Setting    code.open_shows is on the page Program of the settings window and is kept over a restart.
 
 New in 0.0.113: lines at an angle and lines that touch a circle (four more ways of the tool Line)
   Where      The small arrow at the button Line, or the tabs of its panel: At angle, Touch angle, Touch from point,

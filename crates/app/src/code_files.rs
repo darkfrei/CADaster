@@ -79,8 +79,8 @@ impl App {
         held(&self.code).left.is_some_and(|l| l == sum_of(self.project.recipe()))
     }
 
-    /// what a run came to, in a line
-    pub(crate) fn code_said(&self) -> String {
+    /// what a run came to, in a line. `brief`: without the list of the parameters (the form beside it shows them)
+    pub(crate) fn code_said(&self, brief: bool) -> String {
         let c = held(&self.code);
         let name = c.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         let made = match c.made.len() {
@@ -88,18 +88,25 @@ impl App {
             n if n <= 6 => format!("made {}", c.made.join(", ")),
             n => format!("made {n} things: {}, ...", c.made[..6].join(", ")),
         };
-        let params = if c.params.is_empty() { String::new() } else { format!("; parameters: {}", c.params.iter().map(|p| if p.value == p.start { format!("{} = {}", p.name, p.value) } else { format!("{} = {} (in the script {})", p.name, p.value, p.start) }).collect::<Vec<_>>().join(", ")) };
+        let params = if brief || c.params.is_empty() { String::new() } else { format!("; parameters: {}", c.params.iter().map(|p| if p.value == p.start { format!("{} = {}", p.name, p.value) } else { format!("{} = {} (in the code {})", p.name, p.value, p.start) }).collect::<Vec<_>>().join(", ")) };
         format!("{name}: {} commands in {:.1} s, {made}{params}", c.commands, c.took.as_secs_f64())
     }
 
     /// the words behind the opening of a script. The panel opens with it, and the view of a script that is run again stays
     pub(crate) fn code_opened(&mut self, ok: bool) {
-        let again = held(&self.code).again.take();
+        let (again, rerun, tried, view) = {
+            let mut c = held(&self.code);
+            (c.again.take(), c.form.rerun, c.form.tried.take(), c.form.view.take())
+        };
         self.code_shows(ok);
         if !ok {
+            if rerun {
+                self.params_failed(tried);
+            }
             return;
         }
-        match again {
+        // (only the first run of a file is looked at anew: a run again never moves the view, also after work by hand)
+        match again.or(view) {
             Some(v) => self.view = v,
             None => self.code_look(),
         }
@@ -109,7 +116,13 @@ impl App {
             None => String::new(),
         };
         if self.note.is_empty() {
-            self.note = format!("{}; {}", self.code_said(), if self.home.is_some() { "it is the working project now, an ordinary one: Save as writes it as .cdf or .cdg" } else { "the project is an ordinary one" });
+            // (that the result is a project like any other, saved without the code, is said when the file is opened, not at every change)
+            let ordinary = match (rerun, self.home.is_some()) {
+                (true, _) => "",
+                (false, true) => "; it is the working project now, an ordinary one: Save as writes it as .cdf or .cdg",
+                (false, false) => "; the project is an ordinary one",
+            };
+            self.note = self.code_said(self.params_of_code()) + ordinary;
         }
         let trouble = self.unfinished();
         if !trouble.is_empty() {
@@ -129,7 +142,7 @@ impl App {
         };
         let own = self.code_untouched();
         if !own && !self.project.nodes.is_empty() && !std::mem::replace(&mut held(&self.code).ui.sure, true) {
-            self.note = format!("! the open project is not (or not only) what {name} made. Run it once more to put its result in the place of the project; that one is kept as project-old.cadaster");
+            self.note = format!("! the open project is not (or not only) what {name} made. Run it once more to put its result in the place of the project; what was done by hand is not in it{}", self.hand_work_goes());
             return false;
         }
         let form = self.params_shown();
@@ -138,8 +151,9 @@ impl App {
         {
             let mut c = held(&self.code);
             (c.form.rerun, c.form.back) = (true, form);
-            c.ui.sure = false;
+            (c.ui.sure, c.error) = (false, None);
             c.again = own.then(|| self.view.clone());
+            c.form.view = Some(self.view.clone());
         }
         self.open_there(&path, &name, false)
     }
@@ -157,7 +171,7 @@ impl App {
                     let known: Vec<String> = c.params.iter().map(|p| p.name.clone()).collect();
                     let near = crate::verbs::nearest(k, known.iter().map(String::as_str)).map_or(String::new(), |n| format!("; is it {n}?"));
                     drop(c);
-                    self.note = format!("! the script has no parameter {k}{near} The parameters: {}", known.join(", "));
+                    self.note = format!("! the code has no parameter {k}{near} The parameters: {}", known.join(", "));
                     return Some(false);
                 }
             }
@@ -190,8 +204,9 @@ impl App {
         let failed = held(&self.code).error.clone();
         match (done, failed) {
             (Ok(_), None) => {
-                self.note = self.code_said();
-                println!("{}", self.note);
+                // (the command line gets the parameters; the window does not repeat what its form shows)
+                println!("{}", self.code_said(false));
+                self.note = self.code_said(self.params_of_code());
                 match self.unfinished() {
                     t if t.is_empty() => Ok(()),
                     t => Err(format!("{}{t}", file.display())),
@@ -201,7 +216,7 @@ impl App {
             (Err(why), _) => {
                 self.project = Project::new();
                 self.empty_project();
-                Err(format!("{why}. Nothing of the script is kept"))
+                Err(format!("{why}. Nothing of the code is kept"))
             }
         }
     }
@@ -242,7 +257,7 @@ impl App {
         let printed = said(self);
         match done {
             Ok(how) => {
-                self.note = self.code_said() + &how + &self.unfinished();
+                self.note = self.code_said(false) + &how + &self.unfinished();
                 Ok(printed + &self.note)
             }
             Err(e) => {

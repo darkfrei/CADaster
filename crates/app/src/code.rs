@@ -177,7 +177,7 @@ fn words_of(e: &mlua::Error) -> String {
     match e {
         mlua::Error::CallbackError { cause, .. } | mlua::Error::WithContext { cause, .. } => words_of(cause),
         mlua::Error::RuntimeError(s) => s.clone(),
-        mlua::Error::MemoryError(_) => String::from("the script needs more memory than it may take (setting code.memory_mb)"),
+        mlua::Error::MemoryError(_) => String::from("the code needs more memory than it may take (setting code.memory_mb)"),
         mlua::Error::SyntaxError { message, .. } => message.clone(),
         e => e.to_string(),
     }
@@ -197,7 +197,7 @@ fn explained(why: &str) -> String {
     let spaces = verbs::spaces();
     if let Some(n) = named("(global '") {
         if ["os", "io", "debug", "require", "load", "loadstring", "dofile", "loadfile", "package", "collectgarbage", "coroutine", "old"].contains(&n.as_str()) {
-            return format!("{why}. There is no {n} in a .cdc: a script builds a project and touches nothing else. Another file is run with run(\"part.cdf\")");
+            return format!("{why}. There is no {n} in a .cdc: a code builds a project and touches nothing else. Another file is run with run(\"part.cdf\")");
         }
         if why.contains("nil value") {
             let near = verbs::nearest(&n, spaces.iter().copied()).map_or(String::new(), |k| format!("; is it {k}?"));
@@ -206,7 +206,7 @@ fn explained(why: &str) -> String {
     }
     for how in ["(local '", "(upvalue '", "(global '"] {
         if let Some(n) = named(how).filter(|n| spaces.contains(&n.as_str())) {
-            return format!("{why}: {n} is a variable of the script here and hides the commands {n}:...; call it something else, for example my_{n}");
+            return format!("{why}: {n} is a variable of the code here and hides the commands {n}:...; call it something else, for example my_{n}");
         }
     }
     if why.contains("concatenate a table value") {
@@ -371,18 +371,18 @@ pub(crate) fn code_spaces() -> Vec<&'static str> {
 /// commands that are no matter of a script, and why
 fn not_here(space: &str, verb: &str) -> Option<&'static str> {
     Some(match (space, verb) {
-        ("old", _) => "the lines of the old form have no place in a script: every command is there as space:verb { ... }",
-        ("window" | "ribbon", _) => "a script builds a project and does not work the window",
-        ("script", _) => "that is for tests of the window (--run); a script builds a project",
-        ("param", _) => "a script declares its parameters (params.wall = 2) and does not set them",
+        ("old", _) => "the lines of the old form have no place in a code: every command is there as space:verb { ... }",
+        ("window" | "ribbon", _) => "a code builds a project and does not work the window",
+        ("script", _) => "that is for tests of the window (--run); a code builds a project",
+        ("param", _) => "a code declares its parameters (params.wall = 2) and does not set them",
         ("table", "tables" | "list" | "fields") => return None,
         ("table", _) => "the tables of standard sizes belong to the program: they are changed in the window",
-        ("setting", "set") => "the settings belong to the program, and a script does not change them",
-        ("project", "undo") => "a script does not undo: it decides before (if ... then), or it catches a refusal with pcall",
+        ("setting", "set") => "the settings belong to the program, and a code does not change them",
+        ("project", "undo") => "a code does not undo: it decides before (if ... then), or it catches a refusal with pcall",
         ("file", "open") => "another file is run with run(\"bracket.cdf\")",
         ("file", "open_step") => "a STEP file is taken with run(\"holder.step\")",
         ("mesh", "open") => "a mesh is taken with run(\"boat.stl\")",
-        ("file", "associate" | "thumbnails") => "that changes Windows, and a script touches nothing but the project",
+        ("file", "associate" | "thumbnails") => "that changes Windows, and a code touches nothing but the project",
         _ => return None,
     })
 }
@@ -486,7 +486,7 @@ impl Engine<'_> {
             let p = Path::new(s.as_str());
             let plain = !s.contains(':') && p.components().all(|c| matches!(c, std::path::Component::Normal(_) | std::path::Component::CurDir));
             if !plain && (app.set.s("code.write_anywhere") != "on" || self.stage.is_some()) {
-                return Err(format!("{s}: a script writes beside itself: a name, or a folder below and a name (setting code.write_anywhere)"));
+                return Err(format!("{s}: a code writes beside itself: a name, or a folder below and a name (setting code.write_anywhere)"));
             }
             if is_code(s) && !reads {
                 return Err(format!("{s}: a .cdc is code, and what is written here is a project: .cdf or .cdg"));
@@ -497,7 +497,7 @@ impl Engine<'_> {
     }
 
     fn too_long(&self) -> String {
-        format!("stopped after {} s, that is as long as a script may take (setting code.seconds)", self.limits.seconds)
+        format!("stopped after {} s, that is as long as a code may take (setting code.seconds)", self.limits.seconds)
     }
 
     fn over(&self) -> Option<String> {
@@ -524,7 +524,7 @@ impl Engine<'_> {
             let ending = file.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
             let there: Vec<String> = std::fs::read_dir(file.parent().unwrap_or(&dir)).into_iter().flatten().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).filter(|n| n.to_lowercase().ends_with(&format!(".{ending}"))).collect();
             let near = verbs::nearest(&name, there.iter().map(String::as_str)).map_or(String::new(), |n| format!("; is it {n}?"));
-            return no(format!("there is no file {path} beside {}{near}", self.frames.borrow().last().map_or("the script", |f| f.name.as_str())));
+            return no(format!("there is no file {path} beside {}{near}", self.frames.borrow().last().map_or("the code", |f| f.name.as_str())));
         }
         if given && !is_code(&name) {
             return no(format!("{path} has no parameters: only a .cdc takes them"));
@@ -547,10 +547,10 @@ impl Engine<'_> {
         let same = |a: &Path| std::fs::canonicalize(a).ok() == std::fs::canonicalize(&file).ok();
         if self.frames.borrow().iter().any(|f| same(&f.path)) {
             let way: Vec<String> = self.frames.borrow().iter().map(|f| f.name.clone()).chain([name.clone()]).collect();
-            return no(format!("the scripts run each other in a circle: {}", way.join(" -> ")));
+            return no(format!("the codes run each other in a circle: {}", way.join(" -> ")));
         }
         if self.frames.borrow().len() >= DEEP {
-            return no(format!("{DEEP} scripts within each other are the most"));
+            return no(format!("{DEEP} codes within each other are the most"));
         }
         let text = match std::fs::read_to_string(&file) {
             Ok(t) => t,
@@ -708,7 +708,7 @@ impl App {
                     },
                     Datum::Bool(b) => Value::Boolean(*b),
                     Datum::Str(s) => Value::String(lua.create_string(s)?),
-                    _ => return Err(mlua::Error::RuntimeError(format!("the parameter {k} is given a table: a parameter of a script is a number, a text, or true or false"))),
+                    _ => return Err(mlua::Error::RuntimeError(format!("the parameter {k} is given a table: a parameter of a code is a number, a text, or true or false"))),
                 };
                 given.raw_set(k.as_str(), v)?;
             }
@@ -719,8 +719,8 @@ impl App {
                 let mut over = stop.lock().unwrap_or_else(|e| e.into_inner());
                 if over.is_none() {
                     let why = match () {
-                        _ if steps.get() > limits.steps => format!("stopped after {} million steps, that is as many as a script may take: a loop without an end? (setting code.steps)", limits.steps as f64 / 1e6),
-                        _ if Instant::now() > limits.until => format!("stopped after {} s, that is as long as a script may take: a loop without an end? (setting code.seconds)", limits.seconds),
+                        _ if steps.get() > limits.steps => format!("stopped after {} million steps, that is as many as a code may take: a loop without an end? (setting code.steps)", limits.steps as f64 / 1e6),
+                        _ if Instant::now() > limits.until => format!("stopped after {} s, that is as long as a code may take: a loop without an end? (setting code.seconds)", limits.seconds),
                         _ if watch.as_ref().is_some_and(|w| w.stopped()) => String::from("stopped"),
                         _ => return Ok(VmState::Continue),
                     };

@@ -22,6 +22,8 @@ const BACK_FROM_RIGHT: f64 = 31.0;
 const GAP: f64 = 4.0;
 /// what stays free under the panel (the message and the corner of the window)
 const UNDER: f64 = 56.0;
+/// the lines a description takes at most; what is longer is cut, and the tip has the whole
+const ABOUT_MOST: usize = 3;
 
 /// what the form holds between two pictures. It lies with the code (`code::Code::form`): another file, another form
 #[derive(Default)]
@@ -36,6 +38,13 @@ pub(crate) struct State {
     pub(crate) rerun: bool,
     /// the panel Parameters was open when that began
     pub(crate) back: bool,
+    /// a value that was not taken, said in the form until the next thing done there succeeds: the words in the form, those over
+    /// the view, and whether the code ran and refused it
+    pub(crate) refused: Option<(String, String, bool)>,
+    /// the values a run that goes on was asked for, in words
+    pub(crate) tried: Option<String>,
+    /// the view when a run again began: it stays
+    pub(crate) view: Option<crate::view::View>,
     /// a tip stands beside the form in the last picture: when the mouse leaves, the window is drawn once more
     tipped: std::cell::Cell<bool>,
 }
@@ -107,6 +116,24 @@ fn bare(said: &str) -> String {
     out
 }
 
+/// what stands under the field of a parameter: its formula and its comment
+fn under_field(p: &Shown) -> String {
+    match (p.formula.is_empty(), p.about.is_empty()) {
+        (true, _) => p.about.clone(),
+        (false, true) => format!("= {}", p.formula),
+        (false, false) => format!("= {}; {}", p.formula, p.about),
+    }
+}
+
+/// what stands under the rows, and whether it is a fault: a value that was not taken, else why the last run failed, else what it printed
+fn said_below(c: &crate::code::Code) -> (String, bool) {
+    match (&c.form.refused, &c.error) {
+        (Some(r), _) => (r.0.clone(), true),
+        (None, Some((_, why))) => (why.clone(), true),
+        (None, None) => (c.answer.clone(), false),
+    }
+}
+
 fn is_flag(p: &Shown) -> bool {
     matches!(p.start.as_str(), "true" | "false")
 }
@@ -115,6 +142,8 @@ struct Row {
     p: Shown,
     top: f64,
     tall: f64,
+    /// the words under the field, broken into their lines
+    about: Vec<String>,
     field: Area,
     /// the button that puts the value of the code back, when the value is another
     back: Option<Area>,
@@ -123,7 +152,13 @@ struct Row {
 struct Laid {
     x: f64,
     y: f64,
+    /// the lines of a file name that found no room in the title
+    name: Vec<String>,
+    /// where the body under the head (and under those lines) begins
+    body: f64,
     note: Vec<String>,
+    /// the room of those words: the same before the question and while it stands, so that no row moves
+    note_tall: f64,
     asking: bool,
     rows: Vec<Row>,
     /// rows that are there, and the first that is shown
@@ -156,7 +191,7 @@ impl App {
         self.params_shown() && self.code_form().is_some()
     }
 
-    fn params_tool(&mut self) {
+    pub(crate) fn params_tool(&mut self) {
         if !self.params_shown() {
             if let Some(t) = crate::forms_core::TOOLS.iter().find(|t| t.id == crate::params_panel::TOOL) {
                 self.form_open(t, 0);
@@ -202,54 +237,57 @@ impl App {
         let (state_top, asking, out, wrong) = {
             let c = held(&self.code);
             let asking = !untouched && c.form.asked.as_ref().is_some_and(|a| a.1 == crate::code_files::sum_of(self.project.recipe()));
-            let (text, wrong) = match &c.error {
-                Some((_, why)) => (why.clone(), true),
-                None => (c.answer.clone(), false),
-            };
+            let (text, wrong) = said_below(&c);
             let out = if text.is_empty() { vec![] } else { lines_most(&crate::code_panel::shown(&text, 2000), room, 3) };
             (c.form.top, asking, out, wrong)
         };
-        let note = match (untouched, asking) {
-            (true, _) => String::new(),
-            (false, false) => format!("Worked on by hand since the code ran. Another value runs the code again; what was done by hand is not in the new project{}", self.hand_work_goes()),
-            (false, true) => String::from("Not run yet. Do the same once more (click, or Enter) and the code runs with it"),
+        // (both texts are measured: the room is that of the longer one, so the rows stand still between the question and the answer)
+        let (before, question) = match untouched {
+            true => (vec![], vec![]),
+            false => (lines(&format!("Worked on by hand since the code ran. Another value runs the code again; what was done by hand is not in the new project{}", self.hand_work_goes()), room), lines("Not run yet. Do the same once more (click, or Enter) and the code runs with it", room)),
         };
-        let note = if note.is_empty() { vec![] } else { lines(&note, room) };
+        let most_lines = before.len().max(question.len());
+        let note = if asking { question } else { before };
         let field_row = gn!(panel.field_row);
-        let row_tall = |p: &Shown| field_row + if p.about.is_empty() && p.formula.is_empty() { 0.0 } else { LINE } + GAP;
-        let note_tall = if note.is_empty() { 0.0 } else { note.len() as f64 * LINE + 6.0 };
+        // (every row is as high as its words are long)
+        let abouts: Vec<Vec<String>> = params.iter().map(|p| under_field(p)).map(|t| if t.is_empty() { vec![] } else { lines_most(&crate::code_panel::shown(&t, 2000), room, ABOUT_MOST) }).collect();
+        let row_tall = |k: usize| field_row + abouts[k].len() as f64 * LINE + GAP;
+        let name = self.params_title().1;
+        let body = y + HEAD + if name.is_empty() { 0.0 } else { name.len() as f64 * LINE + 4.0 };
+        let note_tall = if most_lines == 0 { 0.0 } else { most_lines as f64 * LINE + 6.0 };
         let below = 22.0 + 10.0 + out.len() as f64 * LINE + 8.0;
-        let free = self.size.1 as f64 - y - UNDER - HEAD - note_tall - below;
+        let free = self.size.1 as f64 - body - UNDER - note_tall - below;
         // the last first row that still shows the end
         let (mut most, mut used) = (params.len(), 0.0);
-        while most > 0 && used + row_tall(&params[most - 1]) <= free {
-            used += row_tall(&params[most - 1]);
+        while most > 0 && used + row_tall(most - 1) <= free {
+            used += row_tall(most - 1);
             most -= 1;
         }
         let top = state_top.min(most.min(params.len() - 1));
-        let mut at = y + HEAD + note_tall;
+        let mut at = body + note_tall;
         let mut rows = vec![];
         let (from, back_at) = (gn!(panel.param_name_width), gn!(panel.width) - BACK_FROM_RIGHT);
-        for p in params.iter().skip(top) {
-            let tall = row_tall(p);
-            if !rows.is_empty() && at + tall - (y + HEAD + note_tall) > free {
+        for (k, p) in params.iter().enumerate().skip(top) {
+            let tall = row_tall(k);
+            if !rows.is_empty() && at + tall - (body + note_tall) > free {
                 break;
             }
             let field = (x + from, at, back_at - from - 4.0, 22.0);
             let back = (p.value != p.start).then_some((x + back_at, at + 1.0, BACK, BACK));
-            rows.push(Row { p: p.clone(), top: at, tall, field, back });
+            rows.push(Row { p: p.clone(), top: at, tall, about: abouts[k].clone(), field, back });
             at += tall;
         }
         let reset = (x + 10.0, at + 2.0, gn!(panel.width) - 22.0, 22.0);
         let tall = at - y + below;
-        Some(Laid { x, y, note, asking, rows, all: params.len(), top, reset, out, wrong, tall })
+        Some(Laid { x, y, name, body, note, note_tall, asking, rows, all: params.len(), top, reset, out, wrong, tall })
     }
 
     /// where the work by hand goes when the code runs again
     pub(crate) fn hand_work_goes(&self) -> &'static str {
-        match self.home {
-            Some(_) => " (project-old.cadaster keeps it).",
-            None => ", and no project file is written in this run: it is lost.",
+        // (while something is built beside the window the file of the project is held by that)
+        match self.home.is_some() || self.building_keeps() {
+            true => " (project-old.cadaster keeps it).",
+            false => ", and no project file is written in this run: it is lost.",
         }
     }
 
@@ -257,23 +295,34 @@ impl App {
         self.params_laid().map(|l| l.tall)
     }
 
-    /// the title of the form and the height of the panel (forms.rs draws them, as for every tool). "Parameters: x.cdc"; a name that
-    /// leaves no room for the first word stands alone, so that it is read
-    pub(crate) fn params_form_head(&self) -> Option<(String, f64)> {
-        let tall = self.params_form_tall()?;
+    /// the title of the form, and the lines of the file name under it: "Parameters: x.cdc"; a name that does not fit beside the first
+    /// word stands whole in lines of its own, the title is "Parameters" then
+    fn params_title(&self) -> (String, Vec<String>) {
         let name = held(&self.code).path.file_name().map_or(String::new(), |n| n.to_string_lossy().into_owned());
+        let name = crate::code_panel::shown(&name, 300);
         let long = format!("Parameters: {name}");
         let room = gn!(panel.width) - 2.0 - 3.0 * gn!(menu.head_button) - 34.0;
-        let title = if crate::letters::wide_bold(&long) <= room { long } else { name };
-        Some((title, tall))
+        match crate::letters::wide_bold(&long) <= room {
+            true => (long, vec![]),
+            false => (String::from("Parameters"), lines(&name, gn!(panel.width) - 22.0)),
+        }
+    }
+
+    /// the title of the form and the height of the panel (forms.rs draws them, as for every tool)
+    pub(crate) fn params_form_head(&self) -> Option<(String, f64)> {
+        let tall = self.params_form_tall()?;
+        Some((self.params_title().0, tall))
     }
 
     /// what stands under the head
     pub(crate) fn params_form_paint(&self, c: &mut Canvas) {
         let Some(l) = self.params_laid() else { return };
         let width = gn!(panel.width);
+        for (k, t) in l.name.iter().enumerate() {
+            c.letters(l.x as isize + 10, (l.y + HEAD + k as f64 * LINE) as isize, t, self.col("text"));
+        }
         for (k, t) in l.note.iter().enumerate() {
-            c.letters(l.x as isize + 10, (l.y + HEAD + k as f64 * LINE) as isize, t, self.col(if l.asking { "warning" } else { "text" }));
+            c.letters(l.x as isize + 10, (l.body + k as f64 * LINE) as isize, t, self.col(if l.asking { "warning" } else { "text" }));
         }
         let edit = held(&self.code).form.edit.clone();
         for r in &l.rows {
@@ -303,13 +352,8 @@ impl App {
             if let Some(b) = r.back {
                 self.recall(c, b, Some(0.0));
             }
-            let about = match (r.p.formula.is_empty(), r.p.about.is_empty()) {
-                (true, _) => r.p.about.clone(),
-                (false, true) => format!("= {}", r.p.formula),
-                (false, false) => format!("= {}; {}", r.p.formula, r.p.about),
-            };
-            if !about.is_empty() {
-                c.letters(l.x as isize + 10, (fy + gn!(panel.field_row)) as isize, &fit_dots(&about, width - 22.0), self.col("text_dim"));
+            for (k, t) in r.about.iter().enumerate() {
+                c.letters(l.x as isize + 10, (fy + gn!(panel.field_row) + k as f64 * LINE) as isize, t, self.col("text_dim"));
             }
         }
         if l.rows.len() < l.all {
@@ -327,32 +371,32 @@ impl App {
         }
     }
 
-    /// the words beside the panel for what lies under the mouse: a description in full, the output in full
+    /// what the tip beside the form says of this point: a description in full, the way back, the output in full
+    fn params_tip_text(&self, l: &Laid, mx: f64, my: f64) -> Option<String> {
+        if mx < l.x || mx >= l.x + gn!(panel.width) || my >= l.y + l.tall {
+            return None;
+        }
+        if let Some(r) = l.rows.iter().find(|r| my >= r.top && my < r.top + r.tall) {
+            if r.back.is_some_and(|b| mx >= b.0 && mx < b.0 + b.2 && my >= b.1 && my < b.1 + b.3) {
+                return Some(format!("back to the value of the code: {}", bare(&r.p.start)));
+            }
+            let mut t = vec![if r.p.about.is_empty() { r.p.name.clone() } else { format!("{}: {}", r.p.name, r.p.about) }];
+            if !r.p.formula.is_empty() {
+                t.push(format!("in the code: = {}", r.p.formula));
+            }
+            if r.back.is_some() {
+                t.push(format!("changed; the value of the code is {}", bare(&r.p.start)));
+            }
+            return Some(t.join("\n"));
+        }
+        (my > l.reset.1 + l.reset.3).then(|| said_below(&held(&self.code)).0)
+    }
+
+    /// the words beside the panel for what lies under the mouse
     pub(crate) fn params_tip(&self, c: &mut Canvas) {
         let Some(l) = self.params_laid().filter(|_| self.popup.is_none() && !self.swin.open) else { return };
-        let (mx, my) = self.mouse;
-        if mx < l.x || mx >= l.x + gn!(panel.width) || my >= l.y + l.tall {
-            return;
-        }
-        let text = if let Some(r) = l.rows.iter().find(|r| my >= r.top && my < r.top + r.tall) {
-            if r.back.is_some_and(|b| self.under_mouse(b)) {
-                format!("back to the value of the code: {}", bare(&r.p.start))
-            } else {
-                let mut t = vec![if r.p.about.is_empty() { r.p.name.clone() } else { format!("{}: {}", r.p.name, r.p.about) }];
-                if !r.p.formula.is_empty() {
-                    t.push(format!("in the code: = {}", r.p.formula));
-                }
-                if r.back.is_some() {
-                    t.push(format!("changed; the value of the code is {}", bare(&r.p.start)));
-                }
-                t.join("\n")
-            }
-        } else if my > l.reset.1 + l.reset.3 {
-            let c = held(&self.code);
-            c.error.as_ref().map_or_else(|| c.answer.clone(), |e| e.1.clone())
-        } else {
-            return;
-        };
+        let my = self.mouse.1;
+        let Some(text) = self.params_tip_text(&l, self.mouse.0, my) else { return };
         let said: Vec<String> = text.split('\n').flat_map(|t| lines(&crate::code_panel::shown(t, 2000), gn!(panel.param_tip_width))).filter(|t| !t.is_empty()).collect();
         if said.is_empty() {
             return;
@@ -385,16 +429,27 @@ impl App {
         // (what is typed elsewhere is entered first; when that is refused or asked about, the field keeps it)
         let elsewhere = held(&self.code).form.edit.as_ref().is_some_and(|e| hit.as_ref().is_none_or(|p| p.name != e.0));
         // (a value that is put back anyway is not entered first)
+        let mut refused_now = false;
         if within(l.reset) || back.as_ref().is_some_and(|n| held(&self.code).form.edit.as_ref().is_some_and(|e| e.0 == *n)) {
             held(&self.code).form.edit = None;
+        } else if elsewhere && self.params_asked_of_field() {
+            // (something else is done instead of the answer: that is a no, never a yes)
+            held(&self.code).form.edit = None;
+            self.params_forget();
         } else if elsewhere && !self.params_enter() {
-            return Some(true);
+            // (asked about: the field keeps it; refused: the field is free, and the click goes on to what it meant)
+            if held(&self.code).form.edit.is_some() {
+                return Some(true);
+            }
+            refused_now = true;
         }
         if let Some(name) = back {
             self.run(&format!("param:reset {{ parameter = {} }}", crate::luaml::quote(&name)));
         } else if within(l.reset) {
             if self.code_form().is_some_and(|p| p.iter().any(|p| p.value != p.start)) {
                 self.run("param:reset {}");
+            } else if !refused_now {
+                self.params_forget();
             }
         // (read again: entering another value may have changed it, a formula follows)
         } else if let Some(p) = hit.and_then(|h| self.code_form().into_iter().flatten().find(|p| p.name == h.name)) {
@@ -402,7 +457,12 @@ impl App {
                 true => {
                     self.run(&format!("param:set {{ {} = {} }}", p.name, p.value != "true"));
                 }
-                false => held(&self.code).form.edit = Some((p.name.clone(), bare(&p.value), true)),
+                false => {
+                    if !refused_now {
+                        self.params_forget();
+                    }
+                    held(&self.code).form.edit = Some((p.name.clone(), bare(&p.value), true));
+                }
             }
         }
         Some(true)
@@ -417,6 +477,7 @@ impl App {
         };
         if typed == bare(&p.value) {
             held(&self.code).form.edit = None;
+            self.params_forget();
             return true;
         }
         let value = if p.start.starts_with('"') {
@@ -426,16 +487,58 @@ impl App {
         } else {
             let number = typed.trim().replace(',', ".");
             if !number.parse::<f64>().is_ok_and(f64::is_finite) {
-                self.note = format!("! {name} is a number, and \"{typed}\" is none: type a number as 12 or 0.5");
+                let why = format!("{name} is a number, and \"{typed}\" is none: type a number as 12 or 0.5");
+                self.note = format!("! {why}");
+                let mut c = held(&self.code);
+                (c.form.edit, c.form.asked, c.form.refused) = (None, None, Some((why, self.note.clone(), false)));
                 return false;
             }
             number
         };
         let ok = self.run(&format!("param:set {{ {name} = {value} }}"));
-        if ok {
-            held(&self.code).form.edit = None;
+        // (a value that is refused leaves the field, which shows what the model has; one that is asked about stays in it)
+        let mut c = held(&self.code);
+        if ok || c.form.asked.is_none() {
+            c.form.edit = None;
         }
         ok
+    }
+
+    /// is the question that stands about what is typed into the field
+    fn params_asked_of_field(&self) -> bool {
+        let c = held(&self.code);
+        c.form.edit.as_ref().zip(c.form.asked.as_ref()).is_some_and(|(e, a)| a.0.starts_with(&format!("set {} = ", e.0)))
+    }
+
+    /// something done in the form succeeded: the message of a value that was not taken goes, and a question that stands
+    pub(crate) fn params_forget(&mut self) {
+        let (refused, asked) = {
+            let mut c = held(&self.code);
+            let refused = c.form.refused.take();
+            if refused.as_ref().is_some_and(|r| r.2) {
+                c.error = None;
+            }
+            (refused, c.form.asked.take())
+        };
+        if refused.is_some_and(|r| r.1 == self.note) || asked.is_some() && self.note.contains("once more") {
+            self.note.clear();
+        }
+    }
+
+    /// a run again ended with an error: said of the value that was asked for, not of the file
+    pub(crate) fn params_failed(&mut self, tried: Option<String>) {
+        let mut c = held(&self.code);
+        let Some(why) = c.error.as_ref().map(|e| e.1.clone()) else { return };
+        match tried {
+            Some(t) => {
+                self.note = format!("! {t} is not taken, the model is as before: {why}");
+                c.form.refused = Some((why, self.note.clone(), true));
+            }
+            None => {
+                let name = c.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                self.note = format!("! {name} did not run to its end, the project is as before: {why}");
+            }
+        }
     }
 
     /// a key while the form is open: Tab, Backspace, Esc and what is typed. true: used
@@ -443,15 +546,22 @@ impl App {
         if !self.params_of_code() {
             return None;
         }
-        let typing = held(&self.code).form.edit.is_some();
+        let (typing, asked, refused) = {
+            let c = held(&self.code);
+            (c.form.edit.is_some(), c.form.asked.is_some(), c.form.refused.is_some())
+        };
         Some(match c {
             '\t' => {
                 self.params_tab();
                 true
             }
-            '\x1b' if typing => {
-                let mut c = held(&self.code);
-                (c.form.edit, c.form.asked) = (None, None);
+            // (Esc takes back what was typed, answers no to the question, takes the message away; then it closes the form)
+            '\x1b' if typing || asked || refused => {
+                held(&self.code).form.edit = None;
+                self.params_forget();
+                if asked {
+                    self.note = String::from("not run: the project stays as it is");
+                }
                 true
             }
             '\x08' if typing => {
@@ -461,6 +571,8 @@ impl App {
                 }
                 true
             }
+            // (the panel Code and Run again stand beside the form: they do not close it)
+            crate::code_panel::KEY | crate::code_panel::AGAIN => false,
             // (Enter and Esc: the panel's OK and Cancel)
             '\n' | '\x1b' => false,
             c if typing && !c.is_control() && !('\u{e000}'..='\u{f8ff}').contains(&c) => {
@@ -490,7 +602,8 @@ impl App {
     fn params_tab(&mut self) {
         let back = self.shift;
         let was = held(&self.code).form.edit.as_ref().map(|e| e.0.clone());
-        if !self.params_enter() {
+        let entered = self.params_enter();
+        if !entered && held(&self.code).form.edit.is_some() {
             return;
         }
         let Some(all) = self.code_form() else { return };
@@ -507,6 +620,9 @@ impl App {
             (None, true) => n - 1,
         };
         let p = &all[fields[k]];
+        if entered {
+            self.params_forget();
+        }
         held(&self.code).form.edit = Some((p.name.clone(), bare(&p.value), true));
         // (the row is brought into sight)
         while let Some(l) = self.params_laid() {
@@ -531,6 +647,10 @@ impl App {
         }
         let Some(l) = self.params_laid() else { return false };
         held(&self.code).form.top = (l.top as f64 - notches.signum()).clamp(0.0, l.all as f64) as usize;
+        // (what is kept is what is shown: a room that changes later does not move the rows)
+        if let Some(top) = self.params_laid().map(|l| l.top) {
+            held(&self.code).form.top = top;
+        }
         true
     }
 
@@ -551,7 +671,7 @@ impl App {
         }
         let was = {
             let mut c = held(&self.code);
-            c.form.asked = None;
+            (c.form.asked, c.form.refused, c.form.tried) = (None, None, Some(tried_words(said)));
             std::mem::replace(&mut c.given, given)
         };
         let ok = self.code_again();
@@ -582,6 +702,15 @@ impl App {
         }
         let given = held(&self.code).given.iter().filter(|g| !chosen(&g.0)).cloned().collect();
         self.code_rerun_with(&format!("reset {name}"), given)
+    }
+}
+
+/// `set pitch = 5; ` of a question as words for a message
+fn tried_words(said: &str) -> String {
+    match said.strip_prefix("reset ") {
+        Some("") => String::from("all values of the code"),
+        Some(name) => format!("the value of the code for {name}"),
+        None => said.trim_end_matches("; ").replace("; set ", ", ").trim_start_matches("set ").to_string(),
     }
 }
 

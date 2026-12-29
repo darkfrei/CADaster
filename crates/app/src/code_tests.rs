@@ -114,8 +114,8 @@ fn a_refusal_has_its_place() {
         ("project:undo {}", "does not undo"),
         ("x = = 5", "this is no Lua"),
         ("if 1 != 2 then end", "Not equal is written ~="),
-        ("sketch:rect { from = {0, 0}, to = {5, 5} } body:extrude { height = 5 } file:step { file = '../x.step' }", "a script writes beside itself"),
-        ("sketch:rect { from = {0, 0}, to = {5, 5} } body:extrude { height = 5 } file:step { file = '/tmp/x.step' }", "a script writes beside itself"),
+        ("sketch:rect { from = {0, 0}, to = {5, 5} } body:extrude { height = 5 } file:step { file = '../x.step' }", "a code writes beside itself"),
+        ("sketch:rect { from = {0, 0}, to = {5, 5} } body:extrude { height = 5 } file:step { file = '/tmp/x.step' }", "a code writes beside itself"),
         ("local p = part:new { name = 'A' } row:delete { row = p } row:hide { row = p }", "not there any more"),
         ("local p = part:new { name = 'A' } print('x' .. p + 1)", "arithmetic"),
     ] {
@@ -225,7 +225,7 @@ fn a_file_is_opened_run_again_and_stays_whole() {
     a.run("rect from 0 0 to 5 5");
     let before = a.project.list();
     a.open_any(&file);
-    assert!(a.note.contains("plate.cdc: 2 commands") && a.note.contains("made Bar.1") && a.note.contains("length = 60"), "{}", a.note);
+    assert!(a.note.contains("plate.cdc: 2 commands") && a.note.contains("made Bar.1") && !a.note.contains("length = 60"), "{}", a.note);
     assert!(a.project.list().contains("3000.000") && a.project.list() != before);
     // (a code with parameters shows their form and not the panel Code: setting code.open_shows)
     assert!(a.params_of_code() && !held(&a.code).ui.open);

@@ -312,7 +312,7 @@ impl Played {
                 _ => lua.create_table().map_err(|e| words_of(&e)),
             };
             let done = match is_code(path) {
-                true => Err(format!("{}: line {line}: run: a show does not run other scripts; a project (.cdf, .cdg), .step or .stl it does", e.frames.borrow().last().map_or("", |f| f.name.as_str()))),
+                true => Err(format!("{}: line {line}: run: a show does not run other codes; a project (.cdf, .cdg), .step or .stl it does", e.frames.borrow().last().map_or("", |f| f.name.as_str()))),
                 false => env.and_then(|env| e.open(lua, path, env, false)),
             };
             answer(lua, done)

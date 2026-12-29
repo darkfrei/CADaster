@@ -711,7 +711,7 @@ pub(crate) const VERBS: &[Verb] = &[
     // ---- project, files, settings
     verb!("project":"undo", "undo", [], &[], NONE, &[], "takes back the last step", "project:undo {}"),
     verb!("project":"list", "list", [], &[], NONE, &[], "a question: the tree with names, kinds, volumes, steps", "project:list {}"),
-    verb!("project":"log", "log", [], &[], NONE, &[], "a question, in scripts: every command of the project", "project:log {}"),
+    verb!("project":"log", "log", [], &[], NONE, &[], "a question, in codes: every command of the project", "project:log {}"),
     verb!("project":"refused", "refused", [], &[], NONE, &[], "a question: the lines of the file that were refused", "project:refused {}"),
     verb!("project":"up", "up", [], &[must("axis", Word(&[("y", "y"), ("z", "z")]), Old::As("axis"), "of the project")], NONE, &[], "which axis points up", "project:up { axis = \"z\" }"),
     verb!("project":"precision_new", "precision new $value", [], &[must("value", Num, Old::Here, "mm, 0.000001 to 0.001")], NONE, &[], "the precision of zero of the models made from here on", "project:precision_new { value = 0.0001 }"),

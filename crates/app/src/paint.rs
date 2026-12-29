@@ -897,7 +897,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
         };
         // both lines end before a panel that is open at the right, the panel Code too where that leaves room for words (else it covers them)
         let beside_code = self.code_box().map(|b| b.0 - left - 8.0).filter(|r| *r >= 240.0);
-        let room = (self.size.0 as f64 - left - if crate::panels::shown(self) { gn!(panel.width) + 18.0 } else { 8.0 }).min(beside_code.unwrap_or(f64::MAX));
+        let room = (self.size.0 as f64 - left - if self.right_taken() { gn!(panel.width) + 18.0 } else { 8.0 }).min(beside_code.unwrap_or(f64::MAX));
         // (a line that is too long goes on below)
         let mut top = top + self.said_paint(c, left, top, room, &text, 2, words);
         // the answer of the program

@@ -185,7 +185,7 @@ impl App {
         self.pieces_seen().into_iter().map(|(s, u)| (u, match s {
             Sel::Helper(_) if self.origin_lines_wait() => String::from("helper line"),
             Sel::Helper(n) => format!("helper line {n}"),
-            s => crate::doc::sel_words(s),
+            s => self.sketch_doc().told(s),
         })).collect()
     }
 

@@ -88,6 +88,8 @@ pub(crate) struct Way {
     /// the ways that touch (touching.rs): the circles and arcs clicked, and where (None: picked before the tool); the line that gives the angle
     pub(crate) picks: Vec<(crate::app::Sel, Option<[f64; 2]>)>,
     pub(crate) beside: Option<crate::app::Sel>,
+    /// the last refusal of a line alone: the next step that succeeds takes it away (touching.rs)
+    pub(crate) red: String,
 }
 
 /// the centre of the circle through three points; None: they lie in one line
@@ -121,6 +123,13 @@ impl App {
         self.draw.stage.filter(|_| self.draw.stage == self.draw_stage()).map(|_| &self.draw)
     }
 
+    /// the cursor goes to this field (nothing kept yet: the first field says itself where it stands, draw_field_now)
+    pub(crate) fn draw_go(&mut self, v: Value) {
+        if let Some(k) = self.draw_fields().iter().position(|f| *f == v).filter(|_| self.draw_now().is_some()) {
+            self.draw.now = k;
+        }
+    }
+
     /// the fields that can be typed now, the first one takes the first number; none: nothing is being drawn
     pub(crate) fn draw_fields(&self) -> Vec<Value> {
         use Value::*;
@@ -151,7 +160,7 @@ impl App {
     }
 
     pub(crate) fn draw_field_now(&self) -> usize {
-        self.draw_now().map_or(0, |d| d.now).min(self.draw_fields().len().saturating_sub(1))
+        self.draw_now().map_or_else(|| self.touch_first_field(), |d| d.now).min(self.draw_fields().len().saturating_sub(1))
     }
 
     /// the first point of the shape: where it was clicked, or where the typed X and Y say
@@ -344,7 +353,8 @@ impl App {
                 if self.typed.is_empty() && self.draw_now().is_none_or(|d| d.typed.is_empty()) {
                     return self.line_key(c);
                 }
-                if self.draw_put() {
+                // (the angle alone makes nothing: on to the length, as Tab does)
+                if self.draw_put() && !self.touch_to_length() {
                     self.draw_take(None);
                 }
             }
@@ -506,7 +516,8 @@ impl App {
                 Value::Dx => m[0] - from[0],
                 Value::Dy => m[1] - from[1],
             };
-            let (text, color) = match self.draw_value(*f) {
+            let given = self.draw_value(*f).or_else(|| self.touch_beside_angle(m).filter(|_| *f == Value::Angle).map(|a| (a * 100.0).round() / 100.0));
+            let (text, color) = match given {
                 _ if k == now && !self.typed.is_empty() => (self.typed.clone(), "text"),
                 Some(v) => (format!("{} =", short(v)), "text"),
                 None => (two(seen), "text_dim"),
@@ -530,11 +541,16 @@ impl App {
             return None;
         }
         Some(match self.tool {
-            Tool::Line => ("Line / Arc", LINE_WAYS.iter().map(|w| w.name).collect(), self.way.line),
+            Tool::Line => (self.touch_title(), LINE_WAYS.iter().map(|w| w.name).collect(), self.way.line),
             Tool::Rect => ("Rectangle", RECT_WAYS.to_vec(), self.way.rect),
             Tool::Circle => ("Circle", CIRCLE_WAYS.to_vec(), self.way.circle),
             _ => return None,
         })
+    }
+
+    /// is something drawn at the right edge, a panel or the tabs of a drawing tool: the words over the view end before it
+    pub(crate) fn right_taken(&self) -> bool {
+        panels::shown(self) || self.ways().is_some()
     }
 
     /// where the tabs of the drawing tool stand, and how high their panel is

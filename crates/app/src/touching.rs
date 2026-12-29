@@ -14,7 +14,7 @@
 use crate::app::{dist, App, Mode, Sel, Tool};
 use crate::catching::Under;
 use crate::chain::{BACK_KEY, LINE_WAYS};
-use crate::doc::{sel_words, Aim, Doc, LineEnd, Meant, Wish};
+use crate::doc::{Aim, Doc, LineEnd, Meant, Wish};
 use crate::drawing::{clean, Drawing, Value};
 use crate::regions::Piece;
 use crate::ribbon::Action;
@@ -33,10 +33,10 @@ pub(crate) enum Own {
 
 /// the buttons of these ways: name, label, picture, key, what they do. A line of the corner list of Line, both sets (ribbon_core.rs)
 pub(crate) const BUTTONS: [(Own, &str, &str, &str, char, &str); 4] = [
-    (Own::Angle, "sketch.line_angle", "Line at an angle", "way.line_angle", '\u{e0e0}', "one line from a point at an angle: click the point, type the angle; Tab and the length, or a click; near another piece it ends exactly on it (command line from 0 0 angle 30 length 40)"),
-    (Own::RoundAngle, "sketch.line_touch_angle", "Touching at an angle", "way.line_touch_angle", '\u{e0e1}', "one line that touches a circle or an arc: click it, type the angle or click a line it is parallel to, then the length or a click (command line touching circle 2 angle 30 length 40 near 50 20)"),
-    (Own::RoundPoint, "sketch.line_touch_point", "Touching from a point", "way.line_touch_point", '\u{e0e2}', "one line from a point to where it touches a circle or an arc: click the point, then the circle near that place (command line from 0 0 touching circle 2 near 20 5)"),
-    (Own::TwoRounds, "sketch.line_touch_two", "Touching two circles", "way.line_touch_two", '\u{e0e3}', "one line that touches two circles or arcs: click each near where the line shall touch it (command line touching circle 2 circle 5 near 10 20 60 25)"),
+    (Own::Angle, "sketch.line_angle", "At angle", "way.line_angle", '\u{e0e0}', "one line from a point at an angle: click the point, type the angle; Tab and the length, or a click; near another piece it ends exactly on it (command line from 0 0 angle 30 length 40)"),
+    (Own::RoundAngle, "sketch.line_touch_angle", "Touching, angle", "way.line_touch_angle", '\u{e0e1}', "one line that touches a circle or an arc: click it, type the angle or click a line it is parallel to, then the length or a click (command line touching circle 2 angle 30 length 40 near 50 20)"),
+    (Own::RoundPoint, "sketch.line_touch_point", "Touching, from point", "way.line_touch_point", '\u{e0e2}', "one line from a point to where it touches a circle or an arc: click the point, then the circle near that place (command line from 0 0 touching circle 2 near 20 5)"),
+    (Own::TwoRounds, "sketch.line_touch_two", "Touching two", "way.line_touch_two", '\u{e0e3}', "one line that touches two circles or arcs: click each near where the line shall touch it (command line touching circle 2 circle 5 near 10 20 60 25)"),
 ];
 
 /// the actions of the four ways
@@ -75,6 +75,97 @@ impl App {
         !self.pending.is_empty() && matches!(self.touch_way(), Some(Own::Angle | Own::RoundAngle)) && (field == Value::Angle || self.touch_aim().is_some())
     }
 
+    /// the field the cursor stands in before anything was typed: the first one; the length when a clicked line gave the angle
+    pub(crate) fn touch_first_field(&self) -> usize {
+        let given = self.touch_way() == Some(Own::RoundAngle) && !self.pending.is_empty() && self.way.beside.is_some();
+        if given { self.draw_fields().iter().position(|f| *f == Value::Length).unwrap_or(0) } else { 0 }
+    }
+
+    /// an angle is typed and nothing yet that says where the line ends
+    pub(crate) fn touch_wants_length(&self) -> bool {
+        let angled = matches!(self.touch_way(), Some(Own::Angle | Own::RoundAngle)) && !self.pending.is_empty();
+        angled && self.draw_value(Value::Angle).is_some() && [Value::Length, Value::X, Value::Y, Value::Dx, Value::Dy].iter().all(|f| self.draw_value(*f).is_none())
+    }
+
+    /// Enter behind the angle alone: the cursor goes on to the length, nothing is made. true: that was it
+    pub(crate) fn touch_to_length(&mut self) -> bool {
+        if !self.touch_wants_length() {
+            return false;
+        }
+        // (the angle is kept by now: draw_put)
+        self.draw_go(Value::Length);
+        self.note = String::from("now the length and Enter, or click where the line ends");
+        true
+    }
+
+    /// the angle of the clicked line, as the new one runs (`m`: its end); it stands in the field Angle
+    pub(crate) fn touch_beside_angle(&self, m: P) -> Option<f64> {
+        let beside = self.way.beside.filter(|_| self.touch_way() == Some(Own::RoundAngle) && !self.pending.is_empty())?;
+        let d = match self.touch_now() {
+            Some(Ok((_, l))) => sub(m, l.a),
+            _ => {
+                let (_, u) = self.pieces_seen().into_iter().find(|p| p.0 == beside)?;
+                let d = match u {
+                    Under::Endless(_, d) => d,
+                    Under::Piece(Piece::Seg(a, b)) => sub(b, a),
+                    _ => return None,
+                };
+                // (no side of the mouse yet: the way that points right, or up)
+                if d[0] < 0.0 || d[0] == 0.0 && d[1] < 0.0 { [0.0 - d[0], 0.0 - d[1]] } else { d }
+            }
+        };
+        Some(d[1].atan2(d[0]).to_degrees())
+    }
+
+    /// the head of the small panel of the tool: it says the way
+    pub(crate) fn touch_title(&self) -> &'static str {
+        match self.touch_way() {
+            Some(Own::Angle) => "Line: at angle",
+            Some(Own::RoundAngle) => "Line: touching, angle",
+            Some(Own::RoundPoint) => "Line: touching, from point",
+            Some(Own::TwoRounds) => "Line: touching two",
+            None => "Line / Arc",
+        }
+    }
+
+    // a refusal of a line alone
+    fn touch_no(&mut self, why: String) {
+        self.way.red = why.clone();
+        self.note = why;
+    }
+
+    // a step succeeds: what was refused before is not said any more
+    fn touch_forget(&mut self) {
+        if !self.way.red.is_empty() && self.note == self.way.red {
+            self.note.clear();
+        }
+        self.way.red.clear();
+    }
+
+    /// the mouse comes to this place: where the preview is good there, the refusal from before goes away
+    pub(crate) fn touch_forget_at(&mut self, at: (f64, f64)) {
+        if self.way.red.is_empty() || self.touch_way().is_none() {
+            return;
+        }
+        let was = std::mem::replace(&mut self.mouse, at);
+        let good = match self.touch_now() {
+            Some(Ok((_, l))) => self.touch_twin(&l).is_none(),
+            Some(Err(_)) => false,
+            None => self.touch_picks() && self.round_under().is_some_and(|s| !self.way.picks.iter().any(|p| p.0 == s)),
+        };
+        self.mouse = was;
+        if good {
+            self.touch_forget();
+        }
+    }
+
+    // the line of the sketch this one would lie on
+    fn touch_twin(&self, l: &Meant) -> Option<String> {
+        let d = self.sketch_doc();
+        let run = crate::line_twins::Run { a: l.a, b: l.b, middle: [(l.a[0] + l.b[0]) / 2.0, (l.a[1] + l.b[1]) / 2.0] };
+        d.line_twin(run, u8::from(self.aux_mode), usize::MAX).map(|i| d.twin_words(i))
+    }
+
     /// is the line drawn here and not as the piece of a chain (a line at an angle that has none yet looks like one)
     pub(crate) fn touch_shown(&self) -> bool {
         self.touch_on() && !(self.touch_way() == Some(Own::Angle) && self.touch_aim().is_none())
@@ -86,8 +177,15 @@ impl App {
     }
 
     // the circle or arc under the mouse
+    // (a straight line, or an end of one, that lies there too does not hide it: none can be used here)
     fn round_under(&self) -> Option<Sel> {
-        Some(self.pick_sketch(self.mouse.0, self.mouse.1)).filter(|s| self.is_round(*s))
+        let hit = self.pick_sketch(self.mouse.0, self.mouse.1);
+        if self.is_round(hit) {
+            return Some(hit);
+        }
+        let (mouse, reach) = (self.touch_mouse()?, self.set.n("sketch.pick_pixels") / self.view.scale(self.size.0, self.size.1));
+        let near = self.pieces_seen().into_iter().filter(|(s, _)| self.is_round(*s)).map(|(s, u)| (u.off(mouse), s));
+        near.filter(|x| x.0 <= reach).min_by(|a, b| a.0.total_cmp(&b.0)).map(|x| x.1)
     }
 
     fn is_round(&self, s: Sel) -> bool {
@@ -245,7 +343,7 @@ impl App {
     pub(crate) fn touch_click(&mut self, p: P) {
         match self.touch_now() {
             Some(Ok((wish, _))) => return self.touch_make(&wish.words()),
-            Some(Err(e)) => return self.note = format!("! {e}"),
+            Some(Err(e)) => return self.touch_no(format!("! {e}")),
             None => {}
         }
         let mouse = self.touch_mouse();
@@ -254,25 +352,27 @@ impl App {
             (Some(Own::Angle), Some(a)) => {
                 let b = self.place_line(p);
                 match dist(a, b) < num!(length.same_point.model) {
-                    true => self.note = String::from("! this line has no length: type the angle and the length, or move the mouse"),
+                    true => self.touch_no(String::from("! this line has no length: type the angle and the length, or move the mouse")),
                     false => self.touch_make(&format!("line from {} {} to {} {}", a[0] + 0.0, a[1] + 0.0, b[0] + 0.0, b[1] + 0.0)),
                 }
             }
             (Some(Own::RoundAngle), Some(_)) => match self.straight_under() {
                 Some(s) => {
                     self.way.beside = Some(s);
-                    self.note = format!("parallel to {}: now the length, or click where it ends", sel_words(s));
+                    // (the angle is given: the cursor goes to the length)
+                    self.draw_go(Value::Length);
+                    self.note = format!("parallel to {}: now the length, or click where it ends", self.sketch_doc().told(s));
                 }
-                None => self.note = String::from("! type the angle first, or click a straight line or a helper line it is parallel to"),
+                None => self.touch_no(String::from("! type the angle first, or click a straight line or a helper line it is parallel to")),
             },
-            (Some(Own::RoundPoint), Some(_)) => self.note = String::from("! click the circle or arc the line shall touch"),
+            (Some(Own::RoundPoint), Some(_)) => self.touch_no(String::from("! click the circle or arc the line shall touch")),
             (_, None) => match self.round_under() {
                 Some(s) => self.touch_pick(s, mouse),
-                None => self.note = String::from("! click a circle or an arc: the line shall touch it"),
+                None => self.touch_no(String::from("! click a circle or an arc: the line shall touch it")),
             },
             _ => {
                 let same = self.round_under().is_some();
-                self.note = String::from(if same { "! this is the same circle: click another one" } else { "! click the other circle or arc" });
+                self.touch_no(String::from(if same { "! this is the same circle: click another one" } else { "! click the other circle or arc" }));
             }
         }
     }
@@ -282,22 +382,27 @@ impl App {
         self.way.picks.push((s, at));
         self.pending.push(at.unwrap_or([0.0; 2]));
         self.draw = Drawing::default();
-        self.note = format!("it touches {}", sel_words(s));
+        self.note = format!("it touches {}", self.sketch_doc().told(s));
     }
 
     fn touch_make(&mut self, cmd: &str) {
-        if self.drawn_run(cmd) {
-            self.line_new();
+        match self.drawn_run(cmd) {
+            true => self.line_new(),
+            false => self.way.red = self.note.clone(),
         }
     }
 
     /// a key, before the fields: a click is waited for and there is no field. None: the fields have it
     pub(crate) fn touch_key(&mut self, c: char) -> Option<bool> {
         if !self.touch_picks() {
+            // (a number goes into its field: what was refused before is past)
+            if matches!(c, '0'..='9' | '.' | '-' | '\t') {
+                self.touch_forget();
+            }
             return None;
         }
         match c {
-            '0'..='9' | '.' | '-' | '\t' => self.note = format!("! {} first, no number belongs here yet", if self.touch_way() == Some(Own::TwoRounds) && !self.pending.is_empty() { "click the other circle or arc" } else { "click the circle or arc" }),
+            '0'..='9' | '.' | '-' | '\t' => self.touch_no(format!("! {} first, no number belongs here yet", if self.touch_way() == Some(Own::TwoRounds) && !self.pending.is_empty() { "click the other circle or arc" } else { "click the circle or arc" })),
             BACK_KEY | '\x08' | 'z' if !self.pending.is_empty() => self.touch_back(),
             _ => return Some(self.line_key(c)),
         }
@@ -307,6 +412,7 @@ impl App {
     /// the last click back: first the line that gives the angle
     pub(crate) fn touch_back(&mut self) {
         self.draw = Drawing::default();
+        self.note.clear();
         if self.way.beside.take().is_none() && self.pending.pop().is_some() && self.touch_way() != Some(Own::RoundPoint) {
             self.way.picks.pop();
         }
@@ -336,6 +442,7 @@ impl App {
         let picked = if self.mode == Mode::Sketch { self.selected_things() } else { vec![] };
         self.mode = Mode::Sketch;
         self.tool(Tool::Line);
+        self.note.clear();
         self.way.line = k;
         if let Some(s) = picked.iter().copied().find(|s| self.is_round(*s)).filter(|_| own != Own::Angle) {
             match own {
@@ -354,6 +461,7 @@ impl App {
     pub(crate) fn touch_says(&self) -> &'static str {
         match (self.touch_way(), self.way.beside) {
             (Some(Own::RoundAngle), Some(_)) if !self.pending.is_empty() => "type the length and press Enter, or click where the line ends: near another line or circle it ends exactly there",
+            _ if self.touch_way().is_some_and(|w| matches!(w, Own::Angle | Own::RoundAngle)) && !self.pending.is_empty() && self.draw_value(Value::Angle).is_some() && self.draw_fields().get(self.draw_field_now()) != Some(&Value::Angle) => "type the length and press Enter, or click where the line ends: near another line or circle it ends exactly there",
             _ => self.line_step().hint,
         }
     }
@@ -400,10 +508,10 @@ impl App {
                 match wish.end {
                     Some(LineEnd::Onto(s)) => {
                         self.touch_light(c, s, lit);
-                        format!("ends on {}", sel_words(s))
+                        format!("ends on {}", self.sketch_doc().told(s))
                     }
                     Some(_) => String::new(),
-                    None => format!("touches {}", l.touches.iter().map(|t| sel_words(t.0)).collect::<Vec<_>>().join(" and ")),
+                    None => format!("touches {}", l.touches.iter().map(|t| self.touch_doc().told(t.0)).collect::<Vec<_>>().join(" and ")),
                 }
             }
             Some(Err(e)) => {
@@ -413,10 +521,17 @@ impl App {
             None => match self.straight_under().filter(|_| self.touch_way() == Some(Own::RoundAngle) && !self.pending.is_empty()) {
                 Some(s) => {
                     self.touch_light(c, s, lit);
-                    format!("parallel to {}", sel_words(s))
+                    format!("parallel to {}", self.sketch_doc().told(s))
                 }
-                None => under.map_or(String::new(), sel_words),
+                None => under.map_or(String::new(), |s| self.sketch_doc().told(s)),
             },
+        };
+        let word = match self.touch_now().and_then(Result::ok).and_then(|x| self.touch_twin(&x.1)) {
+            Some(twin) => {
+                color = self.col("warning");
+                twin
+            }
+            None => word,
         };
         if !word.is_empty() {
             // (a long reason stays inside of the window, left of the panel)

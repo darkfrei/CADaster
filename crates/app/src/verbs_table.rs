@@ -90,10 +90,12 @@ const ONE_LINE: Kind = Spelled(&[
 const ROUND_PIECE: Kind = Spelled(&[
     Spelling { kind: "circle", forms: &["circle $id"], names: &[must("id", Whole, Old::Here, "a circle")] },
     Spelling { kind: "line", forms: &["line $id"], names: &[must("id", Whole, Old::Here, "an arc: it is numbered with the lines")] },
+    Spelling { kind: "arc", forms: &["arc $id"], names: &[must("id", Whole, Old::Here, "an arc, by the number it has among the lines")] },
 ]);
 /// a piece that a line can end on
 const MET: Kind = Spelled(&[
     Spelling { kind: "line", forms: &["line $id"], names: &[must("id", Whole, Old::Here, "a drawn line or an arc")] },
+    Spelling { kind: "arc", forms: &["arc $id"], names: &[must("id", Whole, Old::Here, "an arc, by the number it has among the lines")] },
     Spelling { kind: "circle", forms: &["circle $id"], names: &[must("id", Whole, Old::Here, "a circle")] },
     Spelling { kind: "helper", forms: &["helper $id"], names: &[must("id", Whole, Old::Here, "an endless helper line")] },
 ]);

@@ -100,15 +100,15 @@ pub(crate) static LINE_WAYS: &[LineWay] = &[
         WayStep { hint: "click the point the line comes from, or type its X, Tab, its Y and Enter", fields: &[] },
         WayStep { hint: "type the angle (0 to the right, 90 up); then type the length behind Tab, or click: near another line or circle it ends exactly there", fields: AT_ANGLE },
     ], closed_off: |_| None, place: App::touch_place, piece: |_, p| Go::Line(p) },
-    LineWay { name: "Touch, angle", own: Some(Own::RoundAngle), steps: &[
+    LineWay { name: "Touching, angle", own: Some(Own::RoundAngle), steps: &[
         WayStep { hint: "click the circle or arc the line shall touch", fields: &[] },
         WayStep { hint: "type the angle, or click a straight line it is parallel to; then the length behind Tab, or click its end. It lies on the side of the mouse", fields: AT_ANGLE },
     ], closed_off: |_| None, place: App::touch_place, piece: |_, p| Go::Line(p) },
-    LineWay { name: "Touch, from point", own: Some(Own::RoundPoint), steps: &[
+    LineWay { name: "Touching, from point", own: Some(Own::RoundPoint), steps: &[
         WayStep { hint: "click the point the line comes from, or type its X, Tab, its Y and Enter", fields: &[] },
         WayStep { hint: "click the circle or arc near where the line shall touch it", fields: &[] },
     ], closed_off: |_| None, place: App::touch_place, piece: |_, p| Go::Line(p) },
-    LineWay { name: "Touch two", own: Some(Own::TwoRounds), steps: &[
+    LineWay { name: "Touching two", own: Some(Own::TwoRounds), steps: &[
         WayStep { hint: "click the first circle or arc near where the line shall touch it", fields: &[] },
         WayStep { hint: "click the other circle or arc near where the line shall touch it", fields: &[] },
     ], closed_off: |_| None, place: App::touch_place, piece: |_, p| Go::Line(p) },
@@ -299,6 +299,14 @@ impl App {
             self.note = String::from("! that is the same line back again: click another point, or end the chain (Enter)");
             return;
         }
+        let middle = match go {
+            Go::Arc(_, c, left) => crate::line_twins::arc_middle(last, end, c, left),
+            Go::Line(_) => [(last[0] + end[0]) / 2.0, (last[1] + end[1]) / 2.0],
+        };
+        if let Some(why) = self.chain_twin(crate::line_twins::Run { a: last, b: end, middle }) {
+            self.note = format!("! {why}");
+            return;
+        }
         self.way.arcs.retain(|a| a.0 < n);
         if let Go::Arc(_, c, left) = go {
             self.way.arcs.push((n, c, left));
@@ -320,7 +328,11 @@ impl App {
             return;
         }
         let cmd = self.draw_poly();
-        match self.drawn_run(&cmd) {
+        let made = self.drawn_run(&cmd);
+        if !made && self.note.contains("is there already") {
+            self.note.push_str(": Enter ends the chain open");
+        }
+        match made {
             true => self.line_new(),
             // (refused: the chain stays on the mouse, without the piece that closed it)
             false if again => {
@@ -334,6 +346,10 @@ impl App {
 
     /// the chain ends here and stays open. What hangs on the mouse is no piece of it
     pub(crate) fn line_end(&mut self) {
+        // (a line alone is let go: what was said about it goes with it)
+        if self.touch_on() {
+            self.note.clear();
+        }
         if self.pending.len() < 2 {
             if !self.pending.is_empty() && self.touch_way().is_none() {
                 self.note = String::from("the line is given up: it had one point only");
@@ -512,13 +528,16 @@ impl App {
         let n = self.pending.len();
         let close = n >= 3 || (n == 2 && self.draw_has_arcs());
         let wide = (panels::WIDE - 26.0) / 3.0;
-        [(CLOSE_KEY, "Close", close), ('\n', "End open", n >= 2), (BACK_KEY, "Back", n >= 1)].into_iter().enumerate().map(|(k, (key, word, on))| (x + 8.0 + k as f64 * (wide + 4.0), y, wide, key, word, on)).collect()
+        // (a line that stands alone is never closed and never ends open: those two are not shown there)
+        let alone = self.touch_way().is_some();
+        [(CLOSE_KEY, "Close", close), ('\n', "End open", n >= 2), (BACK_KEY, "Back", n >= 1)].into_iter().filter(|b| !alone || b.0 == BACK_KEY).enumerate().map(|(k, (key, word, on))| (x + 8.0 + k as f64 * (wide + 4.0), y, wide, key, word, on)).collect()
     }
 
     /// the line under the buttons: which key is which
     pub(crate) fn line_key_words(&self) -> String {
         if self.touch_way().is_some() {
-            return String::from("Shift: catch nothing   Enter: let go");
+            let enter = if self.touch_wants_length() { "length" } else { "let go" };
+            return format!("Shift: catch nothing   Enter: {enter}");
         }
         format!("{}: line / arc   {}: close   Enter: end open", self.set.s("keys.line_arc"), self.set.s("keys.close_chain"))
     }

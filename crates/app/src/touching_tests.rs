@@ -104,7 +104,7 @@ fn touch_a_line_at_an_angle_ends_at_a_length_at_a_foot_or_on_a_piece() {
     assert_eq!(made("line from 0 0 angle 90 onto circle 0 near 0 60").1, [0.0, 50.0]);
     assert_eq!(made("line from 0 -40 angle 0 onto line 1").1, [30.0, -40.0]);
     assert_eq!(made("line from 0 0 angle 270 onto helper 2 aux").1, [0.0, -70.0]);
-    assert!(a.note.starts_with("auxiliary line") && a.note.ends_with("70 mm at -90 degrees, ends on helper 2"), "{}", a.note);
+    assert!(a.note.starts_with("auxiliary line") && a.note.ends_with("70 mm at 270 degrees, ends on helper 2"), "{}", a.note);
     // one Undo, one line
     let n = count(&a);
     assert!(a.run("undo") && count(&a) == n - 1);
@@ -127,11 +127,13 @@ fn touch_at_an_angle_lies_on_the_side_that_is_named_and_touches() {
                 way(l, if runs > 0.0 { deg } else { deg + 180.0 });
                 assert!((dist(l.0, l.1) - 40.0).abs() < 2.0 * KEPT);
                 assert!(dist(l.0, [c[0] - side * s * r, c[1] + side * co * r]) < 2.0 * KEPT, "the other side: {l:?}");
+                assert!(a.run("undo"), "{}", a.note);
                 // the same with the foot of a point
                 assert!(a.run(&format!("line touching circle 0 angle {deg} to {} {}", n[0], n[1])), "{}", a.note);
                 let m = newest(&a);
                 touches(m, m.0, c, r);
                 assert!((dist(m.0, m.1) - 5.0).abs() < 2.0 * KEPT && dot(sub(m.1, m.0), sub(l.1, l.0)) > 0.0);
+                assert!(a.run("undo"), "{}", a.note);
             }
         }
     }
@@ -179,6 +181,8 @@ fn touch_from_a_point_and_two_circles_touch_to_the_last_digit() {
         found.push(l);
     }
     assert!((0..4).all(|i| (0..i).all(|j| !near(found[i].0, found[j].0))));
+    // (one of the four again, asked for in the other order: that one goes first)
+    assert!((0..4).all(|_| a.run("undo")), "{}", a.note);
     // and in the other order of the two
     assert!(a.run("line touching circle 1 circle 0 near 40 40 5 12"), "{}", a.note);
     let l = newest(&a);
@@ -193,6 +197,7 @@ fn touch_an_arc_is_touched_on_the_arc_itself() {
     let mut a = app(made);
     assert!(a.run("line touching line 0 angle 90 length 20 near 30 5"), "{}", a.note);
     assert_eq!(newest(&a), ([10.0, 0.0], [10.0, 20.0]));
+    assert!(a.run("undo"), "{}", a.note);
     // the place on the left side is on the rest of the circle: from there the other one is taken, and the answer says so
     assert!(a.run("line touching line 0 angle 90 length 20 near -30 5"), "{}", a.note);
     assert_eq!(newest(&a).0, [10.0, 0.0]);
@@ -469,4 +474,203 @@ fn touch_window_in_an_empty_project_a_line_ends_on_a_line_of_its_first_sketch() 
     click(&mut a, [0.0, 7.0]);
     assert_eq!(last(&a), format!("line from -20 -10 angle 30 onto helper 1 near 0 {}", newest(&a).1[1]), "{}", a.note);
     assert_eq!(newest(&a).1[0], 0.0);
+}
+
+// ---------------------------------------------------------------- what a person met in the real window
+
+fn field(a: &App) -> crate::drawing::Value {
+    a.draw_fields()[a.draw_field_now()]
+}
+
+#[test]
+fn touch_window_a_clicked_line_gives_the_angle_and_the_cursor_stands_in_length() {
+    use crate::drawing::Value;
+    let mut a = app("circle at 0 0 radius 10; line from -60 40 to 60 60; ui sketch.line_touch_angle");
+    click(&mut a, [10.0, 0.0]);
+    assert_eq!(field(&a), Value::Angle);
+    click(&mut a, [0.0, 50.0]);
+    assert_eq!(field(&a), Value::Length);
+    hover(&mut a, [30.0, -20.0]);
+    let m = a.touch_now().unwrap().unwrap().1.b;
+    assert!((a.touch_beside_angle(m).unwrap() - 9.462322208).abs() < 1e-6);
+    assert!(a.touch_says().starts_with("type the length"), "{}", a.touch_says());
+    keys(&mut a, "2 0 enter");
+    assert!(last(&a).starts_with("line touching circle 0 parallel line 0 length 20 near "), "{}", a.note);
+    assert!((dist(newest(&a).0, newest(&a).1) - 20.0).abs() < 1e-6);
+    // the same when the line was picked before the way was chosen
+    a.script("key v").unwrap();
+    click(&mut a, [30.0, 55.0]);
+    a.script("ui sketch.line_touch_angle").unwrap();
+    click(&mut a, [0.0, -10.0]);
+    assert_eq!(field(&a), Value::Length, "{}", a.note);
+}
+
+#[test]
+fn touch_window_enter_after_the_angle_goes_on_to_the_length_and_makes_nothing() {
+    use crate::drawing::Value;
+    let mut a = app("circle at 0 0 radius 10; ui sketch.line_angle");
+    for (way, start) in [("ui sketch.line_angle", [20.0, 20.0]), ("ui sketch.line_touch_angle", [10.0, 0.0])] {
+        a.script(way).unwrap();
+        let n = count(&a);
+        click(&mut a, start);
+        hover(&mut a, [30.0, 30.0]);
+        assert!(a.line_key_words().ends_with("Enter: let go"));
+        keys(&mut a, "3 0");
+        assert!(a.line_key_words().ends_with("Enter: length"), "{}", a.line_key_words());
+        keys(&mut a, "enter");
+        assert!(count(&a) == n && a.pending.len() == 1 && field(&a) == Value::Length, "{way}: {}", a.note);
+        assert!(a.touch_says().starts_with("type the length"), "{}", a.touch_says());
+        // once more: still nothing
+        keys(&mut a, "enter");
+        assert!(count(&a) == n && a.pending.len() == 1, "{way}: {}", a.note);
+        keys(&mut a, "2 5 enter");
+        assert!(count(&a) == n + 1 && a.pending.is_empty(), "{way}: {}", a.note);
+        // nothing typed: Enter lets go
+        click(&mut a, start);
+        keys(&mut a, "enter");
+        assert!(count(&a) == n + 1 && a.pending.is_empty() && a.tool == Tool::Line, "{way}: {}", a.note);
+    }
+}
+
+#[test]
+fn touch_a_line_that_is_there_already_is_not_made() {
+    let mut a = app("line from 0 0 to 40 0; circle at 0 30 radius 10; circle at 60 30 radius 10; line touching circle 0 circle 1 near 0 40 60 40");
+    for (line, k) in [
+        ("line from 0 0 to 40 0", 0),
+        ("line from 40 0 to 0 0", 0),
+        ("line from 0 0 angle 0 length 40", 0),
+        ("line from 40 0 angle 180 to 0 5", 0),
+        ("line touching circle 0 circle 1 near 0 40 60 40", 1),
+        ("line touching circle 1 circle 0 near 60 40 0 40", 1),
+        ("chain points 40 20 40 0 0 0", 0),
+        ("poly points 0 0 40 0 20 -20", 0),
+    ] {
+        refused(&mut a, line, &format!("this line is there already (line {k})"));
+    }
+    refused(&mut a, "chain points 70 0 80 0 70 0", "two of its pieces lie on each other");
+    // an auxiliary line over a real one is another thing, once
+    assert!(a.run("line from 0 0 to 40 0 aux"), "{}", a.note);
+    refused(&mut a, "line from 40 0 to 0 0 aux", "there already");
+    // an arc: the same side is the same, the other side is not
+    assert!(a.run("chain point 0 -40 arc 20 -40 around 10 -40 left"), "{}", a.note);
+    let arc = a.sketch_doc().lines_there().last().unwrap();
+    refused(&mut a, "chain point 20 -40 arc 0 -40 around 10 -40 right", &format!("this arc is there already (arc {arc})"));
+    assert!(a.run("chain point 0 -40 arc 20 -40 around 10 -40 right"), "{}", a.note);
+    assert!(a.run("line from 0 -40 to 20 -40"), "{}", a.note);
+    // a file that has such lines from before is read as it was
+    let mut b = App::new(Settings::defaults());
+    b.load(&format!("{}\nline from 1 1 to 2 2", App::FILE_HEAD)).unwrap();
+    b.project.replaying = true;
+    assert!(b.run("line from 1 1 to 2 2"), "{}", b.note);
+    b.project.replaying = false;
+    assert!(b.run("line from 5 5 to 6 6") && b.run("undo") && count(&b) == 2, "{}", b.note);
+}
+
+#[test]
+fn touch_window_no_click_makes_a_line_twice() {
+    let mut a = app("circle at 0 30 radius 10; circle at 60 30 radius 10; line from 0 0 to 40 0; ui sketch.line_touch_two");
+    click(&mut a, [0.0, 40.0]);
+    click(&mut a, [60.0, 40.0]);
+    let n = count(&a);
+    click(&mut a, [0.0, 40.0]);
+    click(&mut a, [60.0, 40.0]);
+    assert!(count(&a) == n && a.note.contains("this line is there already (line 1)"), "{}", a.note);
+    // the chain: the click is refused, the chain stays on the mouse
+    a.script("key l; key l").unwrap();
+    click(&mut a, [40.0, 0.0]);
+    click(&mut a, [0.0, 0.0]);
+    assert!(a.pending.len() == 1 && a.note.contains("this line is there already (line 0)"), "{}", a.note);
+    click(&mut a, [40.0, -20.0]);
+    click(&mut a, [40.0, 0.0]);
+    assert!(a.pending.len() == 2 && a.note.contains("same line back again"), "{}", a.note);
+    click(&mut a, [0.0, 0.0]);
+    assert_eq!(a.pending.len(), 3, "{}", a.note);
+    click(&mut a, [40.0, -20.0]);
+    assert!(a.pending.len() == 3 && a.note.contains("in the chain already"), "{}", a.note);
+    // Close would lay a line on line 0: refused, and Enter keeps what was drawn
+    a.script("key u+e0d9").unwrap();
+    assert!(a.pending.len() == 3 && a.note.contains("there already (line 0): Enter ends the chain open"), "{}", a.note);
+    keys(&mut a, "enter");
+    assert!(count(&a) == n + 2 && a.pending.is_empty(), "{}", a.note);
+}
+
+#[test]
+fn touch_window_a_circle_wins_over_a_line_where_a_circle_is_waited_for() {
+    let mut a = app("circle at 0 0 radius 20; circle at 60 0 radius 10; line touching circle 0 circle 1 near 0 -20 60 -10");
+    let l = newest(&a);
+    a.script("ui sketch.line_touch_two").unwrap();
+    click(&mut a, [0.0, 20.0]);
+    // exactly where the older line touches the small circle: its end lies there too
+    hover(&mut a, l.1);
+    assert!(a.touch_now().unwrap().is_ok());
+    click(&mut a, l.1);
+    assert!(a.pending.is_empty() && !a.note.starts_with("! click"), "{}", a.note);
+}
+
+#[test]
+fn touch_window_what_was_refused_is_not_said_over_a_good_preview() {
+    let mut a = app("circle at 0 0 radius 20; circle at 60 0 radius 10; ui sketch.line_touch_two");
+    assert!(a.right_taken());
+    click(&mut a, [0.0, 20.0]);
+    click(&mut a, [30.0, 40.0]);
+    assert!(a.note.contains("click the other circle or arc"), "{}", a.note);
+    // (the mouse as the window moves it: a script takes the note away while it runs)
+    let mouse = |a: &mut App, p: P| {
+        let q = at(a, p);
+        a.moved(q.0, q.1);
+    };
+    mouse(&mut a, [30.0, 30.0]);
+    assert!(a.note.contains("click the other circle or arc"), "{}", a.note);
+    mouse(&mut a, [60.0, 10.0]);
+    assert_eq!(a.note, "");
+    // the note of a list is gone when a way is taken from it
+    a.script("ui sketch.line_angle").unwrap();
+    let lines = crate::ribbon_core::default_menu("ui sketch.line", "Sketch", "Draw");
+    a.open_ribbon_lines("Line", lines.clone(), 10.0, 100.0);
+    assert!(a.note.starts_with("Line, more: "), "{}", a.note);
+    a.popup_do("ribbon_menu", &crate::ribbon::menu_item(&lines[4]));
+    assert_eq!((a.touch_way(), a.note.as_str()), (Some(Own::TwoRounds), ""));
+    // the name of a way is the same in the list and on its tab
+    for (line, way) in lines[1..].iter().zip(crate::chain::LINE_WAYS.iter().filter(|w| w.own.is_some())) {
+        assert_eq!(line.label, way.name);
+    }
+}
+
+#[test]
+fn touch_the_angle_is_said_as_typed_and_an_arc_is_called_an_arc() {
+    let mut a = app("line from -60 -50 to -60 50; chain point 0 -10 arc 0 10 around 0 0 left; circle at 60 0 radius 10");
+    for (line, said) in [
+        ("line from 0 40 angle 250 length 5", "at 250 degrees"),
+        ("line from 0 50 angle -30 length 5", "at -30 degrees"),
+        ("line from 0 45 angle 180 onto line 0", "at 180 degrees"),
+        // (the side of `near` turns it round)
+        ("line touching circle 0 angle 0 length 5 near 40 20", "at 180 degrees"),
+        ("line touching circle 0 angle 70 length 5 near 40 0", "at 250 degrees"),
+    ] {
+        assert!(a.run(line) && a.note.contains(said), "{line}: {}", a.note);
+    }
+    refused(&mut a, "line from 0 40 angle 250 onto circle 0", "at 250 degrees does not meet circle 0");
+    assert!(a.run("line touching arc 1 angle 90 length 20 near 30 5"), "{}", a.note);
+    assert!(a.note.contains("touches arc 1 at 10 0") && last(&a) == "line touching arc 1 angle 90 length 20 near 30 5", "{} / {}", a.note, last(&a));
+    assert!(a.run("line from 0 0 angle 0 onto arc 1") && a.note.contains("ends on arc 1"), "{}", a.note);
+    assert!(a.run("sketch:line { from = {0, 1}, angle = 0, onto = {\"arc\", id = 1} }"), "{}", a.note);
+    refused(&mut a, "line from 0 2 angle 180 onto arc 0", "there is no arc 0 (line 0 is not an arc)");
+    refused(&mut a, "line from 30 0 touching arc 1", "2 lines fit");
+    refused(&mut a, "line from -100 0 touching line 1", "beside the arc (arc 1)");
+    // selected, and beside the mouse
+    a.script("key v").unwrap();
+    click(&mut a, [7.0710678, 7.0710678]);
+    assert_eq!(a.pieces_words(), "arc 1");
+}
+
+#[test]
+fn touch_window_the_panel_says_the_way_and_has_no_button_that_never_lights() {
+    let mut a = app("circle at 0 0 radius 10");
+    for (b, title) in crate::touching::BUTTONS.iter().zip(["Line: at angle", "Line: touching, angle", "Line: touching, from point", "Line: touching two"]) {
+        a.script(&format!("ui {}", b.1)).unwrap();
+        assert_eq!(a.touch_title(), title);
+        assert_eq!(a.line_buttons(0.0, 0.0).iter().map(|x| x.4).collect::<Vec<_>>(), ["Back"]);
+    }
+    a.script("key l").unwrap();
+    assert_eq!((a.touch_title(), a.line_buttons(0.0, 0.0).len()), ("Line / Arc", 3));
 }

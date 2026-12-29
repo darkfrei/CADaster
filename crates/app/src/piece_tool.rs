@@ -98,10 +98,10 @@ impl App {
     /// "line 2", "3 pieces"
     pub(crate) fn pieces_words(&self) -> String {
         let one = |t: &Sel| match *t {
-            Sel::Line(i) => format!("line {i}"),
+            Sel::Line(_) => self.sketch_doc().told(*t),
             Sel::Circle(i) => format!("circle {i}"),
-            Sel::End(i, end) => format!("the {} of line {i}", if end { "end" } else { "start" }),
-            Sel::Size(i) => format!("the size of line {i}"),
+            Sel::End(i, end) => format!("the {} of {}", if end { "end" } else { "start" }, self.sketch_doc().told(Sel::Line(i))),
+            Sel::Size(i) => format!("the size of {}", self.sketch_doc().told(Sel::Line(i))),
             Sel::Dia(i) => format!("the size of circle {i}"),
             Sel::Helper(i) => format!("helper line {i}"),
             Sel::None => String::new(),

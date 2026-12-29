@@ -32,6 +32,21 @@ pub(crate) fn sel_words(s: Sel) -> String {
     }
 }
 
+/// the direction of a line in degrees as it is said: the typed angle as it was typed; the line the other way round (a touching line
+/// runs to the side of the mouse) 0 to 360 when the typed one was 0 or more
+pub(crate) fn said_angle(dir: P, aim: Option<Aim>) -> String {
+    let mut a = dir[1].atan2(dir[0]).to_degrees();
+    if let Some(Aim::Angle(typed)) = aim {
+        let apart = (a - typed).rem_euclid(360.0);
+        if apart.min(360.0 - apart) < num!(output.rounding.drawing_draw_target) {
+            a = typed;
+        } else if typed >= 0.0 {
+            a = a.rem_euclid(360.0);
+        }
+    }
+    short(a)
+}
+
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(crate) enum Aim {
     Angle(f64),
@@ -92,12 +107,13 @@ impl Wish {
                 v.chunks(2).map(|c| Ok([num(c[0])?, num(c[1])?])).collect()
             };
             let pieces = || -> Result<Vec<Sel>, String> {
-                let how = format!("{name} names a piece of the sketch by its number: {name} {}", match *name { "touching" => "circle 2   (an arc is numbered with the lines: touching line 4)", "parallel" => "line 3   or   parallel helper 1", _ => "line 3   (or circle 2, helper 1)" });
+                let how = format!("{name} names a piece of the sketch by its number: {name} {}", match *name { "touching" => "circle 2   (an arc: touching arc 4, or line 4)", "parallel" => "line 3   or   parallel helper 1", _ => "line 3   (or circle 2, helper 1)" });
                 if v.is_empty() || v.len() % 2 == 1 {
                     return Err(how);
                 }
                 v.chunks(2).map(|c| match (c[0], c[1].parse()) {
-                    ("line", Ok(n)) => Ok(Sel::Line(n)),
+                    // (an arc is numbered with the lines: `arc 3` says the same, touch_line sees that it is one)
+                    ("line" | "arc", Ok(n)) => Ok(Sel::Line(n)),
                     ("circle", Ok(n)) if *name != "parallel" => Ok(Sel::Circle(n)),
                     ("helper", Ok(n)) if *name != "touching" => Ok(Sel::Helper(n)),
                     _ => Err(how.clone()),
@@ -196,6 +212,14 @@ fn which(places: &[String]) -> String {
 }
 
 impl Step {
+    /// a piece as the screen and the answers name it: an arc is "arc 3" (the command takes `line 3` and `arc 3`)
+    fn told(&self, s: Sel) -> String {
+        match s {
+            Sel::Line(i) if self.line_there(i) && matches!(self.side(i), Piece::Arc { .. }) => format!("arc {i}"),
+            s => sel_words(s),
+        }
+    }
+
     /// a piece as it runs
     fn under(&self, s: Sel) -> Result<Under, String> {
         match s {
@@ -211,8 +235,8 @@ impl Step {
         let u = self.under(s)?;
         match u {
             Under::Round(c, r) | Under::Piece(Piece::Arc { c, r, .. }) => Ok((c, r, u)),
-            Under::Piece(Piece::Seg(..)) => Err(format!("{} is straight: a line touches a circle or an arc", sel_words(s))),
-            _ => Err(format!("{} is no circle and no arc: a line touches only those here", sel_words(s))),
+            Under::Piece(Piece::Seg(..)) => Err(format!("{} is straight: a line touches a circle or an arc", self.told(s))),
+            _ => Err(format!("{} is no circle and no arc: a line touches only those here", self.told(s))),
         }
     }
 
@@ -222,7 +246,7 @@ impl Step {
             Aim::Beside(s) => match self.under(s)? {
                 Under::Endless(_, d) => Ok(d),
                 Under::Piece(Piece::Seg(a, b)) if dist(a, b) > num!(length.same_point.model) => Ok(unit(sub(b, a))),
-                _ => Err(format!("{} is not straight: parallel names a straight line or a helper line", sel_words(s))),
+                _ => Err(format!("{} is not straight: parallel names a straight line or a helper line", self.told(s))),
             },
         }
     }
@@ -246,7 +270,7 @@ impl Step {
             (Some(p), [s]) => {
                 let (c, r, u) = self.round_of(*s)?;
                 let far = dist(p, c);
-                let name = sel_words(*s);
+                let name = self.told(*s);
                 if (far - r).abs() <= num!(length.same_point.model) {
                     return Err(format!("{} lies on {name} itself: a line that touches it there has no end yet, write line touching {name} angle <degrees> length <mm>", said(p)));
                 }
@@ -266,7 +290,7 @@ impl Step {
             (None, [s]) => {
                 let (c, r, u) = self.round_of(*s)?;
                 let d = self.way_of(w.aim.unwrap_or(Aim::Angle(0.0)))?;
-                let name = sel_words(*s);
+                let name = self.told(*s);
                 let all: Vec<Place<P>> = [r, 0.0 - r].map(|k| along(c, left(d), k)).map(|q| (q, on(&u, q))).to_vec();
                 if !all.iter().any(|q| q.1) {
                     return Err(beside(&name));
@@ -278,7 +302,7 @@ impl Step {
                         hits.extend(self.meets(q.0, d, on)?.into_iter().map(|t| (q.0, along(q.0, d, t))));
                     }
                     match hits[..] {
-                        [] => return Err(format!("no line that touches {name} at this angle meets {}", sel_words(on))),
+                        [] => return Err(format!("no line that touches {name} at this angle meets {}", self.told(on))),
                         [(q, e)] => (q, e, vec![(*s, q)], false),
                         _ => return Err(which(&hits.iter().map(|h| format!("from {} to {}", said(h.0), said(h.1))).collect::<Vec<_>>())),
                     }
@@ -295,7 +319,7 @@ impl Step {
                 let all = self.touch_both(*s, *t)?;
                 let fit: Vec<String> = all.iter().filter(|q| q.1).map(|q| format!("from {} to {}", said(q.0[0]), said(q.0[1]))).collect();
                 if fit.is_empty() {
-                    return Err(format!("no line touches both {} and {} on the arc itself: every place lies on the rest of the circle", sel_words(*s), sel_words(*t)));
+                    return Err(format!("no line touches both {} and {} on the arc itself: every place lies on the rest of the circle", self.told(*s), self.told(*t)));
                 }
                 if w.near.is_empty() && fit.len() > 1 {
                     return Err(which(&fit));
@@ -334,7 +358,7 @@ impl Step {
             Some(LineEnd::Onto(s)) => {
                 let hits: Vec<f64> = self.meets(p, d, s)?.into_iter().filter(|t| *t > 0.0 || !w.touching.is_empty()).collect();
                 let far = |t: &f64| near.map_or(*t, |n| dist(along(p, d, *t), n));
-                hits.into_iter().min_by(|a, b| far(a).total_cmp(&far(b))).ok_or(format!("the line from {} at {} degrees does not meet {}", said(p), short(d[1].atan2(d[0]).to_degrees()), sel_words(s)))?
+                hits.into_iter().min_by(|a, b| far(a).total_cmp(&far(b))).ok_or(format!("the line from {} at {} degrees does not meet {}", said(p), said_angle(d, w.aim), self.told(s)))?
             }
             None => return Err(String::from("its end is missing")),
         };
@@ -344,14 +368,14 @@ impl Step {
     /// the lines that touch two circles: at most four, each from where it touches the first to where it touches the second
     pub(crate) fn touch_both(&self, s: Sel, t: Sel) -> Result<Vec<Place<[P; 2]>>, String> {
         let ((c, r, u), (e, q, v)) = (self.round_of(s)?, self.round_of(t)?);
-        let (way, names) = (sub(e, c), format!("{} and {}", sel_words(s), sel_words(t)));
+        let (way, names) = (sub(e, c), format!("{} and {}", self.told(s), self.told(t)));
         let l = len(way);
         if s == t || (l <= num!(length.same_point.model) && (r - q).abs() <= num!(length.same_point.model)) {
             return Err(format!("{names} are one circle: click two different ones"));
         }
         if l <= (r - q).abs() + num!(length.same_point.model) {
             let (small, big) = if r < q { (s, t) } else { (t, s) };
-            return Err(format!("{} lies inside {}: no line touches both", sel_words(small), sel_words(big)));
+            return Err(format!("{} lies inside {}: no line touches both", self.told(small), self.told(big)));
         }
         let way = unit(way);
         let mut out = vec![];
@@ -385,6 +409,11 @@ impl Doc {
         self.step().line_meant(w)
     }
 
+    /// a piece as the screen names it: "arc 3" for an arc
+    pub(crate) fn told(&self, s: Sel) -> String {
+        self.step().told(s)
+    }
+
     /// the lines that touch these two, for the window: only those that lie on the arcs
     pub(crate) fn touch_both(&self, s: Sel, t: Sel) -> Result<Vec<[P; 2]>, String> {
         Ok(self.step().touch_both(s, t)?.into_iter().filter(|p| p.1).map(|p| p.0).collect())
@@ -397,16 +426,23 @@ impl Doc {
             _ => (args, None),
         };
         let wish = Wish::read(words).map_err(|e| format!("line: {e}"))?;
+        for w in words.windows(2).filter(|w| w[0] == "arc") {
+            if let Ok(i) = w[1].parse() {
+                if !(self.step().line_there(i) && matches!(self.step().side(i), Piece::Arc { .. })) {
+                    return Err(format!("line: there is no arc {i}{}", if self.step().line_there(i) { format!(" (line {i} is not an arc)") } else { String::new() }));
+                }
+            }
+        }
         let m = self.line_meant(&wish).map_err(|e| format!("line: {e}"))?;
         let ends = [m.a, m.b].concat().iter().map(f64::to_string).collect::<Vec<_>>();
         let made = self.apply("chain", &ends.iter().map(String::as_str).chain(kind).collect::<Vec<_>>())?;
         let d = sub(m.b, m.a);
-        let mut out = format!("{made}: from {} to {}, {} mm at {} degrees", said(m.a), said(m.b), short(len(d)), short(d[1].atan2(d[0]).to_degrees()));
+        let mut out = format!("{made}: from {} to {}, {} mm at {} degrees", said(m.a), said(m.b), short(len(d)), said_angle(d, wish.aim));
         for (s, p) in &m.touches {
-            out += &format!(", touches {} at {}", sel_words(*s), said(*p));
+            out += &format!(", touches {} at {}", self.told(*s), said(*p));
         }
         if let Some(LineEnd::Onto(s)) = wish.end {
-            out += &format!(", ends on {}", sel_words(s));
+            out += &format!(", ends on {}", self.told(s));
         }
         if m.passed {
             out += " (a nearer place lies beside the arc and was passed over)";

@@ -510,7 +510,7 @@ impl App {
             "ribbon_menu" => {
                 let lines = std::mem::take(&mut self.ribbon_menu);
                 if let Some(line) = lines.iter().find(|l| crate::ribbon::menu_item(l) == item) {
-                    self.ribbon_pop = false;
+                    (self.ribbon_pop, self.note) = (false, String::new());
                     crate::ribbon::run_line(self, line);
                 }
             }
@@ -1683,7 +1683,7 @@ impl App {
             return true;
         }
         let (dx, dy) = (sx - self.mouse.0, sy - self.mouse.1);
-        self.mouse = (sx, sy);
+        (self.mouse, _) = ((sx, sy), self.touch_forget_at((sx, sy)));
         if self.tip_off.is_some() && self.tip_spot() != self.tip_off {
             self.tip_off = None;
         }

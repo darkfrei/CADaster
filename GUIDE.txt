@@ -1,4 +1,4 @@
-CADaster 0.0.115   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.116   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
@@ -39,6 +39,23 @@ I WANT TO ...                          -> READ
   write a project as code, parameters  -> New in 0.0.99 (CADaster Code)
   watch a lesson, record a video      -> New in 0.0.105 (a show)
   pictures of parts, an atlas          -> guides\pictures.md ; New in 0.0.96 (pictures)
+
+New in 0.0.116: the new ways of Line, as a person met them in the real window
+  Parallel   Touching, angle: once a clicked line gives the angle, the field Angle shows it and the cursor stands
+             in Length (before: the typed length went into Angle).
+  Enter      At angle and Touching, angle: Enter (or Tab) behind the angle goes on to Length and makes nothing;
+             a line is made by Enter behind a typed length, or by a click. Enter with nothing typed lets go.
+  Twice      A line or an arc that would lie exactly on one of the sketch (same ends, same kind) is not made:
+             "this line is there already (line 3)". By click and by command.
+  Circle     While a way waits for a circle or an arc, a circle or an arc under the mouse wins over a straight
+             line that lies there too.
+  Words      A long answer breaks into lines and ends before the panel; a red refusal goes with the next step
+             that succeeds. A typed 250 degrees is answered as 250. An arc is called "arc 3" (commands take
+             `arc 3` and `line 3`). The head of the panel says the way; the ways are named alike in the arrow
+             list and on the tabs: At angle; Touching, angle; Touching, from point; Touching two.
+  Ctrl       A letter with Ctrl held no longer does what the plain letter does (Ctrl+Y started the Polygon).
+             Ctrl with the key of Undo takes back, Ctrl+C and Ctrl+V copy and paste. There is no redo yet:
+             Ctrl+Y says so. Ctrl+S does nothing in this version (it wrote STEP before; it will save the project).
 
 New in 0.0.115: seven faults found by building twenty parts and an assembly
   Save part  File > Part > Save part keeps EVERY step of the part, or writes nothing. Before, a shell, an applied

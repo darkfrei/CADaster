@@ -41,7 +41,7 @@ mod stand;
 pub(crate) use stand::{Stand, STANDS};
 #[path = "doc_move.rs"] mod doc_move;
 #[path = "doc_touching.rs"] mod doc_touching;
-pub(crate) use {doc_move::Pieces, doc_touching::{sel_words, Aim, LineEnd, Meant, Wish}};
+pub(crate) use {doc_move::Pieces, doc_touching::{Aim, LineEnd, Meant, Wish}};
 pub(crate) use doc_regions::{read_takes, sketch_commands as region_sketch, takes_in, Name, Pick, WallPiece, TAKES};
 pub(crate) use doc_lean::{curved, first_body, lean_words, piece as lean_piece, read_leans, widens, SideLean, SideOn, LEANS};
 

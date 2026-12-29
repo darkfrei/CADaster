@@ -1352,3 +1352,14 @@ before: <the reason of the code>`.
 
 Lines of a `.cadaster-part` file that are new: `sketch origin .. x_axis .. y_axis .. normal ..` first, `precision <mm>`,
 `cut by "Tool.1" apply at .. body ..` (fuse, common: with), `mirror at .. normal ..`, `mirror off`, `place at .. normal .. turn ..` last.
+
+## Changed in 0.0.116 (the ways of Line)
+
+| Command | New |
+|---|---|
+| `line ..`, `chain ..`, `poly ..` onto a line or an arc that is there (same ends, same kind) | refused: `this line is there already (line 3)` / `this arc is there already (arc 3)`; two pieces of one command on each other: `two of its pieces lie on each other: each line is written once`. A file that is opened is read as it is |
+| `line touching arc <n> ..`, `.. onto arc <n>`, code `{"arc", id = n}` | an arc by its own word (its number as ever; `line <n>` is still taken); `there is no arc <n>` when <n> is no arc |
+| the answer of a line with a typed angle | the angle as it was typed (250, not -110) |
+
+Keys: a letter with Ctrl held does nothing but: Ctrl with the key of Undo (takes back), Ctrl+C, Ctrl+V; Ctrl+Y and Ctrl+Shift with the key
+of Undo say "there is no redo yet".

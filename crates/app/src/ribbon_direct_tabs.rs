@@ -60,10 +60,10 @@ pub(crate) fn modeling(o: &mut Vec<Entry>) {
             ui_line("Line", "sketch.line"),
             line("Chain of lines", "sketch.chain", "the line tool: lines that follow each other, each from the end of the last", "ui sketch.line"),
             way_line("Arc (tabs at the right)", "sketch.line", "way.arc_on"),
-            ui_line("Line at an angle", "sketch.line_angle"),
-            ui_line("Touching at an angle", "sketch.line_touch_angle"),
-            ui_line("Touching from a point", "sketch.line_touch_point"),
-            ui_line("Touching two circles", "sketch.line_touch_two"),
+            ui_line("At angle", "sketch.line_angle"),
+            ui_line("Touching, angle", "sketch.line_touch_angle"),
+            ui_line("Touching, from point", "sketch.line_touch_point"),
+            ui_line("Touching two", "sketch.line_touch_two"),
         ],
     );
     ui_as(o, t, g, "sketch.rect", "Rectangle", Large);

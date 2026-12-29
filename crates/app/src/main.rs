@@ -26,6 +26,8 @@ mod helper_tool;
 mod key_names;
 mod typed_number;
 mod touching;
+mod line_twins;
+mod ctrl_keys;
 mod mirror_tool;
 mod move_points;
 mod pull_ways;
@@ -341,7 +343,7 @@ impl ApplicationHandler for Win {
         let (w0, h0) = (self.app.set.n("window.width"), self.app.set.n("window.height"));
         // the sign of the program (art/make_logo.py draws it)
         let icon = winit::window::Icon::from_rgba(include_bytes!("../../../art/icon-64.rgba").to_vec(), 64, 64).ok();
-        let attrs = Window::default_attributes().with_window_icon(icon).with_title("CADaster 0.0.115").with_theme(title_theme(&self.app)).with_inner_size(LogicalSize::new(w0, h0));
+        let attrs = Window::default_attributes().with_window_icon(icon).with_title("CADaster 0.0.116").with_theme(title_theme(&self.app)).with_inner_size(LogicalSize::new(w0, h0));
         start_log::mark(start_log::Kind::Window, "event loop running", "");
         start_log::doing("making the window");
         let Ok(w) = el.create_window(attrs) else { return el.exit() };
@@ -703,7 +705,10 @@ impl Win {
                         KeyCode::ArrowDown => self.app.turn(0.0, step),
                         _ => {}
                     }
-                    let c = self.app.drawing_action(&key_name(code)).or_else(|| fixed_key(code)).or_else(|| self.app.set.action(&key_name(code)));
+                    let c = self.app.key_pressed(&key_name(code), fixed_key(code));
+                    if self.app.ctrl && c.is_none() {
+                        self.redraw();
+                    }
                     if let Some(c) = c.filter(|c| !event.repeat || matches!(*c, '\x08' | chain::BACK_KEY)) {
                         self.app.key(c);
                         self.app.record(&format!("key {}", key_name(code)));

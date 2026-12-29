@@ -2,6 +2,30 @@
 
 All notable changes to CADaster, newest version first. Russian version: [CHANGELOG.ru.md](CHANGELOG.ru.md).
 
+## 0.0.116
+
+The new ways of Line, as a person met them in the real window.
+
+### Fixed
+- Touching at an angle: once a clicked line gives the angle, the field Angle shows it and the cursor stands in Length (before: a typed
+  length went into Angle and a line at that angle was made).
+- At angle and Touching at an angle: Enter behind the angle alone goes on to Length and makes nothing (before: a line as long as the mouse
+  happened to be).
+- While a way waits for a circle or an arc, a circle or an arc under the mouse wins over a straight line that lies there too.
+- The words over the view end before the panel of a drawing tool and break into lines; a refusal of a way of Line goes with the next step
+  that succeeds; the note of an arrow list goes when a line of the list is taken.
+- A typed angle is answered as it was typed (250, not -110). An arc is called "arc 3" on the screen and in the answers of lines that touch.
+- A letter with Ctrl held no longer does what the plain letter does (Ctrl+Y started the Polygon).
+
+### Changed
+- A line or an arc that would lie exactly on one of the sketch (same ends, same kind) is not made a second time, by click and by command:
+  "this line is there already (line 3)". Two pieces of one command that lie on each other are refused too. Files that are opened are read
+  as they are.
+- The names of the ways: At angle; Touching, angle; Touching, from point; Touching two (arrow list and tab). The head of the panel says the
+  way; in these ways only the button Back stands there. Commands take `touching arc 3` and `onto arc 3` beside `line 3`.
+- Ctrl+Y, and Ctrl+Shift with the key of Undo, say "there is no redo yet". Ctrl+S does nothing in this version (before, it did what the
+  plain key S does and wrote STEP).
+
 ## 0.0.115
 
 Seven faults found by building twenty parts and an assembly with the program.

@@ -2669,11 +2669,11 @@ impl Project {
             // drawing goes into the open sketch; with none open it starts one on XY at the root
             Some(word) if matches!(word, "rect" | "line" | "touchline" | "poly" | "polyarc" | "chainarc" | "ngon" | "circle" | "chain" | "aux" | "curves" | "spline" | "ellipse" | "parabola" | "conic") || (word == "mark" && (self.sketch_open() || !self.has_part() || self.empty_part().is_some())) => {
                 if self.sketch_open() {
-                    let said = self.doc_mut().run(cmd_given)?;
+                    let said = self.draw_once(cmd_given)?;
                     return Ok(self.show_drawn(said));
                 }
                 let new = self.apply("sketch xy")?;
-                let said = self.doc_mut().run(cmd_given);
+                let said = self.draw_once(cmd_given);
                 if said.is_err() {
                     self.nodes.pop();
                     self.open = NONE;

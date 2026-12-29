@@ -14,8 +14,8 @@ English version: [README.md](README.md).
 
 ```
 cadaster --open tracks.cdc --param pitch=16 --param teeth=7 --param teeth2=10 --param distance=110 --run "stepall file track.step"
-cadaster --open tracks.cdc --param what=link  --param pitch=20 --param width=24 --run "stl file link.stl"
-cadaster --open tracks.cdc --param what=wheel --param teeth=9 --run "stl file wheel.stl"
+cadaster --open tracks.cdc --param what=link  --param pitch=20 --param width=24 --run "stlall file link.stl"
+cadaster --open tracks.cdc --param what=wheel --param teeth=9 --run "stlall file wheel.stl"
 ```
 
 ![окно с панелью Parameters](parameters.png)

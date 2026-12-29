@@ -5,11 +5,11 @@
 -- round ends of the tongues. The pin holes are always the same, whatever the pitch and the width.
 -- Everything prints without supports: a link with its plate down, a wheel with its hub up.
 
-params.what     = "track"   -- "track": two wheels and the track; "link": one link; "wheel": one wheel
-params.pitch    = 12        -- from pin to pin of a link, mm (12, 16, 20, or any from 11)
-params.width    = 14        -- width of the track, mm (from 9)
-params.teeth    = 8         -- teeth of the first wheel (from 5)
-params.teeth2   = 0         -- teeth of the second wheel; 0: as the first
+params.what     = choose { "track", "link", "wheel" }  -- "track": two wheels and the track; "link": one link; "wheel": one wheel
+params.pitch    = number { 12, min = 11 }   -- from pin to pin of a link, mm: 12, 16, 20; below 11 no tooth fits between two pins
+params.width    = number { 14, min = 9 }    -- width of the track, mm: below 9 two ears, two gaps and a tongue do not fit
+params.teeth    = number { 8, min = 5, whole = true }   -- teeth of the first wheel
+params.teeth2   = number { 0, min = 0, whole = true }   -- teeth of the second wheel; 0: as the first
 params.diameter = 0         -- instead of teeth: the wanted diameter over the pins of the first wheel, mm; the nearest wheel is made
 params.links    = 0         -- links of the track; 0: as many as come nearest to `distance`
 params.distance = 80        -- wanted distance between the two axles, mm (used when links = 0)
@@ -27,8 +27,6 @@ local LEAD         = 0.6                -- sloped rims, so that the track finds 
 local TIP, ROUND   = 1.5, 0.8           -- top of a tooth above the pin line (the plate is 1.8 above it); its corners
 
 local P, W = params.pitch, params.width
-assert(P >= 11, "pitch: from 11 mm (below that no tooth fits between two pins)")
-assert(W >= 9, "width: from 9 mm (two ears of 2.2, two gaps of 0.2 and a tongue)")
 local h = P / 2
 local TONGUE = W - 2 * (EAR + PLAY)     -- width of the tongue = width of a wheel
 
@@ -148,8 +146,6 @@ if params.what == "wheel" then
     2 * math.sqrt((pin_radius(n1) * math.cos(math.pi / n1) + TIP) ^ 2 + (h - SEAT) ^ 2), TONGUE))
   return wheel
 end
-
-assert(params.what == "track", 'what: "track", "link" or "wheel"')
 
 -- the track round two wheels. Wheel 1 at 0, wheel 2 at the distance C on the x axis. n1w links lie on wheel 1 (its
 -- far side), n2w on wheel 2, k in each straight run. The upper run goes from the pin at the angle a1 of wheel 1 to

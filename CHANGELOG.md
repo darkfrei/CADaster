@@ -2,6 +2,30 @@
 
 All notable changes to CADaster, newest version first. Russian version: [CHANGELOG.ru.md](CHANGELOG.ru.md).
 
+## 0.0.119
+
+A generator says what its parameters may be.
+
+### Added
+- `params.what = choose { "track", "link", "wheel" }`: one of a list, the first is the default (`default = ..` names another,
+  `other = true` lets another text be typed). In the form of the parameters it is a list to pick from.
+- `params.pitch = number { 12, min = 11, max = 40, step = 1, whole = true }`: a number with limits, each of them optional. The form
+  shows the limits under the field.
+- `rows_of("pins")`, `rows_of("profiles", "EN 10365 IPE")`, `rows_of("sizes.lua")`: the rows of a table of an add-on or of a file
+  beside the code. `lookup(rows, "diameter", 8 [, "nearest" | "at least" | "at most"])` finds a row, `column(rows, "size")` gives one
+  column, for example as the list of `choose`.
+- The answer of a code that a language model ran (`cad_code`) lists the values its parameters take.
+
+### Changed
+- A value outside a list or outside the limits is refused where the parameter is declared, in the words of the program
+  ("pitch = 5: at least 11", "what = \"wheels\": it is one of: track, link, wheel"), from the form, `--param`, `param:set` and a
+  model alike; from the form the code is not run and the model stays as it is.
+- The track generator of the examples uses the new words; what it builds is the same.
+- Tab in the form steps over a list that takes no typed text, as it steps over a switch.
+
+### Known
+- An open list covers its own field; a table file read by `rows_of` is not watched for changes.
+
 ## 0.0.118
 
 Saving as a person expects it.

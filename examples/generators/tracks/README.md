@@ -23,16 +23,19 @@ cadaster --open tracks.cdc --param what=wheel --param teeth=9 --run "stlall file
 | Parameter | In the file | What it is |
 |---|---|---|
 | `what` | `"track"` | `"track"`: two wheels and the track; `"link"`: one link; `"wheel"`: one wheel |
-| `pitch` | 12 | from pin to pin of a link, mm; 12, 16, 20 or any number from 11 |
-| `width` | 14 | width of the track, mm, from 9 |
-| `teeth` | 8 | teeth of the first wheel, from 5 |
-| `teeth2` | 0 | teeth of the second wheel; 0: as the first |
+| `pitch` | 12 | from pin to pin of a link, mm; 12, 16, 20 or any number; at least 11 |
+| `width` | 14 | width of the track, mm; at least 9 |
+| `teeth` | 8 | teeth of the first wheel; a whole number, at least 5 |
+| `teeth2` | 0 | teeth of the second wheel; a whole number; 0: as the first |
 | `diameter` | 0 | instead of `teeth`: the wanted diameter over the pins of the first wheel; the nearest wheel is made |
 | `links` | 0 | links of the track; 0: as many as come nearest to `distance` |
 | `distance` | 80 | wanted distance between the two axles, mm (used when `links` is 0) |
 | `bore` | 5 | hole for the axle, diameter |
 | `hub` | true | a hub on one side of a wheel; it stands out past the track, towards the hull of the vehicle |
 | `hub_past` | 1 | by how much the hub stands out past the side of the track |
+
+`what` is picked from a list: `track`, `link`, `wheel`. A value that is not in the list or outside the limits is refused
+with what it may be.
 
 The answer of the code says what it made: the number of links and how they lie, the diameters of the wheels, and
 the exact distance between the axles.

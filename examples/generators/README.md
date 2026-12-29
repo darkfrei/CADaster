@@ -31,7 +31,8 @@ They lie in [../code/](../code/) and are good first reading for writing a genera
 
 ## Writing your own
 
-A number becomes a parameter by one line at the top of the file: `params.pitch = 12`. Everything else is commands,
+A number becomes a parameter by one line at the top of the file: `params.pitch = 12`. It can be a list to pick from, `params.what = choose { "lid", "box" }`, or a number with limits,
+`params.wall = number { 2, min = 1, max = 6 }`. Everything else is commands,
 the same ones the window writes. The language on one page: `cadaster --commands card`. Every command with its
 names: `cadaster --commands body:extrude`. The pictures on this page were made by the program itself:
 `picture file track.png view corner`.

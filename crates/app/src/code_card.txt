@@ -4,6 +4,8 @@ A command is a call with ONE table of names:   space:verb { name = value, ... }
 What makes something returns a HANDLE. Keep it in a variable and use it where a row is asked for. A question returns numbers.
 
   params.length = 80                                   -- a parameter: its default; given from outside: --param length=100
+  params.what = choose { "lid", "box" }                 -- one of a list; the first is the default, or default = "box"; other = true: another text too
+  params.wall = number { 2, min = 1, max = 6, step = 0.5 }   -- a number with limits, each may be left out; whole = true for a count
   sketch:new { on = "xy" }                             -- a new sketch; it is the open one
   sketch:rect { from = {0, 0}, to = {params.length, 50} }
   local plate = body:extrude { height = 6, name = "Plate" }
@@ -57,6 +59,11 @@ FILES (a code writes beside itself)
   file:step { row = a, file = "plate.step" }     file:stl { row = a, file = "plate.stl" }     file:save { file = "all.cdf" }
   local foot = run("foot.cdf")          a saved project is added: the handle of what it brought, or a list
   local leg = run("leg.cdc", { length = 80 })     another code with its parameters; it gives what that one returns
+PARAMETERS AND TABLES
+  choose and number stand only behind params.name = ; a value outside is refused there: what = "lis": it is one of: lid, box
+  local rows = rows_of("pins")          the rows of a table of an add-on (fields as in its file; "profiles", "EN 10365 IPE" for a norm), or rows_of("sizes.lua") of a file beside the code
+  lookup(rows, "diameter", 6)           the row with that value, else a refusal that names the values; lookup(rows, "diameter", 7.3, "nearest") also "at least", "at most"
+  column(rows, "size")                  the values of one field: params.size = choose(column(rows, "size"))
 LUA
   Variables, loops, functions, tables, string, math, print, pcall are there; os, io, require are not. print goes to the answer.
   Do not call a variable like a space (row, part, body, sketch, file, vase, array, view, measure ...): it hides those commands.

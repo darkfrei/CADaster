@@ -38,6 +38,9 @@ const PRELUDE: &str = include_str!("code_prelude.lua");
 /// a script that plays the window (space `ui`): the same engine, run step by step (show.rs drives it)
 #[path = "code_show.rs"]
 pub(crate) mod played;
+/// what a parameter may be (`choose`, `number`) and the tables a code reads (`rows_of`)
+#[path = "code_values.rs"]
+pub(crate) mod values;
 const PRELUDE_NAME: &str = "=(cadaster)";
 /// so often the limits are looked at, in steps of Lua
 const LOOK: u32 = 1000;
@@ -55,6 +58,8 @@ pub(crate) struct Shown {
     /// the comment of the line that declares it, and the default of that line when it is a formula (params_form.rs)
     pub about: String,
     pub formula: String,
+    /// its list or its limits
+    pub rule: values::Rule,
 }
 
 /// the code the window knows: what was run last, and how it went. The thread that builds a project beside the window has the same one
@@ -227,6 +232,7 @@ fn node(v: &Value, at: Place, things: &mut Vec<(String, Bound)>, deep: usize) ->
         Value::Number(n) if n.is_finite() => Datum::Num(plain(*n)),
         Value::Number(n) => return no(format!("here must be a number, and the calculation gave {n} (a division by zero?)")),
         Value::String(s) => Datum::Str(s.to_string_lossy()),
+        v @ Value::Table(_) if values::spec(v).is_some() => return no(String::from("choose { ... } and number { ... } stand only behind params.name =")),
         Value::Table(t) => match thing_in(t) {
             Some(b) => {
                 let w = match b {
@@ -583,9 +589,19 @@ impl Engine<'_> {
     }
 
     fn param(&self, name: &str, start: &Value, given: &Value) -> Said<Value> {
-        let (value, mut shown) = declared(name, start, given)?;
+        let (value, mut shown) = match values::spec(start) {
+            Some((word, first, more)) => {
+                named_so(name)?;
+                values::declared(name, &word, &first, &more, given)?
+            }
+            None => declared(name, start, given)?,
+        };
         if let Some(f) = self.frames.borrow_mut().last_mut() {
             (shown.about, shown.formula) = crate::params_form::described(&f.text, name);
+            // (of `choose` and `number` only the formula of the default is one)
+            if shown.rule != Default::default() {
+                shown.formula = crate::params_form::of_spec(&shown.formula);
+            }
             f.params.push(shown);
         }
         Ok(value)
@@ -603,9 +619,7 @@ fn declared(name: &str, start: &Value, given: &Value) -> Said<(Value, Shown)> {
     if kind(start).is_empty() {
         return Err(format!("params.{name}: a parameter is a number, a text, or true or false"));
     }
-    if name.is_empty() || !name.chars().all(|c| c.is_alphanumeric() || c == '_') || name.starts_with(|c: char| c.is_ascii_digit()) {
-        return Err(format!("params: \"{name}\" is no name of a parameter: letters, digits and _"));
-    }
+    named_so(name)?;
     let value = match given {
         Value::Nil => start.clone(),
         g if kind(g) == kind(start) => g.clone(),
@@ -615,6 +629,14 @@ fn declared(name: &str, start: &Value, given: &Value) -> Said<(Value, Shown)> {
     };
     let shown = Shown { name: name.to_string(), start: text_of(start), value: text_of(&value), ..Default::default() };
     Ok((value, shown))
+}
+
+// can a parameter be called so
+fn named_so(name: &str) -> Said<()> {
+    match name.is_empty() || !name.chars().all(|c| c.is_alphanumeric() || c == '_') || name.starts_with(|c: char| c.is_ascii_digit()) {
+        true => Err(format!("params: \"{name}\" is no name of a parameter: letters, digits and _")),
+        false => Ok(()),
+    }
 }
 
 pub(crate) fn text_of(v: &Value) -> String {
@@ -763,6 +785,11 @@ impl App {
                     Ok(())
                 })?;
                 let param = s.create_function(move |lua, (k, v, g): (String, Value, Value)| answer(lua, e.param(&k, &v, &g)))?;
+                let rows_of = s.create_function(move |lua, (name, table): (Value, Value)| {
+                    let dir = e.frames.borrow().last().and_then(|f| f.path.parent().map(Path::to_path_buf)).unwrap_or_default();
+                    let rows = values::rows_of(&e.app.borrow(), lua, &dir, &name, &table);
+                    answer(lua, rows.map_err(|why| e.said_at(lua, &Fault { at: Place::default(), why })))
+                })?;
                 // the label of a handle; or, for a number: what was made since then
                 let name_of = s.create_function(move |lua, h: Value| {
                     let mut app = e.app.borrow_mut();
@@ -791,7 +818,7 @@ impl App {
                     let list = if known.is_empty() { format!("none is declared; one is declared before it is used: params.{k} = 5") } else { format!("there are: {}", known.join(", ")) };
                     answer(lua, Ok(format!("there is no parameter {k}{near}{} {list}", if near.is_empty() { ":" } else { "" })))
                 })?;
-                let (main, handle): (Function, Table) = lua.load(PRELUDE).set_name(PRELUDE_NAME).call((raw, told, open, close, param, name_of, place, code_spaces(), verbs_of, taken))?;
+                let (main, handle): (Function, Table) = lua.load(PRELUDE).set_name(PRELUDE_NAME).call((raw, told, open, close, param, name_of, place, code_spaces(), verbs_of, taken, rows_of))?;
                 lua.set_named_registry_value("handle", handle)?;
                 let compile = s.create_function(move |lua, env: Table| answer(lua, e.compiled(lua, env)))?;
                 lua.set_hook(HookTriggers::new().every_nth_instruction(LOOK), look)?;

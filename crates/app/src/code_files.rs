@@ -258,7 +258,10 @@ impl App {
         match done {
             Ok(how) => {
                 self.note = self.code_said(false) + &how + &self.unfinished();
-                Ok(printed + &self.note)
+                // (a model learns which values exist: the answer says the lists and limits)
+                let allowed = code::values::told(&held(&shared).params);
+                let allowed = if allowed.is_empty() { allowed } else { format!("\nvalues the parameters take (give others in params):\n{allowed}") };
+                Ok(printed + &self.note + &allowed)
             }
             Err(e) => {
                 // (the script before it is still the one of the project)

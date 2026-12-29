@@ -319,9 +319,9 @@ Namen.step (2923 kB) solid 3 of 9	faces 230	edges 532	tried 76	0.5s	EdgeEndCrowd
 D3s-1.stp (5113 kB) solid 1 of 62	faces 105	edges 255	tried 64	0.0s	EdgeKind 62, EdgeSmooth 2
 D3s-1.stp (5113 kB) solid 2 of 62	faces 105	edges 255	tried 64	0.0s	EdgeKind 62, EdgeSmooth 2
 D3s-1.stp (5113 kB) solid 3 of 62	faces 17	edges 45	tried 45	0.6s	EdgeKind 34, EdgeSmooth 11
-lego-torsen-2-test.step (7142 kB) solid 1 of 8	faces 117	edges 322	tried 65	9.7s	EdgeEndCrowded 5, EdgeKind 46, EdgeSmooth 10, RadiusTooLarge 1, ok+FlatEnd 3
-lego-torsen-2-test.step (7142 kB) solid 2 of 8	faces 179	edges 516	tried 74	4.6s	EdgeKind 56, EdgeSmooth 16, RadiusTooLarge 1, ok 1
-lego-torsen-2-test.step (7142 kB) solid 3 of 8	faces 116	edges 321	tried 65	3.9s	EdgeEndCrowded 5, EdgeEndCurved 3, EdgeKind 42, EdgeSmooth 11, RadiusTooLarge 2, ok+FlatEnd 2
+owner-part-t2.step (7142 kB) solid 1 of 8	faces 117	edges 322	tried 65	9.7s	EdgeEndCrowded 5, EdgeKind 46, EdgeSmooth 10, RadiusTooLarge 1, ok+FlatEnd 3
+owner-part-t2.step (7142 kB) solid 2 of 8	faces 179	edges 516	tried 74	4.6s	EdgeKind 56, EdgeSmooth 16, RadiusTooLarge 1, ok 1
+owner-part-t2.step (7142 kB) solid 3 of 8	faces 116	edges 321	tried 65	3.9s	EdgeEndCrowded 5, EdgeEndCurved 3, EdgeKind 42, EdgeSmooth 11, RadiusTooLarge 2, ok+FlatEnd 2
 basket-d54 v6a.step (18833 kB)	faces 10893	edges 35614	tried 80	5.8s	EdgeEndCrowded 51, EdgeSmooth 1, NeighbourTooShort 8, RadiusTooLarge 17, ok+FlatEnd 3
 FIRST REFUSAL	rebuilt-display-cover-button.txt.step (5 kB): edge 1: RadiusTooLarge
 GAP	1230	in 142 bodies	arc plane/cylinder	first: s3_channel_cover.txt.step (21 kB) solid 1 of 2
@@ -435,7 +435,7 @@ FilletFolds 551
      225  in 33 bodies  line plane/plane  (first: solder-spool.step (18 kB))
       97  in 15 bodies  arc plane/cylinder  (first: rinne-20 v3.step (38 kB))
       81  in 19 bodies  ellipse arc plane/cylinder  (first: display-cover-only-v14.step (209 kB))
-      70  in 3 bodies  spline cone/spline  (first: lego-torsen-2-test.step (7142 kB) solid 1 of 8)
+      70  in 3 bodies  spline cone/spline  (first: owner-part-t2.step (7142 kB) solid 1 of 8)
       60  in 13 bodies  spline plane/spline  (first: Lian.step (189 kB))
        4  in 2 bodies  line plane/cylinder  (first: Adapter-PBA-B-s1.step (1291 kB) solid 2 of 6)
       14  others
@@ -488,12 +488,12 @@ FilletUnproven 18
        6  in 4 bodies  line plane/cylinder  (first: rinne-20 v6.step (88 kB) solid 1 of 4)
        6  in 5 bodies  line plane/plane  (first: skadis-9xd12-v2.step (308 kB))
        2  in 2 bodies  spline plane/spline  (first: vivien.step (346 kB))
-       2  in 1 bodies  arc cylinder/cone  (first: lego-torsen-2-test.step (7142 kB) solid 2 of 8)
+       2  in 1 bodies  arc cylinder/cone  (first: owner-part-t2.step (7142 kB) solid 2 of 8)
        2  in 2 bodies  ellipse arc plane/cylinder  (first: nikita.step (225 kB))
 EdgeLoose 10
        7  in 1 bodies  spline cylinder/spline  (first: scale-base-100.step (328 kB))
        2  in 1 bodies  spline plane/spline  (first: base-100-v3.step (242 kB))
-       1  in 1 bodies  arc cylinder/cone  (first: lego-torsen-2-test.step (7142 kB) solid 2 of 8)
+       1  in 1 bodies  arc cylinder/cone  (first: owner-part-t2.step (7142 kB) solid 2 of 8)
 FilletBlocked 8
        4  in 1 bodies  line plane/cylinder  (first: rinne-20-spring-2.step (159 kB))
        3  in 1 bodies  spline cone/spline  (first: tiny-scarper.step (67 kB))
@@ -824,9 +824,9 @@ Namen.step (2923 kB) solid 3 of 9	faces 230	edges 532	tried 76	1.1s	EdgeEndCrowd
 D3s-1.stp (5113 kB) solid 1 of 62	faces 105	edges 255	tried 64	8.8s	EdgeEndCrowded 1, EdgeSmooth 2, EdgeTurns 18, NeighbourTooShort 28, ok chain 2, ok general 13
 D3s-1.stp (5113 kB) solid 2 of 62	faces 105	edges 255	tried 64	8.2s	EdgeEndCrowded 1, EdgeSmooth 2, EdgeTurns 18, NeighbourTooShort 28, ok chain 2, ok general 13
 D3s-1.stp (5113 kB) solid 3 of 62	faces 17	edges 45	tried 45	0.7s	EdgeSmooth 11, FilletPath 1, NeighbourTooShort 25, RadiusTooLarge 8
-lego-torsen-2-test.step (7142 kB) solid 1 of 8	faces 117	edges 322	tried 65	39.7s	EdgeEndCrowded 5, EdgeEndSlanted 2, EdgeRunsOn 1, EdgeSmooth 10, FilletFolds 22, FilletPath 8, RadiusTooLarge 9, ok chain 1, ok general 4, ok+Warned 3
-lego-torsen-2-test.step (7142 kB) solid 2 of 8	faces 179	edges 516	tried 74	25.4s	EdgeEndSlanted 2, EdgeLoose 1, EdgeRunsOn 3, EdgeSmooth 17, FilletFolds 29, FilletPath 7, FilletUnproven 2, NeighbourTooShort 4, RadiusTooLarge 6, ok 1, ok general 2
-lego-torsen-2-test.step (7142 kB) solid 3 of 8	faces 116	edges 321	tried 65	23.3s	EdgeEndCrowded 8, EdgeEndSlanted 3, EdgeRunsOn 2, EdgeSmooth 11, FilletFolds 19, FilletPath 9, RadiusTooLarge 9, ok general 2, ok+Warned 2
+owner-part-t2.step (7142 kB) solid 1 of 8	faces 117	edges 322	tried 65	39.7s	EdgeEndCrowded 5, EdgeEndSlanted 2, EdgeRunsOn 1, EdgeSmooth 10, FilletFolds 22, FilletPath 8, RadiusTooLarge 9, ok chain 1, ok general 4, ok+Warned 3
+owner-part-t2.step (7142 kB) solid 2 of 8	faces 179	edges 516	tried 74	25.4s	EdgeEndSlanted 2, EdgeLoose 1, EdgeRunsOn 3, EdgeSmooth 17, FilletFolds 29, FilletPath 7, FilletUnproven 2, NeighbourTooShort 4, RadiusTooLarge 6, ok 1, ok general 2
+owner-part-t2.step (7142 kB) solid 3 of 8	faces 116	edges 321	tried 65	23.3s	EdgeEndCrowded 8, EdgeEndSlanted 3, EdgeRunsOn 2, EdgeSmooth 11, FilletFolds 19, FilletPath 9, RadiusTooLarge 9, ok general 2, ok+Warned 2
 basket-d54 v6a.step (18833 kB)	faces 10893	edges 35614	tried 80	116.7s	EdgeEndCrowded 51, EdgeSmooth 1, NeighbourTooShort 8, RadiusTooLarge 17, ok+Warned 3
 ```
 

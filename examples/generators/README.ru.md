@@ -31,7 +31,8 @@ English version: [README.md](README.md).
 
 ## Как написать свой
 
-Число становится параметром одной строкой в начале файла: `params.pitch = 12`. Всё остальное это команды, те же,
+Число становится параметром одной строкой в начале файла: `params.pitch = 12`. Это может быть список на выбор, `params.what = choose { "lid", "box" }`, или число с границами,
+`params.wall = number { 2, min = 1, max = 6 }`. Всё остальное это команды, те же,
 что пишет окно. Язык на одной странице: `cadaster --commands card`. Любая команда с её именами:
 `cadaster --commands body:extrude`. Картинки на этой странице сделала сама программа:
 `picture file track.png view corner`.

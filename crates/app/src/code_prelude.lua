@@ -1,6 +1,6 @@
 -- What a script of CADaster (.cdc) finds: the spaces of the commands, params, run, print, and the safe part of Lua (code.rs).
 -- `raw` and the others are functions of the program; each gives true and its answer, or false and the words of a refusal.
-local raw, told, open_file, close_file, param, name_of, place, spaces, verbs_of, taken = ...
+local raw, told, open_file, close_file, param, name_of, place, spaces, verbs_of, taken, rows_of = ...
 local error, pcall, type, select, tostring, next, pairs, rawget, rawset, setmetatable, getmetatable = error, pcall, type, select, tostring, next, pairs, rawget, rawset, setmetatable, getmetatable
 local pack, unpack, sort, concat = table.pack, table.unpack, table.sort, table.concat
 
@@ -55,6 +55,115 @@ for _, n in pairs(spaces) do
   else
     commands[n] = s
   end
+end
+
+-- `choose { ... }` and `number { ... }` only pack what they are given: the program reads it where the parameter is declared
+-- (code_values.rs). Anywhere else the pack is refused
+local packed = { __name = "param_spec", __metatable = "param_spec" }
+local function alone() error("choose { ... } and number { ... } stand only behind params.name =", 2) end
+for _, m in pairs { "__index", "__newindex", "__add", "__sub", "__mul", "__div", "__mod", "__pow", "__unm", "__lt", "__le", "__concat", "__len", "__call", "__tostring" } do packed[m] = alone end
+base.choose = function(list, more) return setmetatable({ "choose", list, more }, packed) end
+base.number = function(t) return setmetatable({ "number", t }, packed) end
+
+-- the rows of a table of an add-on, or of a file beside the code
+base.rows_of = function(name, table) return good(rows_of(name, table)) end
+
+local SHOWN = 12   -- so many values a refusal names (code_values.rs has the same)
+
+local function word_of(v)
+  if type(v) == "number" then return ("%.14g"):format(v) end
+  return tostring(v)
+end
+
+local function short_list(all)
+  local out = {}
+  for i = 1, math.min(#all, SHOWN) do out[i] = word_of(all[i]) end
+  local more = #all > SHOWN and " ... (" .. #all .. " in all)" or ""
+  return concat(out, ", ") .. more
+end
+
+-- the values of one field, in the order of the rows; or the words of why there are none
+local function values_of(whose, rows, field, how)
+  if type(rows) ~= "table" or type(field) ~= "string" then return nil, whose .. " takes a list of rows and the name of a field: " .. how end
+  local out, at, names, seen = {}, {}, {}, {}
+  for i = 1, #rows do
+    local r = rows[i]
+    if type(r) ~= "table" then return nil, whose .. ": row " .. i .. " is not a table { ... }" end
+    if r[field] ~= nil then
+      out[#out + 1] = r[field]
+      at[#out] = r
+    end
+    for k in pairs(r) do
+      if type(k) == "string" and not seen[k] then
+        seen[k] = true
+        names[#names + 1] = k
+      end
+    end
+  end
+  if #rows == 0 then return nil, whose .. ": the table has no rows" end
+  if #out == 0 then
+    sort(names)
+    return nil, whose .. ": no row has a field " .. field .. "; the fields are: " .. concat(names, ", ")
+  end
+  return out, at
+end
+
+base.column = function(rows, field)
+  local out, why = values_of("column", rows, field, 'column(rows, "size")')
+  if not out then error(why, 2) end
+  return out
+end
+
+local function close_to(a, b) return math.abs(a - b) <= 1e-9 * math.max(1, math.abs(a), math.abs(b)) end
+
+base.lookup = function(rows, field, value, way)
+  local all, at = values_of("lookup", rows, field, 'lookup(rows, "size", "M8")')
+  if not all then error(at, 2) end
+  if way == nil then
+    for i, x in ipairs(all) do
+      if x == value or (type(x) == "number" and type(value) == "number" and close_to(x, value)) then return at[i] end
+    end
+    local kinds, once, list = {}, {}, {}
+    for _, x in ipairs(all) do
+      kinds[type(x)] = true
+      if not once[x] then
+        once[x] = true
+        list[#list + 1] = x
+      end
+    end
+    local hint = (type(value) == "string" and kinds.number and not kinds.string and tonumber(value)) and " (a text; the field holds numbers: write it without quotes)" or ""
+    error("lookup: no row with " .. field .. " = " .. word_of(value) .. hint .. "; there are " .. short_list(list), 2)
+  end
+  if way ~= "nearest" and way ~= "at least" and way ~= "at most" then
+    error('lookup: "' .. tostring(way) .. '" is no way to look: "nearest", "at least" or "at most"', 2)
+  end
+  if type(value) ~= "number" then error('lookup: "' .. way .. '" is for numbers, and ' .. word_of(value) .. " is none", 2) end
+  local best, low, high
+  for i, x in ipairs(all) do
+    if type(x) == "number" then
+      low, high = math.min(x, low or x), math.max(x, high or x)
+      local fits = way == "nearest" or close_to(x, value) or (way == "at least" and x > value) or (way == "at most" and x < value)
+      if fits then
+        local b = best and all[best]
+        local better
+        if not b then better = true
+        elseif way == "at least" then better = x < b
+        elseif way == "at most" then better = x > b
+        else
+          -- as near on both sides: the larger one
+          local d, e = math.abs(x - value), math.abs(b - value)
+          better = close_to(d, e) and x > b or (not close_to(d, e) and d < e)
+        end
+        if better then best = i end
+      end
+    end
+  end
+  if not best then
+    if not low then error('lookup: "' .. way .. '" is for numbers, and ' .. field .. " holds none", 2) end
+    local edge = way == "at least" and "the largest is " .. word_of(high) or "the smallest is " .. word_of(low)
+    error("lookup: no row with " .. field .. " " .. way .. " " .. word_of(value) .. "; " .. edge, 2)
+  end
+  return at[best]
 end
 
 base.print = function(...)

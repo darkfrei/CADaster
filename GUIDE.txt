@@ -1,4 +1,4 @@
-CADaster 0.0.118   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.119   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
@@ -39,6 +39,20 @@ I WANT TO ...                          -> READ
   write a project as code, parameters  -> New in 0.0.99 (CADaster Code)
   watch a lesson, record a video      -> New in 0.0.105 (a show)
   pictures of parts, an atlas          -> guides\pictures.md ; New in 0.0.96 (pictures)
+
+New in 0.0.119: a generator says what its parameters may be
+  A list     params.what = choose { "track", "link", "wheel" }   -- the first is the default
+             In the form the parameter is a list: click the field and pick. With `other = true` in the braces
+             another text may be typed as well (a field with an arrow beside it).
+  Limits     params.pitch = number { 12, min = 11, max = 40, step = 1 }   (each limit may be left out; whole = true)
+             The limits stand in small words under the field ("11 to 40, step 1"). A value outside is refused
+             in the words of the program ("pitch = 5: at least 11"), the code is not run, the model stays.
+  Tables     local rows = rows_of("pins")              the rows of a table of an add-on, or rows_of("sizes.lua")
+             local r = lookup(rows, "diameter", 8)     the row with that value; also "nearest", "at least", "at most"
+             params.size = choose(column(rows, "size"))   a list made of one column
+  Old codes  run as they did: a plain `params.x = 5` is a parameter without a list and without limits.
+             The language of generators is still an experiment and may change again.
+  Example    examples\generators\tracks\tracks.cdc uses the list and the limits.
 
 New in 0.0.118: saving as you expect it
   Save       Ctrl+S, or File > Save, saves the PROJECT to its file at once. A project that has no file yet is asked

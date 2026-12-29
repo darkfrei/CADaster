@@ -2,6 +2,9 @@
 //! project. One row per parameter: its name, its field or switch, under it the comment of its line in the code; a value that is not that
 //! of the code is marked and can be put back. Below: all back, and what the code printed last.
 //!
+//! A parameter with a list (`choose`, code_values.rs) is a list to pick from (with `other` the field also takes a text), a number with
+//! limits says them under its field, and a value outside them is refused here with the words of the declaration.
+//!
 //! The values are changed with commands only: `param:set { name = value }` and `param:reset`. Either runs the code again. After work by
 //! hand the command asks once: it is said again to run, and only then the result of the code takes the place of the project.
 use crate::app::App;
@@ -20,6 +23,10 @@ const BACK: f64 = 20.0;
 const BACK_FROM_RIGHT: f64 = 31.0;
 /// the air under a row
 const GAP: f64 = 4.0;
+/// the button of the list beside a field that takes a text too
+const ARROW: f64 = 26.0;
+/// the kind of the list (dropdown.rs): its place and size are kept under windows.param_pick
+const PICK: &str = "param_pick";
 /// what stays free under the panel (the message and the corner of the window)
 const UNDER: f64 = 56.0;
 /// the lines a description takes at most; what is longer is cut, and the tip has the whole
@@ -32,6 +39,8 @@ pub(crate) struct State {
     pub(crate) edit: Option<(String, String, bool)>,
     /// the first row that is shown
     top: usize,
+    /// the parameter whose list is open
+    picking: Option<String>,
     /// the change that was asked about, and how the project stood then
     pub(crate) asked: Option<(String, (usize, u64))>,
     /// the code is being run again (not opened anew): the panels stay as they are
@@ -98,8 +107,24 @@ fn told(value: &str, note: &str) -> (String, String) {
     (note.chars().filter(|c| !c.is_control()).collect(), if literal { String::new() } else { value.to_string() })
 }
 
+/// the formula of the default of `number { ... }`: what stands before the first comma, when it is no plain value. A list has none
+pub(crate) fn of_spec(value: &str) -> String {
+    let Some(rest) = value.strip_prefix("number") else { return String::new() };
+    let Some((_, inside)) = rest.split_once('{') else { return String::new() };
+    let mut deep = 0;
+    let end = inside.find(|c| {
+        deep += match c {
+            '(' | '[' | '{' => 1,
+            ')' | ']' | '}' => -1,
+            _ => 0,
+        };
+        deep < 0 || deep == 0 && c == ',' || c == ';'
+    });
+    told(inside[..end.unwrap_or(inside.len())].trim(), "").1
+}
+
 /// a value as the table of the code says it (a text in quotes), as it stands in a field
-fn bare(said: &str) -> String {
+pub(crate) fn bare(said: &str) -> String {
     let Some(inner) = said.strip_prefix('"').and_then(|s| s.strip_suffix('"')) else { return said.to_string() };
     let mut out = String::new();
     let mut letters = inner.chars();
@@ -142,9 +167,13 @@ struct Row {
     p: Shown,
     top: f64,
     tall: f64,
+    /// the limits of a number, in words
+    limits: Option<String>,
     /// the words under the field, broken into their lines
     about: Vec<String>,
     field: Area,
+    /// the part of the row that opens the list: the whole field, or the button beside a field that takes a text too
+    list: Option<Area>,
     /// the button that puts the value of the code back, when the value is another
     back: Option<Area>,
 }
@@ -199,6 +228,18 @@ impl App {
         }
     }
 
+    /// the rows of the form as a test looks at them: name, limits in words, field, the part that opens the list
+    #[cfg(test)]
+    pub(crate) fn params_form_rows(&self) -> Vec<(String, Option<String>, Area, Option<Area>)> {
+        self.params_laid().map_or(vec![], |l| l.rows.into_iter().map(|r| (r.p.name, r.limits, r.field, r.list)).collect())
+    }
+
+    /// what stands under the rows of the form, and whether it is a fault
+    #[cfg(test)]
+    pub(crate) fn params_form_below(&self) -> (String, bool) {
+        said_below(&held(&self.code))
+    }
+
     /// the panels after a code was opened or run again (setting code.open_shows)
     pub(crate) fn code_shows(&mut self, ok: bool) {
         let (rerun, back) = {
@@ -251,7 +292,8 @@ impl App {
         let field_row = gn!(panel.field_row);
         // (every row is as high as its words are long)
         let abouts: Vec<Vec<String>> = params.iter().map(|p| under_field(p)).map(|t| if t.is_empty() { vec![] } else { lines_most(&crate::code_panel::shown(&t, 2000), room, ABOUT_MOST) }).collect();
-        let row_tall = |k: usize| field_row + abouts[k].len() as f64 * LINE + GAP;
+        let limits: Vec<Option<String>> = params.iter().map(|p| p.rule.limits.as_ref().map(|l| l.words())).collect();
+        let row_tall = |k: usize| field_row + (abouts[k].len() + usize::from(limits[k].is_some())) as f64 * LINE + GAP;
         let name = self.params_title().1;
         let body = y + HEAD + if name.is_empty() { 0.0 } else { name.len() as f64 * LINE + 4.0 };
         let note_tall = if most_lines == 0 { 0.0 } else { most_lines as f64 * LINE + 6.0 };
@@ -272,9 +314,19 @@ impl App {
             if !rows.is_empty() && at + tall - (body + note_tall) > free {
                 break;
             }
-            let field = (x + from, at, back_at - from - 4.0, 22.0);
+            let mut field = (x + from, at, back_at - from - 4.0, 22.0);
             let back = (p.value != p.start).then_some((x + back_at, at + 1.0, BACK, BACK));
-            rows.push(Row { p: p.clone(), top: at, tall, about: abouts[k].clone(), field, back });
+            let mut list = None;
+            if !p.rule.choices.is_empty() && !is_flag(p) {
+                list = Some(match p.rule.other {
+                    true => (field.0 + field.2 - ARROW, field.1, ARROW, field.3),
+                    false => field,
+                });
+                if p.rule.other {
+                    field.2 -= ARROW + 2.0;
+                }
+            }
+            rows.push(Row { p: p.clone(), top: at, tall, limits: limits[k].clone(), about: abouts[k].clone(), field, list, back });
             at += tall;
         }
         let reset = (x + 10.0, at + 2.0, gn!(panel.width) - 22.0, 22.0);
@@ -325,6 +377,7 @@ impl App {
             c.letters(l.x as isize + 10, (l.body + k as f64 * LINE) as isize, t, self.col(if l.asking { "warning" } else { "text" }));
         }
         let edit = held(&self.code).form.edit.clone();
+        let picking = held(&self.code).form.picking.clone().filter(|_| self.popup.as_ref().is_some_and(|p| p.kind == PICK));
         for r in &l.rows {
             let (fx, fy, fw, fh) = r.field;
             let shown = fit_dots(&r.p.name, fx - l.x - 16.0);
@@ -346,14 +399,30 @@ impl App {
                     let value = crate::code_panel::shown(&value, 200);
                     // (a long text that is only looked at shows its beginning, one that is typed its end)
                     let value = if typed.is_some() { tail(&value, fw - 14.0).to_string() } else { fit_dots(&value, fw - 14.0).to_string() };
-                    self.field(c, (fx, fy, fw, fh), &value, typed.is_some(), self.col("text"));
+                    let open = picking.as_ref().is_some_and(|n| *n == r.p.name);
+                    match r.list {
+                        Some(_) if !r.p.rule.other => self.chooser(c, (fx, fy, fw, fh), &value, open),
+                        list => {
+                            self.field(c, (fx, fy, fw, fh), &value, typed.is_some(), self.col("text"));
+                            if let Some(b) = list {
+                                self.chooser(c, b, "", open);
+                            }
+                        }
+                    }
                 }
             }
             if let Some(b) = r.back {
                 self.recall(c, b, Some(0.0));
             }
+            let mut under = fy + gn!(panel.field_row);
+            if let Some(t) = &r.limits {
+                // (under its field; words that are too long for that place begin further left)
+                let at = (fx + 7.0).min(l.x + width - 12.0 - wide(t)).max(l.x + 10.0);
+                c.letters(at as isize, (fy + 23.0) as isize, &fit_dots(t, l.x + width - at - 10.0), self.col("text_dim"));
+                under += LINE;
+            }
             for (k, t) in r.about.iter().enumerate() {
-                c.letters(l.x as isize + 10, (fy + gn!(panel.field_row) + k as f64 * LINE) as isize, t, self.col("text_dim"));
+                c.letters(l.x as isize + 10, (under + k as f64 * LINE) as isize, t, self.col("text_dim"));
             }
         }
         if l.rows.len() < l.all {
@@ -383,6 +452,9 @@ impl App {
             let mut t = vec![if r.p.about.is_empty() { r.p.name.clone() } else { format!("{}: {}", r.p.name, r.p.about) }];
             if !r.p.formula.is_empty() {
                 t.push(format!("in the code: = {}", r.p.formula));
+            }
+            if let Some(words) = &r.limits {
+                t.push(words.clone());
             }
             if r.back.is_some() {
                 t.push(format!("changed; the value of the code is {}", bare(&r.p.start)));
@@ -425,12 +497,13 @@ impl App {
             return Some(false);
         }
         let back = l.rows.iter().find(|r| r.back.is_some_and(within)).map(|r| r.p.name.clone());
+        let list = l.rows.iter().find(|r| r.list.is_some_and(within)).map(|r| r.p.name.clone());
         let hit = l.rows.iter().find(|r| within(r.field)).map(|r| r.p.clone());
         // (what is typed elsewhere is entered first; when that is refused or asked about, the field keeps it)
         let elsewhere = held(&self.code).form.edit.as_ref().is_some_and(|e| hit.as_ref().is_none_or(|p| p.name != e.0));
         // (a value that is put back anyway is not entered first)
         let mut refused_now = false;
-        if within(l.reset) || back.as_ref().is_some_and(|n| held(&self.code).form.edit.as_ref().is_some_and(|e| e.0 == *n)) {
+        if within(l.reset) || back.as_ref().or(list.as_ref()).is_some_and(|n| held(&self.code).form.edit.as_ref().is_some_and(|e| e.0 == *n)) {
             held(&self.code).form.edit = None;
         } else if elsewhere && self.params_asked_of_field() {
             // (something else is done instead of the answer: that is a no, never a yes)
@@ -451,6 +524,8 @@ impl App {
             } else if !refused_now {
                 self.params_forget();
             }
+        } else if let Some(name) = list {
+            self.params_list(&name);
         // (read again: entering another value may have changed it, a formula follows)
         } else if let Some(p) = hit.and_then(|h| self.code_form().into_iter().flatten().find(|p| p.name == h.name)) {
             match is_flag(&p) {
@@ -480,17 +555,22 @@ impl App {
             self.params_forget();
             return true;
         }
-        let value = if p.start.starts_with('"') {
+        let listed = p.rule.choices.iter().find(|c| bare(c) == typed);
+        let value = if let Some(c) = listed {
+            c.clone()
+        } else if p.start.starts_with('"') || p.rule.other {
             crate::luaml::quote(&typed)
         } else if is_flag(&p) {
             typed.trim().to_string()
         } else {
             let number = typed.trim().replace(',', ".");
-            if !number.parse::<f64>().is_ok_and(f64::is_finite) {
-                let why = format!("{name} is a number, and \"{typed}\" is none: type a number as 12 or 0.5");
-                self.note = format!("! {why}");
-                let mut c = held(&self.code);
-                (c.form.edit, c.form.asked, c.form.refused) = (None, None, Some((why, self.note.clone(), false)));
+            let Some(v) = number.parse::<f64>().ok().filter(|v| v.is_finite()) else {
+                self.params_refuse(format!("{name} is a number, and \"{typed}\" is none: type a number as 12 or 0.5"));
+                return false;
+            };
+            // (outside its limits: said here in the words of the declaration, and nothing is run)
+            if let Some(l) = p.rule.limits.as_ref().filter(|l| !l.takes(v)) {
+                self.params_refuse(l.refusal(&name, v));
                 return false;
             }
             number
@@ -502,6 +582,32 @@ impl App {
             c.form.edit = None;
         }
         ok
+    }
+
+    // a value that is not taken without running the code: the field is free and shows what the model has
+    fn params_refuse(&mut self, why: String) {
+        self.note = format!("! {why}");
+        let mut c = held(&self.code);
+        (c.form.edit, c.form.asked, c.form.refused) = (None, None, Some((why, self.note.clone(), false)));
+    }
+
+    // the list of a parameter, the same list as the other panels have
+    fn params_list(&mut self, name: &str) {
+        let Some(p) = self.code_form().into_iter().flatten().find(|p| p.name == name) else { return };
+        held(&self.code).form.picking = Some(p.name);
+        self.popup_open(PICK, p.rule.choices.iter().map(|c| bare(c)).collect());
+    }
+
+    /// a line of that list was chosen
+    pub(crate) fn params_picked(&mut self, item: &str) {
+        let Some(name) = held(&self.code).form.picking.take() else { return };
+        let Some(p) = self.code_form().into_iter().flatten().find(|p| p.name == name) else { return };
+        let Some(value) = p.rule.choices.iter().find(|c| bare(c) == item) else { return };
+        if *value == p.value {
+            self.params_forget();
+        } else {
+            self.run(&format!("param:set {{ {name} = {value} }}"));
+        }
     }
 
     /// is the question that stands about what is typed into the field
@@ -607,7 +713,8 @@ impl App {
             return;
         }
         let Some(all) = self.code_form() else { return };
-        let fields: Vec<usize> = (0..all.len()).filter(|&k| !is_flag(&all[k])).collect();
+        // (a switch and a list without a text of one's own are not typed into)
+        let fields: Vec<usize> = (0..all.len()).filter(|&k| !is_flag(&all[k]) && (all[k].rule.choices.is_empty() || all[k].rule.other)).collect();
         if fields.is_empty() {
             return;
         }

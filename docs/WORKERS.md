@@ -632,7 +632,7 @@ Your texts (debt 2, in force from now on):
 
 What is not yours to decide or to publish:
 - References are NOT published. Pictures and texts of other programs, the owner's own model files and anything rebuilt from them stay outside the copy
-  (they lie under /home/claude/work/refs, gauge, benchy). No example, test, picture or sentence of yours may come from them or name them.
+  (they lie under the private folders of the lead). No example, test, picture or sentence of yours may come from them or name them.
 - A refusal of the program is a result: report the exact line and answer. Do not relax a check to get a body.
 - When a safety check stops one of your commands, do not look for another way and do not ask the lead to run it: report it.
 

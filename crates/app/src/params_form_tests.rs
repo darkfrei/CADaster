@@ -286,7 +286,8 @@ fn rows_are_hit(a: &mut App) {
         if r.about.last().is_some_and(|t| t.ends_with("...")) {
             assert!(tip.contains("say about them"), "{tip}");
         }
-        if super::is_flag(&r.p) {
+        // (a switch, and a list without a text of one's own, are not typed into)
+        if super::is_flag(&r.p) || !r.p.rule.choices.is_empty() && !r.p.rule.other {
             continue;
         }
         press(a, &name);

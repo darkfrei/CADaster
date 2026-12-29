@@ -1364,6 +1364,22 @@ Lines of a `.cadaster-part` file that are new: `sketch origin .. x_axis .. y_axi
 Keys: a letter with Ctrl held does nothing but: Ctrl with the key of Undo (takes back), Ctrl+C, Ctrl+V; Ctrl+Y and Ctrl+Shift with the key
 of Undo say "there is no redo yet".
 
+## Changed in 0.0.119 (a generator says what its parameters may be)
+
+No new command words and no new settings. New words of the language of generators (docs/spec-cdc.md, section 2):
+
+| In a code | What it is |
+|---|---|
+| `params.what = choose { "lid", "box" }` | one of a list; the first is the default. `default = "box"` names another, `other = true` takes another TEXT too |
+| `params.wall = number { 2, min = 1, max = 6, step = 0.5, whole = true }` | a number with limits; each limit may be left out; the default may be a formula |
+| `rows_of("pins")`, `rows_of("profiles", "EN 10365 IPE")`, `rows_of("sizes.lua" [, "small"])` | the rows of a table of an add-on, or of a file beside the code |
+| `lookup(rows, "diameter", 7.3 [, "nearest" \| "at least" \| "at most"])` | the row with that value of the field; without a way the value must be there exactly |
+| `column(rows, "size")` | the values of one field of all rows, for example for `choose(column(rows, "size"))` |
+
+A value that the list or the limits do not take is refused where the parameter is declared: `pitch = 5: at least 11`,
+`what = "wheels": it is one of: track, link, wheel`; behind `--open x.cdc --param ..` and `param:set ..` the line begins
+`x.cdc: line N:`.
+
 ## Changed in 0.0.118 (saving as a person expects it)
 
 No new command words and no new settings.

@@ -516,6 +516,10 @@ impl App {
 
     /// a line of a list of the panel was chosen. true: it was one of them
     pub(crate) fn form_picked(&mut self, kind: &str, item: &str) -> bool {
+        if kind == "param_pick" {
+            self.params_picked(item);
+            return true;
+        }
         if !matches!(kind, "form_pick" | "form_row") {
             return false;
         }

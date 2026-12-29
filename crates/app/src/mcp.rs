@@ -567,7 +567,7 @@ copy [row <row>] [sketches]           a part (or sketch) of its own; it takes th
 copy [row <assembly>] [parts instances|copies] [own \"<row>\" ...] [sketches]   a new assembly with the same tree: its parts are instances of the same parts (when left out) or own copies; own: these rows in it are own copies, the others instances (an assembly there: everything in it)
 own [row <row>] [sketches] [name <text>]   an instance becomes a part of its own: its model with the whole history, in the same place, no tie to the others any more; its material, strength, coating and article as they were; it gets the next free number (Plate.1.1 gives Plate.2); an assembly: every instance in it
 instance [row <row>]                  the same part once more (it follows every change of the part); the second number: Leg.1 gives Leg.1.1, Leg.1.2; not of an assembly: copy row <assembly> parts instances
-mirror plane xy|xz|yz [row <row>]     the part becomes its mirror image in that plane of the world; mirror off [row <row>] takes it back
+mirror plane xy|xz|yz [row <row>]     the part becomes its mirror image in that plane of the world; mirror off [row <row>] takes it back; mirror plane xz row <row> copy: the row stays and its mirror image stands beside it as a copy of its own (a part, an instance or an assembly)
 lay plane xy|xz|yz [row <row>]        puts a sketch (or a part) onto that plane of the world      up axis y|z   which axis points up
 list                                  the tree as text
 section [row <sketch>] on|off|flip    the picture shows the bodies cut open by the plane of a sketch (the open one when left out); flip: the other half. Not logged, not undone. Sketches are hidden by bodies in the picture: this, or set sketch.through on, shows those inside. set section.side towards_viewer|normal|against: the half a new section takes away
@@ -587,7 +587,7 @@ sheet.tray width <mm> depth <mm> [thickness <mm> radius <mm> k <k>] [bend <angle
 # direct
 Rows are named name.n1.n2: the name and the numbers are kept apart, the program gives the numbers (Part.1, Part.2; a copy of Part.1 is the next free one, Part.3; an instance of Part.1 is Part.1.1); use the label in quotes: \"Part.2\". Sketches stand first in the tree; a sketch never becomes a body.
 make [height <mm>] [angle <deg>] [outline <n> ..] [sketches \"<sketch>\" ...]   DIRECT modeling: every separate outline of the open sketch (or of the sketches named) becomes a part of its own, pulled to the height (default height of the settings; below 0: the other side); holes inside an outline stay holes. The sketch stays and is free of the parts
-cut [row <part>] by <tool>           the tool part is cut out of the part where it stands; fuse [row <part>] with <tool> joins it on; common [row <part>] with <tool> keeps what both hold. The tool stays a part and is hidden (show row <tool> shows it; after set model.keep_tool on it stays shown): move it and the part follows. combine [row <part>] takes all of it back. Bodies with flat faces only for now
+cut [row <part>] by <tool>           the tool part is cut out of the part where it stands; fuse [row <part>] with <tool> joins it on; common [row <part>] with <tool> keeps what both hold. The tool stays a part and is hidden (show row <tool> shows it; after set model.keep_tool on it stays shown): move it and the part follows. combine [row <part>] takes all of it back. The tool may be an array or an assembly: every body in it, with all its repeats, in one step; one that cannot be joined refuses the line and is named
 material name <name> [row <row>] | material off   the material of the part (the selected rows when row is left out; a name of library/materials.lua): color and mass
 color hex #rrggbb [row <row>] | color off   a color of its own for the part (wins over the material; standard parts have the color of the setting colors.standard_part)
 parts [all|shown]   the parts list: per part its count, name, norm, strength, material, coating, mass, article number (or: not entered), its model and its key; nothing is changed. A PART is a body with these words, an INSTANCE a row of the tree; equal rows are one part
@@ -604,6 +604,7 @@ An ARRAY is one row that repeats another row (a part, an assembly, an array): it
 array [row <row>] line [dx <mm>] [dy <mm>] [dz <mm>] count <n>   the step from one to the next (count: the first one counted); line to <x> <y> <z> count <n>: spread, the last one this far from the first; a grid: ... count <n> line2 dy <mm> count2 <m>
 array [row <row>] around [axis x|y|z] [at <x> <y> <z>] count <n> [angle <deg> | step <deg>]   a full circle when neither is said; array [row <row>] helix [axis z] [at ..] count <n> step <deg> rise <mm>
 array [row <row>] along edge <id> [of <part>] count <n> [from <0..1>] [to <0..1>] [orient normal|keep] [face 1 top]   along an edge (the word edges lists them; smooth runs are one curve), each with its Z out of the face beside it; also up the spiral edges of a twisted pull. place of the first one moves all, each in its own direction
+array [row <row>] along wall [of <turned part>] [piece <n>] count <n> [from <0..1>] [to <0..1>] [orient normal|keep]   up the wall of a body made by revolve, no edge needed: its Z out of the wall, its X up the line. piece: a line of the sketch it was turned from; needed only where the outline has corners (the refusal lists the lines)
 array [row <array>] count 12 | step 20 | dx 5 ...   other numbers; skip 3 5 | skip off: members switched off; apart: ordinary copies
 cut row <part> by <tool> apply   an APPLIED cut: a step of the part that keeps the body of the tool; the tool is free after it (hidden; drop_tools deletes it): move, change or delete it, the part stays. Without apply a cut is LIVE: the part follows the tool. fuse and common: with instead of by
 cut row <part> by <tool> at <x> <y> <z> [normal <x> <y> <z>] [turn <deg>] at ... apply   one tool at many places, ONE step: where its origin goes, where its Z goes, its turn about Z. Or: at members of <array>, at points of <sketch>
@@ -834,7 +835,10 @@ pub fn call(app: &mut App, name: &str, args: &J) -> Reply {
             let text = match args.text("part") {
                 Some(name) => match app.project.find(name).ok().and_then(|i| app.part_of(i)) {
                     Some(p) => Ok(p.step_text(name).into_owned()),
-                    None => Err(format!("there is no part with a body named {name}")),
+                    None => match node.filter(|&n| app.project.doc_at(n).is_none()) {
+                        Some(n) => crate::stepasm::of_row(app, n),
+                        None => Err(format!("there is no part with a body named {name}")),
+                    },
                 },
                 None => crate::stepasm::write(&app.project, &app.lib, &app.set, None, "Project", &app.export_turn()),
             };

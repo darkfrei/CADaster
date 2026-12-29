@@ -199,6 +199,7 @@ impl Core {
             return Err(format!("refused: the changed gear cannot be drawn: {why}"));
         }
         (p.tools_failed, p.undrilled, p.idle) = (made.tools_failed, made.whole.clone(), made.idle.clone());
+        notes.tried = made.tried;
         (p.holes, p.not_cut, p.rounds, p.notes) = (made.holes, made.not_cut, rounds, notes);
         Ok(p)
     }

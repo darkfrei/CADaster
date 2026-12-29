@@ -3,6 +3,9 @@
 // of doc.rs so that it can read the sketch of a step.
 use super::*;
 use crate::regions::{self, Ids, Src};
+#[path = "doc_wall.rs"]
+mod wall;
+pub(crate) use wall::WallPiece;
 
 #[derive(Clone, Default, Debug)]
 pub(crate) struct SketchRegions {

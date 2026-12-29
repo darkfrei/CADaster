@@ -254,6 +254,7 @@ impl Project {
             "part" | "assembly" | "library.part" if named => None,
             "part" | "assembly" | "library.part" | "copy" | "instance" | "own" | "flat" | "box" | "array" => count(),
             "negative" if crate::pairs::has_word(&s.canon, "hole") => count(),
+            "mirror" if crate::pairs::has_word(&s.canon, "copy") => count(),
             "sketch" => {
                 let on = crate::pairs::has_word(&s.canon, "add") || crate::pairs::has_word(&s.canon, "cut");
                 on.then(part).flatten().or_else(|| if named { None } else { count() })
@@ -472,6 +473,7 @@ impl Project {
             }
             "tray" => self.lose_bodies(&mut then, Some(1)),
             "copy" | "instance" | "own" | "flat" => self.held.count = true,
+            "mirror" if crate::pairs::has_word(&s.canon, "copy") => self.held.count = true,
             // (a line that changes an array makes and takes away members: their numbers are not known)
             "array" => {
                 self.held.count = true;

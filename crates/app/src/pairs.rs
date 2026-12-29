@@ -1229,7 +1229,7 @@ const FORM_CUT: Form = Form { cmd: "cut", example: "cut row Block by Pin   (the 
 const FORM_FUSE: Form = Form { cmd: "fuse", example: "fuse row Plate with Tool   (the selected rows when row is left out)", names: &[("row", REST), ("with", REST)], repeat: NO, text: TEXT_ROW };
 const FORM_COMMON: Form = Form { cmd: "common", example: "common row Plate with Tool   (the selected rows when row is left out)", names: &[("row", REST), ("with", REST)], repeat: NO, text: TEXT_ROW };
 const FORM_COMBINE: Form = Form { cmd: "combine", example: "combine row Plate   (takes back every cut, fuse and common of the part; the selected rows when row is left out)", names: ROW, repeat: &["row"], text: TEXT_ROW };
-const FORM_MIRROR: Form = Form { cmd: "mirror", example: "mirror plane xy row \"Part.1\"   or   mirror off row \"Part.1\"   (the selected rows when row is left out)", names: &[("plane", 1), ("off", 0), ("row", REST)], repeat: &["row"], text: TEXT_ROW };
+const FORM_MIRROR: Form = Form { cmd: "mirror", example: "mirror plane xy row \"Part.1\"   or   mirror plane xz row \"Part.1\" copy   (it stays, and its mirror image stands beside it; an assembly too)   or   mirror off row \"Part.1\"   (the selected rows when row is left out)", names: &[("plane", 1), ("off", 0), ("row", REST), ("copy", 0)], repeat: &["row"], text: TEXT_ROW };
 const FORM_LAY: Form = Form { cmd: "lay", example: "lay plane xz row \"Part.1\"   (the selected rows when row is left out)", names: &[("plane", 1), ("row", REST)], repeat: &["row"], text: TEXT_ROW };
 const FORM_UP: Form = Form { cmd: "up", example: "up axis z   (y or z)", names: &[("axis", 1)], repeat: NO, text: TEXT_ROW };
 const FORM_FIX: Form = Form { cmd: "fix", example: "fix row \"Bolt M8x30.1\" on Plate mark A flip   or   fix row \"Bolt M8x30.1\" off   (the selected rows when row is left out)", names: &[("row", REST), ("on", REST), ("mark", REST), ("flip", 0), ("off", 0)], repeat: &["row"], text: TEXT_ROW };
@@ -1432,7 +1432,7 @@ fn two(cmd: &str, args: &[String], c: &Ctx) -> Result<Norm, String> {
         "mirror" | "lay" => {
             let plane = p.one("plane").map(str::to_string);
             if cmd == "mirror" {
-                only_one(f, &p, "plane", "off")?;
+                only_one(f, &p, "plane", "off").and_then(|_| only_one(f, &p, "copy", "off"))?;
             }
             let word = match (&plane, p.has("off")) {
                 (Some(pl), _) => {
@@ -1449,7 +1449,8 @@ fn two(cmd: &str, args: &[String], c: &Ctx) -> Result<Norm, String> {
                 _ => return Err(refuse(f, if cmd == "mirror" { "plane is missing: xy, xz or yz (or off)" } else { "plane is missing: xy, xz or yz" })),
             };
             let r = rows_sel(f, &p, c, &mut o, false, false)?.remove(0);
-            Ok(o.finish(cmd, format!("{cmd} {word} {r}")))
+            let copy = if p.has("copy") { o.put("copy", vec![]); " copy" } else { "" };
+            Ok(o.finish(cmd, format!("{cmd} {word} {r}{copy}")))
         }
         "up" => {
             let a = need(f, &p, "axis", &mut o)?;

@@ -104,6 +104,22 @@ impl Piece {
             Piece::Curve(s) => s.way(at_end),
         }
     }
+    /// the point at the share s (0..1) of the way, and the derivative there. A line and an arc are walked evenly
+    pub(crate) fn walk(&self, s: f64) -> ([f64; 2], [f64; 2]) {
+        match *self {
+            Piece::Seg(a, b) => ([a[0] + (b[0] - a[0]) * s, a[1] + (b[1] - a[1]) * s], [b[0] - a[0], b[1] - a[1]]),
+            Piece::Arc { from, c, ccw, sweep, .. } => {
+                let turn = if ccw { sweep } else { -sweep };
+                let ((sin, cos), r) = ((turn * s).sin_cos(), [from[0] - c[0], from[1] - c[1]]);
+                let q = [r[0] * cos - r[1] * sin, r[0] * sin + r[1] * cos];
+                ([c[0] + q[0], c[1] + q[1]], [-q[1] * turn, q[0] * turn])
+            }
+            Piece::Curve(c) => {
+                let [p, d, _] = c.jet(s);
+                (p, d)
+            }
+        }
+    }
     /// the signed area between the piece and the origin (the shoelace term)
     fn area(&self) -> f64 {
         let chord = |a: [f64; 2], b: [f64; 2]| (a[0] * b[1] - b[0] * a[1]) / 2.0;

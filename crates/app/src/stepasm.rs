@@ -5,7 +5,7 @@
 // An instance is a second use of the same part, so it stays an instance in the file.
 use crate::library::Library;
 use crate::settings::Settings;
-use crate::project::{apply, Kind, Project, Turn};
+use crate::project::{apply, Kind, Pose, Project, Turn};
 
 /// what an assembly or a part is in the file: product definition, representation, and the
 /// placement in that representation that a use of it is moved from (STEP wants the first
@@ -22,6 +22,8 @@ struct Out {
     parts: Vec<((usize, usize), Made)>,
     /// rows that are not written: the tools (setting export.tools)
     without: Vec<usize>,
+    /// the row whose name was given; None: the whole project
+    asked: Option<usize>,
 }
 
 // where a use of a part stands in its assembly: the place of the row, and for a body
@@ -124,14 +126,14 @@ fn placement(out: &mut Out, turn: &Turn, shift: [f64; 3]) -> usize {
 
 // an assembly (None: the whole project) with all that lies in it; gives its product
 // definition and representation, or None when nothing in it has a body
-fn assembly(out: &mut Out, p: &Project, lib: &Library, set: &Settings, node: Option<usize>, name: &str, world: &Turn) -> Result<Option<Made>, String> {
+fn assembly(out: &mut Out, p: &Project, lib: &Library, set: &Settings, node: Option<usize>, name: &str, world: &Pose) -> Result<Option<Made>, String> {
     let mut uses = vec![];
     // only what is shown goes into the file: the finished thing, not the tools it was made
     // with (a hidden block, a hidden blank)
-    let rows: Vec<usize> = (0..p.nodes.len()).filter(|c| p.nodes[*c].parent == node && p.nodes[*c].shown && !out.without.contains(c)).collect();
+    let rows: Vec<usize> = (0..p.nodes.len()).filter(|c| p.nodes[*c].parent == node && (p.nodes[*c].shown || out.asked.is_some_and(|a| p.first_of(a, *c))) && !out.without.contains(c)).collect();
     for c in rows {
         let made = match &p.nodes[c].kind {
-            Kind::Assembly | Kind::Array(_) => assembly(out, p, lib, set, Some(c), &p.nodes[c].name, &crate::project::ID)?,
+            Kind::Assembly | Kind::Array(_) => assembly(out, p, lib, set, Some(c), &p.nodes[c].name, &(crate::project::ID, [0.0; 3]))?,
             // (a reference is no part)
             Kind::Mesh(_) => None,
             // one product per PART: instances use it again, another part on the same body is a product of its own
@@ -172,7 +174,9 @@ fn assembly(out: &mut Out, p: &Project, lib: &Library, set: &Settings, node: Opt
         .map(|(c, _)| {
             // the outermost assembly turns everything to the up axis of the file
             let (t, s) = pose(p, *c);
-            placement(out, &crate::project::mul(world, &t), apply(world, s))
+            let at = apply(&world.0, s);
+            let at = if world.1 == [0.0; 3] { at } else { cadaster_kernel::space::add(at, world.1) };
+            placement(out, &crate::project::mul(&world.0, &t), at)
         })
         .collect();
     let items: Vec<String> = std::iter::once(home).chain(places.iter().copied()).map(|n| format!("#{n}")).collect();
@@ -190,13 +194,23 @@ fn assembly(out: &mut Out, p: &Project, lib: &Library, set: &Settings, node: Opt
     Ok(Some((pd, rep, home)))
 }
 
-/// the STEP text of an assembly row, or of the whole project (None)
+/// the STEP text of the row of an assembly or an array, every body where it stands in the project, or of the whole project (None)
 pub fn write(p: &Project, lib: &Library, set: &Settings, node: Option<usize>, name: &str, world: &Turn) -> Result<String, String> {
-    let mut out = Out { lines: vec![], next: 0, ctx: [0; 4], parts: vec![], without: if set.s("export.tools") == "on" { vec![] } else { p.tool_rows() } };
-    assembly(&mut out, p, lib, set, node, name, world)?.ok_or("nothing to save: no body here yet (Extrude first)")?;
+    let mut out = Out { lines: vec![], next: 0, ctx: [0; 4], parts: vec![], without: p.left_beside(node, if set.s("export.tools") == "on" { vec![] } else { p.tool_rows() }), asked: node };
+    let stands = node.map_or((crate::project::ID, [0.0; 3]), |n| p.pose_of(n));
+    assembly(&mut out, p, lib, set, node, name, &(crate::project::mul(world, &stands.0), if stands.1 == [0.0; 3] { stands.1 } else { apply(world, stands.1) }))?.ok_or("nothing to save: no body here yet (Extrude first)")?;
     let head = format!(
         "ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION(('cadaster assembly'),'2;1');\nFILE_NAME('{}.step','2000-01-01T00:00:00',('cadaster'),(''),'cadaster','cadaster','');\nFILE_SCHEMA(('AUTOMOTIVE_DESIGN {{ 1 0 10303 214 1 1 1 1 }}'));\nENDSEC;\nDATA;\n",
         quote(name)
     );
     Ok(format!("{head}{}\nENDSEC;\nEND-ISO-10303-21;\n", out.lines.join("\n")))
+}
+
+/// the STEP text of any row: a part or an instance alone, an assembly or an array with everything in it
+pub(crate) fn of_row(app: &crate::app::App, node: usize) -> Result<String, String> {
+    let (p, name) = (&app.project, &app.project.nodes[node].name);
+    match p.doc_at(node) {
+        Some(_) => crate::step_paint::step_text(p, node, &app.lib, &app.set, name).ok_or_else(|| format!("{name} has no body yet (Extrude first)")),
+        None => write(p, &app.lib, &app.set, Some(node), name, &app.export_turn()),
+    }
 }

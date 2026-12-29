@@ -176,7 +176,7 @@ pub(crate) fn register(r: &mut Registry) {
     r.add(Action::new("view.corner", "Corner", "view.corner", 'h',
         "the view from the front, the right and above"));
     r.add(Action::new("view.fit", "Fit", "view.fit", 'x',
-        "show the whole active part"));
+        "show the whole active part; everything that is shown: command view fit all, or Fit all in the list beside it"));
     r.add(Action::new("detail.holes", "Holes", "detail.holes", '(',
         "the negative bodies of fasteners cut their holes into the other parts (off: the parts stay whole, on the screen and in the files)")
         .lit(|a: &App| a.project.detail.holes));
@@ -385,7 +385,7 @@ pub(crate) fn default_menu(run: &str, tab: &str, group: &str) -> Vec<crate::ribb
         // (as a button of its own it pushed Undo out of a window of 1200)
         "ui combine.mirror" => vec![ui_line("Mirror", "combine.mirror"), line("Mirror copy", "combine.mirror_copy", crate::ribbon_direct::MIRROR_COPY, "macro mirror-copy")],
         "ui file.save_step" => vec![ui_line("Save STEP", "file.save_step"), ui_line("Save STL", "file.save_stl"), ui_line("All as STL", "file.save_stl_all"), ui_line("Save part", "file.save_part")],
-        "ui view.fit" => vec![ui_line("Fit", "view.fit"), ui_line("At sketch", "view.at_sketch"), ui_line("Corner", "view.corner"),
+        "ui view.fit" => vec![ui_line("Fit", "view.fit"), line("Fit all", "way.fit_all", "everything that is shown into the window, whichever part is active (command view fit all)", "view fit all"), ui_line("At sketch", "view.at_sketch"), ui_line("Corner", "view.corner"),
             side("Front", "front"), side("Back", "back"), side("Left", "left"), side("Right", "right"), side("Top", "top"), side("Bottom", "bottom"),
             line("Last", "view.last", "back to the view before the last view command (command view last)", "view last"), line("Flip", "view.flip", "look from behind (command view flip)", "view flip")],
         _ => vec![],

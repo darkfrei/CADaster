@@ -219,7 +219,7 @@ impl App {
                     (s.kind, s.axis) = (2, *axis);
                     s.fields[2] = [count, vec![number("step", "Step (deg)", *step), number("rise", "Rise (mm)", *rise)], at(*q)].concat();
                 }
-                Way::Along { from, to, .. } => {
+                Way::Along { from, to, .. } | Way::Wall { from, to, .. } => {
                     s.kind = 3;
                     s.fields[3] = [count, vec![number("from", "From (0..1)", *from), number("to", "To (0..1)", *to)]].concat();
                 }

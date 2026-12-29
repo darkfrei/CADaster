@@ -412,6 +412,41 @@ impl Project {
         Ok((b, p.read.as_ref().map(|r| r.uncertainty)))
     }
 
+    // the finished bodies of these tools (how, label) with the places they stand at, for part i. Tools that share one body and follow each
+    // other are one step at many places; what is common with an array or an assembly is common with all of it together, as one body
+    fn stages_of<'n>(&self, i: usize, tools: impl Iterator<Item = (char, &'n str)>) -> Result<Vec<Stage>, String> {
+        let mut stages: Vec<(usize, Stage)> = vec![];
+        for (how, name) in tools {
+            let how = if how == 'n' { 'c' } else { how };
+            let j = self.at_label(name).ok_or(format!("the part {name} it is combined with is gone"))?;
+            if self.holds_many(j) {
+                let (mut bodies, mut loose) = (vec![], None);
+                for r in self.bodies_in(j) {
+                    let ((b, l), (t, s)) = (self.finished(r)?, self.pose_of(r));
+                    let at = |k: usize| [t[0][k], t[1][k], t[2][k]];
+                    bodies.push(kernel::placed_any(&b, s, at(0), at(1), at(2)).map_err(|_| format!("the body of {} cannot be moved into place for combining", self.nodes[r].name))?);
+                    loose = l.into_iter().chain(loose).reduce(f64::max);
+                }
+                let one = super::tools_many::united(bodies).map_err(|e| format!("{name}: {e}"))?;
+                stages.push((NONE, Stage { how, name: name.to_string(), places: vec![Place::of(&(ID, [0.0; 3]))], loose, body: Some(one) }));
+                continue;
+            }
+            let rows = if how == 'm' { vec![j] } else { self.twins(j, i) };
+            for r in rows {
+                let k = self.owner(r);
+                let place = Place::of(&self.pose_of(r));
+                match stages.last_mut().filter(|s| s.0 == k && s.1.how == how) {
+                    Some(s) => s.1.places.push(place),
+                    None => {
+                        let (body, loose) = self.finished(r)?;
+                        stages.push((k, Stage { how, name: name.to_string(), places: vec![place], loose, body: Some(body) }));
+                    }
+                }
+            }
+        }
+        Ok(stages.into_iter().map(|s| s.1).collect())
+    }
+
     /// the line of the log for one of these lines: the names in full, every place as numbers, the bodies of the tools in it
     pub(super) fn applied_form(&self, cmd: &str) -> Result<(String, Vec<String>), String> {
         let a = ask(cmd)?;
@@ -439,6 +474,19 @@ impl Project {
             }
             if d.combined.iter().any(|c| matches!(c.0, 'f' | 'm')) {
                 return Err(format!("{part} has a live fuse or common, and an applied step stands before all that is live: apply row \"{part}\" first"));
+            }
+            // an array or an assembly where it stands: a step for each of its bodies, as `apply row` writes the live ones
+            if self.holds_many(j) {
+                if a.at != Where::Stands {
+                    return Err(wrong(&format!("{tool} holds several bodies and stands at its own places: at goes with a tool that is one part")));
+                }
+                let label = &self.nodes[j].name;
+                let all: Vec<String> = if *how == 'm' { vec![label.clone()] } else { self.opened(kind_word(*how), &[j])?.into_iter().map(|r| self.nodes[r].name.clone()).collect() };
+                if self.bodies_in(j).iter().any(|&r| self.owner(r) == i) {
+                    return Err(format!("{part} lies in {label} itself: a part cannot be combined with itself"));
+                }
+                let steps: String = self.stages_of(i, all.iter().map(|l| (*how, l.as_str())))?.iter().map(|s| format!(" step {} \"{}\" {}", kind_word(s.how), s.name, s.words())).collect();
+                return Ok((format!("apply row \"{part}\" tools \"{label}\"{drop}{steps}"), said));
             }
             let places = match &a.at {
                 Where::Places(p) => p.clone(),
@@ -485,26 +533,9 @@ impl Project {
         if let Some(e) = d.drill_problem.as_ref().filter(|_| d.part.as_ref().is_some_and(|p| p.tools_failed)) {
             return Err(format!("apply: {part} is not cut as it should be: {e}"));
         }
-        // tools that share one body and follow each other are one step at many places
-        let mut stages: Vec<(usize, Stage)> = vec![];
-        for (how, name) in &taken {
-            let how = if *how == 'n' { 'c' } else { *how };
-            let j = self.at_label(name).ok_or(format!("the part {name} it is combined with is gone"))?;
-            let rows = if how == 'm' { vec![j] } else { self.twins(j, i) };
-            for r in rows {
-                let k = self.owner(r);
-                let place = Place::of(&self.pose_of(r));
-                match stages.last_mut().filter(|s| s.0 == k && s.1.how == how) {
-                    Some(s) => s.1.places.push(place),
-                    None => {
-                        let (body, loose) = self.finished(r)?;
-                        stages.push((k, Stage { how, name: name.clone(), places: vec![place], loose, body: Some(body) }));
-                    }
-                }
-            }
-        }
+        let stages = self.stages_of(i, taken.iter().map(|c| (c.0, c.1.as_str())))?;
         let tools = taken.iter().map(|c| format!("\"{}\"", c.1)).collect::<Vec<_>>().join(" ");
-        let steps: String = stages.iter().map(|(_, s)| format!(" step {} \"{}\" {}", kind_word(s.how), s.name, s.words())).collect();
+        let steps: String = stages.iter().map(|s| format!(" step {} \"{}\" {}", kind_word(s.how), s.name, s.words())).collect();
         Ok((format!("apply row \"{part}\" tools {tools}{drop}{steps}"), said))
     }
 

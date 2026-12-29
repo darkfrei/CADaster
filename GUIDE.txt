@@ -1,4 +1,4 @@
-CADaster 0.0.110   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.111   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
@@ -39,6 +39,19 @@ I WANT TO ...                          -> READ
   write a project as code, parameters  -> New in 0.0.99 (CADaster Code)
   watch a lesson, record a video      -> New in 0.0.105 (a show)
   pictures of parts, an atlas          -> guides\pictures.md ; New in 0.0.96 (pictures)
+
+New in 0.0.111: a relief from one element: an array up the wall of a turned body, a fuse with an array, a mirrored copy
+  Relief     Draw half an element beside the origin, on one side of the plane XZ, pull it, lower it a little so that
+             its foot reaches into the wall (Z will point out of the wall, X up along it). Put it into an assembly
+             and give it its mirror image:        mirror plane xz row Half copy
+             Repeat the pair up the wall:         array row Pair along wall of Pot count 4 from 0.1 to 0.8
+             and that column round the axis:      array row Array.1 around count 8
+             One line joins all of it:            fuse row Pot with Array.2
+  Wall       "along wall" needs no edge and no helper part: it takes the outline the body was turned from. Where
+             that outline has corners, piece <n> says which line; the refusal lists them.
+  Many tools fuse, cut and common take an array or an assembly as the tool; the answer says how many bodies it were.
+  Fit all    view fit all (and "Fit all" in the list beside Fit): everything that is shown, whichever part is active.
+  Export     step file and stl file write a row that is an array or an assembly; stepall counts things and shapes.
 
 New in 0.0.110: nothing to see: the second part of the shared geometry library inside the kernel. No exact copy of a
   function is left in the kernel; 368 places where a helper was written out by hand now call it. No result changed.

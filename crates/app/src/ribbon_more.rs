@@ -156,7 +156,7 @@ impl App {
     }
 
     /// the interface command `view ...` (not logged): front, back, left, right, top, bottom
-    /// (seen from that side, with the up axis of the project up), corner, fit, flip (from
+    /// (seen from that side, with the up axis of the project up), corner, fit, fit all, flip (from
     /// behind), last (the view before), tree on|off|switch, full on|off|switch (full screen:
     /// ribbon folded and tree hidden)
     pub(crate) fn view_command(&mut self, rest: &str) -> bool {
@@ -177,6 +177,18 @@ impl App {
                 self.fit();
                 true
             }
+            // everything that is shown, whichever part is active
+            ["fit", "all"] => match self.shown_reach() {
+                Some((middle, reach)) => {
+                    self.view.fit(middle, reach, self.set.n("view.fit_part_of_window"), self.limits());
+                    self.note = String::from("everything that is shown is in the window");
+                    true
+                }
+                None => {
+                    self.note = String::from("! view fit all: no body is shown");
+                    return false;
+                }
+            },
             ["flip"] => {
                 let t = self.view.turn;
                 self.view.turn = [t[0].map(|x| -x), t[1], t[2].map(|x| -x)];
@@ -225,7 +237,7 @@ impl App {
             _ => false,
         };
         if !ok {
-            self.note = String::from("! view front|back|left|right|top|bottom|corner|fit|flip|last, view tree on|off|switch, view full on|off|switch");
+            self.note = String::from("! view front|back|left|right|top|bottom|corner|fit|fit all|flip|last, view tree on|off|switch, view full on|off|switch");
             return false;
         }
         self.view_before = Some(before);

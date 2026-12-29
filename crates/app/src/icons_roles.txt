@@ -1263,3 +1263,4 @@ way.view_left a+ b b b b b b b b b d d d d d d d d d a a a a a a a a a a a a
 way.view_right a+ b b b b b b b b b d d d d d d d d d a
 way.view_top a+ b b b b b b b b b d d d d d d d d d a
 way.view_bottom a+ b b b b b b b b b d d d d d d d d d a a a a a a a a a a a a
+way.fit_all a a a a b+ b+

@@ -13,5 +13,12 @@ pub(crate) fn bytes(n: u64) -> String {
 pub(crate) fn step(file: &str, what: &str, text: &str) -> String {
     let count = |word: &str| text.matches(word).count();
     let many = |n: usize, one: &str| format!("{n} {one}{}", if n == 1 { "" } else { "s" });
-    format!("saved {file} ({}): STEP, {what}: {}, {}", bytes(text.len() as u64), many(count("MANIFOLD_SOLID_BREP(") + count("BREP_WITH_VOIDS("), "solid"), many(count("ADVANCED_FACE("), "face"))
+    // an assembly: how many bodies stand in it, and how many of them are different ones. (Every row in it is used once; a row that is an
+    // assembly itself is a product without a shape)
+    let (uses, shapes) = (count("=NEXT_ASSEMBLY_USAGE_OCCURRENCE("), count("ADVANCED_BREP_SHAPE_REPRESENTATION("));
+    let what_is_in = match uses {
+        0 => many(count("MANIFOLD_SOLID_BREP(") + count("BREP_WITH_VOIDS("), "solid"),
+        _ => format!("{} ({})", many(uses - (count("=PRODUCT(") - shapes - 1), "thing"), many(shapes, "different shape")),
+    };
+    format!("saved {file} ({}): STEP, {what}: {what_is_in}, {}", bytes(text.len() as u64), many(count("ADVANCED_FACE("), "face"))
 }

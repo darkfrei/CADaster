@@ -7,6 +7,7 @@
 //   array row <source> around axis x|y|z [at <x> <y> <z>] count <n> [angle <deg> | step <deg>]
 //   array row <source> helix axis x|y|z [at ..] count <n> step <deg> rise <mm>
 //   array row <source> along edge <id> of <part> count <n> [from <0..1>] [to <0..1>] [orient normal|keep] [face <face>]
+//   array row <source> along wall [of <turned part>] [piece <n>] count <n> [from <0..1>] [to <0..1>] [orient normal|keep]
 //   array row <array> count 12 | step 20 | dx 5 | skip 3 5 | skip off ...       (other numbers, the same row)
 //   array row <array> apart                                                     (ordinary copies)
 //   negative row <tool> [<tool> ..] of <part> | negative row <tool> off
@@ -30,6 +31,9 @@ use crate::pairs::{self, Ctx, Form, Norm, Out, Pairs, REST};
 use cadaster_kernel::{self as kernel, Body, Edge, EdgeId, Surface};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::f64::consts::TAU;
+#[path = "repeats_rail.rs"]
+mod rail;
+use rail::{Rail, Wall};
 
 type V3 = [f64; 3];
 /// a member: its place along the first and the second way, from 0. (0, 0) is the source
@@ -45,6 +49,24 @@ pub enum Way {
     Helix { axis: usize, at: V3, step: f64, rise: f64 },
     /// at equal distances along an edge of a part. `edges`: how many edges the part had
     Along { part: String, edge: Pick, edges: usize, from: f64, to: f64, normal: bool, face: Option<FaceWord> },
+    /// at equal distances along the wall line of a turned body: a line of the outline it was turned from, by the number of one piece of it
+    Wall { part: String, piece: usize, from: f64, to: f64, normal: bool },
+}
+
+impl Way {
+    /// the part it hangs on, and do the members turn with it
+    fn hangs(&self) -> Option<(&String, bool)> {
+        match self {
+            Way::Along { part, normal, .. } | Way::Wall { part, normal, .. } => Some((part, *normal)),
+            _ => None,
+        }
+    }
+    fn hangs_mut(&mut self) -> Option<&mut String> {
+        match self {
+            Way::Along { part, .. } | Way::Wall { part, .. } => Some(part),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -162,286 +184,13 @@ impl Array {
             Way::Around { axis: a, at, angle, step } => format!("{n} around {} through {}, {} deg apart", axis(a), nums(*at), short(self.turn_step(*angle, *step))),
             Way::Helix { axis: a, at, step, rise } => format!("{n} on a helix around {} through {}, step {} deg and {} mm", axis(a), nums(*at), short(*step), short(*rise)),
             Way::Along { part, edge, normal, .. } => format!("{n} along {} of {part}{}", edge.text(), if *normal { ", square to its face" } else { "" }),
+            Way::Wall { part, piece, normal, .. } => format!("{n} along the wall of {part}, piece {piece}{}", if *normal { ", square to it" } else { "" }),
         }
     }
 
     /// the same array without rows of its own (a copy)
     fn bare(&self) -> Array {
         Array { labels: BTreeMap::new(), ..self.clone() }
-    }
-}
-
-// ---------------------------------------------------------------- edges as lengths
-
-/// a piece of an edge: at(0..1) is the point and the way it runs there; `long` its length; `table`: the length from
-/// the start to k / pieces when it is not walked evenly
-struct Run<'a> {
-    at: Box<dyn Fn(f64) -> (V3, V3) + 'a>,
-    table: Vec<f64>,
-    long: f64,
-    back: bool,
-    edge: u32,
-}
-
-#[allow(dead_code)] const PIECES: usize = cadaster_kernel::numbers::DEFAULT.samples.along.model_pieces as usize;
-/// Gauss, four points
-const GAUSS: [(f64, f64); 4] = [(0.069_431_844_202_973_71, 0.173_927_422_568_726_93), (0.330_009_478_207_571_87, 0.326_072_577_431_273_07), (0.669_990_521_792_428_1, 0.326_072_577_431_273_07), (0.930_568_155_797_026_3, 0.173_927_422_568_726_93)];
-
-impl<'a> Run<'a> {
-    fn new(body: &'a Body, e: u32) -> Run<'a> {
-        let (a, b) = body.edge_ends(EdgeId(e), false);
-        let [p, q] = [a, b].map(|v| body.vertices[v.0 as usize]);
-        let round = |c: V3, axis: V3, turn: f64| -> Box<dyn Fn(f64) -> (V3, V3) + 'a> {
-            let (x, y) = (sub(p, c), cross(axis, sub(p, c)));
-            Box::new(move |s| {
-                let (sin, cos) = (turn * s).sin_cos();
-                (on(on(c, x, cos), y, sin), on(x.map(|v| -v * sin * turn), y, cos * turn))
-            })
-        };
-        let place = |c: V3, x: V3, y: V3, r: V3| (dot(sub(r, c), y) / dot(y, y)).atan2(dot(sub(r, c), x) / dot(x, x));
-        let (at, even): (Box<dyn Fn(f64) -> (V3, V3) + 'a>, bool) = match &body.edges[e as usize] {
-            Edge::Line { .. } => (Box::new(move |s| (on(p, sub(q, p), s), sub(q, p))), true),
-            Edge::Circle { center, axis, .. } => (round(*center, *axis, TAU), true),
-            Edge::Arc { center, axis, .. } => (round(*center, *axis, dot(cross(sub(p, *center), sub(q, *center)), *axis).atan2(dot(sub(p, *center), sub(q, *center))).rem_euclid(TAU)), true),
-            Edge::Helix { angle, rise, .. } => {
-                let (angle, rise) = (*angle, *rise);
-                (Box::new(move |s| {
-                    let (sin, cos) = (angle * s).sin_cos();
-                    let r = [p[0] * cos - p[1] * sin, p[0] * sin + p[1] * cos];
-                    ([r[0], r[1], p[2] + rise * s], [-r[1] * angle, r[0] * angle, rise])
-                }), true)
-            }
-            Edge::Ellipse { center, major, minor, .. } | Edge::EllipseArc { center, major, minor, .. } => {
-                let (c, x, y) = (*center, *major, *minor);
-                let from = place(c, x, y, p);
-                let turn = if a == b { TAU } else { (place(c, x, y, q) - from).rem_euclid(TAU) };
-                (Box::new(move |s| {
-                    let (sin, cos) = (from + turn * s).sin_cos();
-                    (on(on(c, x, cos), y, sin), on(x.map(|v| -v * sin * turn), y, cos * turn))
-                }), false)
-            }
-            Edge::Hyperbola { center, axis, refdir, a, b, .. } => {
-                let (c, x, y, a, b) = (*center, *refdir, cross(*axis, *refdir), *a, *b);
-                let [from, to] = [p, q].map(|r| (dot(sub(r, c), y) / b).asinh());
-                (Box::new(move |s| {
-                    let t = from + (to - from) * s;
-                    (on(on(c, x, a * t.cosh()), y, b * t.sinh()), on(x.map(|v| v * a * t.sinh() * (to - from)), y, b * t.cosh() * (to - from)))
-                }), false)
-            }
-            Edge::Parabola { apex, axis, refdir, focal, .. } => {
-                let (c, x, y, f) = (*apex, *refdir, cross(*axis, *refdir), *focal);
-                let [from, to] = [p, q].map(|r| dot(sub(r, c), y) / (2.0 * f));
-                (Box::new(move |s| {
-                    let t = from + (to - from) * s;
-                    (on(on(c, x, f * t * t), y, 2.0 * f * t), on(x.map(|v| v * 2.0 * f * t * (to - from)), y, 2.0 * f * (to - from)))
-                }), false)
-            }
-            Edge::Spline { curve, range, .. } => {
-                let [from, to] = *range;
-                (Box::new(move |s| {
-                    let (r, d) = curve.with_slope(from + (to - from) * s);
-                    (r, d.map(|v| v * (to - from)))
-                }), false)
-            }
-        };
-        let mut run = Run { at, table: vec![], long: 0.0, back: false, edge: e };
-        if even {
-            run.long = len((run.at)(0.0).1);
-            return run;
-        }
-        let mut table = vec![0.0];
-        for k in 0..int!(samples.along.model_pieces, usize) {
-            table.push(table[k] + run.stretch(k as f64 / int!(samples.along.model_pieces, usize) as f64, (k + 1) as f64 / int!(samples.along.model_pieces, usize) as f64));
-        }
-        (run.long, run.table) = (table[int!(samples.along.model_pieces, usize)], table);
-        run
-    }
-
-    fn stretch(&self, a: f64, b: f64) -> f64 {
-        GAUSS.iter().map(|(x, w)| w * len((self.at)(a + (b - a) * x).1)).sum::<f64>() * (b - a)
-    }
-
-    /// the point `far` mm after the start of the piece, and the way it goes on there
-    fn walk(&self, far: f64) -> (V3, V3) {
-        let far = if self.back { self.long - far } else { far }.clamp(0.0, self.long);
-        let s = match self.table.is_empty() {
-            true => far / self.long.max(num!(guard.division.mesh)),
-            false => {
-                let k = self.table.partition_point(|l| *l <= far).clamp(1, int!(samples.along.model_pieces, usize)) - 1;
-                let from = k as f64 / int!(samples.along.model_pieces, usize) as f64;
-                let mut s = from;
-                for _ in 0..int!(steps.newton.model_walk) {
-                    let off = far - self.table[k] - self.stretch(from, s);
-                    let step = off / len((self.at)(s).1).max(num!(guard.division.mesh));
-                    s = (s + step).clamp(0.0, 1.0);
-                    if step.abs() < num!(iterate.param_still.boolean) {
-                        break;
-                    }
-                }
-                s
-            }
-        };
-        let (p, d) = (self.at)(s);
-        (p, if self.back { d.map(|x| -x) } else { d })
-    }
-}
-
-/// the edge and those it runs on into smoothly, in the order they follow each other in the direction of the named one;
-/// and whether they close
-fn runs(body: &Body, edge: u32) -> (Vec<Run<'_>>, bool) {
-    let ids = kernel::tangent_chain(body, EdgeId(edge)).map(|v| v.iter().map(|e| e.0).collect::<Vec<_>>()).unwrap_or_default();
-    let ids = if ids.contains(&edge) { ids } else { vec![edge] };
-    let ends = |e: u32| body.edge_ends(EdgeId(e), false);
-    let mut out: Vec<Run> = ids.iter().map(|e| Run::new(body, *e)).collect();
-    let n = out.len();
-    if n == 1 {
-        let (a, b) = ends(edge);
-        return (out, a == b);
-    }
-    // each goes from the end it shares with the one before to the one it shares with the next
-    for k in 0..n {
-        let (a, b) = ends(ids[k]);
-        let has = |e: u32, v: kernel::VertexId| ends(e).0 == v || ends(e).1 == v;
-        out[k].back = match k + 1 < n {
-            true => !has(ids[k + 1], b) || (has(ids[k + 1], a) && k > 0 && has(ids[k - 1], b)),
-            false => {
-                let last = ends(ids[k - 1]);
-                let came = if out[k - 1].back { last.0 } else { last.1 };
-                a != came
-            }
-        };
-    }
-    let end = |r: &Run, last: bool| if r.back != last { ends(r.edge).1 } else { ends(r.edge).0 };
-    let closed = end(&out[0], false) == end(&out[n - 1], true);
-    // the named edge runs forward, and round a rim it is the first
-    if out[ids.iter().position(|e| *e == edge).unwrap_or(0)].back {
-        out.reverse();
-        out.iter_mut().for_each(|r| r.back = !r.back);
-    }
-    if closed {
-        let k = out.iter().position(|r| r.edge == edge).unwrap_or(0);
-        out.rotate_left(k);
-    }
-    (out, closed)
-}
-
-/// the way out of the body on a screw face (the side of a twisted pull) at a point of it. The other faces: measure.rs
-fn screw_normal(gen: &kernel::Generator, angle: f64, rise: f64, outward: bool, p: V3) -> Option<V3> {
-    let turned = |a: f64, v: [f64; 2]| {
-        let (s, c) = a.sin_cos();
-        [v[0] * c - v[1] * s, v[0] * s + v[1] * c]
-    };
-    if rise.abs() < num!(angle.parallel.solids) {
-        return None;
-    }
-    // where on the generator, and how far along the screw: the point turned back lies on the generator
-    let (s, along) = match gen {
-        kernel::Generator::Line { from, to } => {
-            let d = sub(*to, *from);
-            let at = |u: f64| (p[2] - from[2] - u * d[2]) / rise;
-            let off = |u: f64| {
-                let q = turned(-angle * at(u), [p[0], p[1]]);
-                (q[0] - from[0] - u * d[0]).hypot(q[1] - from[1] - u * d[1])
-            };
-            let s = match d[2].abs() < num!(angle.parallel.solids) {
-                true => at(0.0),
-                false => {
-                    let k = (0..=int!(samples.along.model_screw_normal)).min_by(|a, b| off(*a as f64 / int!(samples.along.model_screw_normal, usize) as f64).total_cmp(&off(*b as f64 / int!(samples.along.model_screw_normal, usize) as f64))).unwrap_or(0) as f64 / int!(samples.along.model_screw_normal, usize) as f64;
-                    let (mut a, mut b) = (k - num!(param.difference_step.model_screw_normal), k + num!(param.difference_step.model_screw_normal));
-                    for _ in 0..int!(steps.bisection.model_screw_normal) {
-                        let (x, y) = (a + (b - a) / 3.0, b - (b - a) / 3.0);
-                        if off(x) < off(y) { b = y } else { a = x }
-                    }
-                    at((a + b) / 2.0)
-                }
-            };
-            (s, d)
-        }
-        kernel::Generator::Arc { center, z, sweep, .. } => {
-            let s = (p[2] - z) / rise;
-            let q = turned(-angle * s, [p[0], p[1]]);
-            let r = [q[0] - center[0], q[1] - center[1]];
-            (s, [-r[1] * sweep.signum(), r[0] * sweep.signum(), 0.0])
-        }
-    };
-    let g = turned(angle * s, [along[0], along[1]]);
-    let n = unit(cross([g[0], g[1], along[2]], [-p[1] * angle, p[0] * angle, rise]))?;
-    Some(if outward { n } else { n.map(|x| -x) })
-}
-
-fn normal_of(face: &kernel::Face, p: V3) -> Option<V3> {
-    match &face.surface {
-        Surface::Screw { gen, angle, rise } => screw_normal(gen, *angle, *rise, face.outward, p),
-        _ => crate::measure::normal_at(face, p),
-    }
-}
-
-/// a part as its edges are numbered, for an array along one of them
-struct Rail<'a> {
-    doc: &'a Doc,
-    body: Body,
-    frame: Frame,
-}
-
-impl<'a> Rail<'a> {
-    fn of(doc: &'a Doc) -> Result<Rail<'a>, String> {
-        let (body, frame) = doc.bare_body()?;
-        Ok(Rail { doc, body, frame })
-    }
-
-    /// `n` places along the edge, in the coordinates of the part; and the edge as it is kept
-    #[allow(clippy::too_many_arguments)]
-    fn places(&self, edge: &Pick, edges: usize, n: usize, from: f64, to: f64, normal: bool, face: Option<&FaceWord>) -> Result<(Vec<Pose>, Pick), String> {
-        // (an edge of a twisted wall has no mark to know it by: only its number)
-        if matches!(edge, Pick::Edge(_, None)) && edges != 0 && edges != self.body.edges.len() {
-            return Err(format!("{}: the part has {} edges now and had {edges}: name the edge anew (array row <array> edge <id>)", edge.text(), self.body.edges.len()));
-        }
-        let (e, kept) = crate::fillet::refind(&self.body, &self.frame, edge)?;
-        let (runs, closed) = runs(&self.body, e);
-        let uses = crate::fillet::uses(&self.body);
-        let long: f64 = runs.iter().map(|r| r.long).sum();
-        let around = closed && (to - from).abs() > num!(param.inside.model_places_2) - num!(param.inside.model_places);
-        let step = (to - from) * long / if around { n } else { n.max(2) - 1 } as f64;
-        // the face of the first member; the others lie on the faces that go on from it
-        let side = match face.filter(|_| normal) {
-            None => 0,
-            Some(w) => {
-                let meant = self.doc.bare_faces(&self.body, &self.frame, w)?;
-                uses[e as usize].iter().position(|f| f.is_some_and(|f| meant.contains(&f))).ok_or(format!("{} does not lie at edge {e} (the word edges says between which faces it lies)", w.text()))?
-            }
-        };
-        let start = runs.iter().find(|r| r.edge == e).is_some_and(|r| r.back);
-        let mut out = vec![];
-        for k in 0..n {
-            let mut far = from * long + step * k as f64;
-            let mut at = runs.len() - 1;
-            for (i, r) in runs.iter().enumerate() {
-                if far <= r.long + num!(param.inside.model_places) * long || i == at {
-                    at = i;
-                    break;
-                }
-                far -= r.long;
-            }
-            let run = &runs[at];
-            let (p, way) = run.walk(far);
-            let put = |q: V3| self.doc.shown_point(self.frame.at(q[0], q[1], q[2]));
-            let o = put(p);
-            if !normal {
-                out.push((ID, o));
-                continue;
-            }
-            // an edge that runs the other way has its faces the other way round
-            let side = if run.back == start { side } else { 1 - side };
-            let f = uses[run.edge as usize][side].or(uses[run.edge as usize][1 - side]).ok_or(format!("edge {} has no face", run.edge))?;
-            let z = normal_of(&self.body.faces[f as usize], p).ok_or(format!("the face at edge {} has no direction in one place (a tip or a pole): orient keep places without it", run.edge))?;
-            let vector = |v: V3| unit(sub(put(on(p, v, 1.0)), o));
-            let z = vector(z).ok_or("no direction")?;
-            let t = vector(unit(way).ok_or("the edge stands still in one place")?).ok_or("no direction")?;
-            let x = unit(on(t, z, -dot(t, z))).ok_or(format!("edge {} runs square to its face in one place", run.edge))?;
-            let y = cross(z, x);
-            out.push(([[x[0], y[0], z[0]], [x[1], y[1], z[1]], [x[2], y[2], z[2]]], o));
-        }
-        Ok((out, kept))
     }
 }
 
@@ -544,7 +293,7 @@ impl Project {
     }
 
     /// the row and all that lies in it, what holds a row before that row
-    fn rows_from(&self, top: usize) -> Vec<usize> {
+    pub(super) fn rows_from(&self, top: usize) -> Vec<usize> {
         let mut out = vec![top];
         let mut k = 0;
         while k < out.len() {
@@ -637,6 +386,12 @@ impl Project {
         }
     }
 
+    /// the row and the part an array hangs on
+    fn hung_on(&self, part: &str) -> Result<(usize, &Doc), String> {
+        let j = self.at_label(part).ok_or(format!("the part {part} is not there any more"))?;
+        Ok((j, self.doc_at(j).ok_or(format!("{part} is not a part"))?))
+    }
+
     /// how each member stands beside the first one, in the coordinates of the array; and the place of the first by
     /// the array itself
     fn members_at(&self, a: &Array, above: &Pose) -> Result<(Vec<(Key, Pose)>, Pose, Option<Pick>), String> {
@@ -664,13 +419,19 @@ impl Project {
                 (a.keys().map(|k| (k, if k.0 == 0 { zero } else { put(k.0) })).collect(), zero, None)
             }
             Way::Along { part, edge, edges, from, to, normal, face } => {
-                let j = self.at_label(part).ok_or(format!("the part {part} is not there any more"))?;
-                let Kind::Part(d) = &self.nodes[self.owner(j)].kind else { return Err(format!("{part} is not a part")) };
+                let (j, d) = self.hung_on(part)?;
                 let (places, kept) = Rail::of(d)?.places(edge, *edges, a.count, *from, *to, *normal, face.as_ref())?;
                 let way = seen_from(above, &self.pose_of(j));
                 let places: Vec<Pose> = places.iter().map(|p| after(&way, p)).collect();
                 let first = inverse(&places[0]);
                 (a.keys().zip(&places).map(|(k, p)| (k, if k.0 == 0 { zero } else { after(p, &first) })).collect(), places[0], Some(kept))
+            }
+            Way::Wall { part, piece, from, to, normal } => {
+                let (j, d) = self.hung_on(part)?;
+                let way = seen_from(above, &self.pose_of(j));
+                let places: Vec<Pose> = Wall::of(d)?.places(*piece, a.count, *from, *to, *normal)?.iter().map(|p| after(&way, p)).collect();
+                let first = inverse(&places[0]);
+                (a.keys().zip(&places).map(|(k, p)| (k, if k.0 == 0 { zero } else { after(p, &first) })).collect(), places[0], None)
             }
         })
     }
@@ -720,7 +481,7 @@ impl Project {
 
     /// the row itself and every row that repeats it in an array, for the part it cuts (or is fused with). A part
     /// that lies in the source of the array is repeated with its tool: only the tool beside it counts then
-    pub(super) fn twins(&self, tool: usize, part: usize) -> Vec<usize> {
+    pub(crate) fn twins(&self, tool: usize, part: usize) -> Vec<usize> {
         let mut out = vec![tool];
         let order = self.arrays();
         if order.is_empty() {
@@ -747,10 +508,8 @@ impl Project {
             if a.source == old {
                 a.source = new.to_string();
             }
-            if let Way::Along { part, .. } = &mut a.way {
-                if part == old {
-                    *part = new.to_string();
-                }
+            if let Some(part) = a.way.hangs_mut().filter(|p| *p == old) {
+                *part = new.to_string();
             }
             a.labels = std::mem::take(&mut a.labels).into_iter().map(|((k, of), l)| ((k, if of == old { new.to_string() } else { of }), if l == old { new.to_string() } else { l })).collect();
         }
@@ -763,7 +522,7 @@ impl Project {
         if let Some((n, _)) = names.get(&a.source) {
             a.source = n.clone();
         }
-        if let Way::Along { part, .. } = &mut a.way {
+        if let Some(part) = a.way.hangs_mut() {
             if let Some((n, _)) = names.get(part) {
                 *part = n.clone();
             }
@@ -797,8 +556,9 @@ impl Project {
             if let (Some(a), "move") = (self.source_of(i).filter(|_| k == from), w[0]) {
                 return Err(format!("{} is what {} repeats: it stays in it (array row \"{1}\" apart gives ordinary rows)", self.nodes[i].name, self.nodes[a].name));
             }
-            if let (Some(Way::Along { part, .. }), true) = (self.array_of(i).map(|a| &a.way), matches!(w[0], "place" | "turn" | "fix" | "join")) {
-                return Err(format!("{} hangs on an edge of {part}: move {part}, or the first one (\"{}\"): all members move by the same", self.nodes[i].name, self.array_of(i).map_or("", |a| a.source.as_str())));
+            if let (Some((way, (part, _))), true) = (self.array_of(i).and_then(|a| Some((&a.way, a.way.hangs()?))), matches!(w[0], "place" | "turn" | "fix" | "join")) {
+                let on = if matches!(way, Way::Wall { .. }) { "the wall" } else { "an edge" };
+                return Err(format!("{} hangs on {on} of {part}: move {part}, or the first one (\"{}\"): all members move by the same", self.nodes[i].name, self.array_of(i).map_or("", |a| a.source.as_str())));
             }
         }
         Ok(())
@@ -847,7 +607,7 @@ impl Project {
                 while let Some(a) = self.source_of(top) {
                     top = a;
                 }
-                let tied = self.nodes[top].fixed.is_some() || !self.nodes[top].joined.is_empty() || matches!(self.array_of(top).map(|a| &a.way), Some(Way::Along { .. }));
+                let tied = self.nodes[top].fixed.is_some() || !self.nodes[top].joined.is_empty() || self.array_of(top).is_some_and(|a| a.way.hangs().is_some());
                 if tied || !ways.iter().all(|w| close(w, &ways[0], num!(length.same_point.model_find))) {
                     let others: Vec<String> = parts.iter().map(|&i| self.nodes[i].name.clone()).collect();
                     let text = format!("the negative body {} stays where it is: {}", self.nodes[t].name, if tied { String::from("it is tied to another row") } else { format!("it cuts {}, and they did not move together (a copy of it for each part would follow)", others.join(" and ")) });
@@ -893,7 +653,7 @@ impl Project {
     }
 
     // the holes and cuts of every part that could not be made, before a line
-    fn problems(&self) -> HashMap<String, String> {
+    pub(super) fn problems(&self) -> HashMap<String, String> {
         self.nodes.iter().filter_map(|n| match &n.kind {
             Kind::Part(d) => Some((n.name.clone(), d.drill_problem.clone()?)),
             _ => None,
@@ -916,7 +676,7 @@ impl Project {
         }
     }
 
-    fn fault(&self, before: &HashMap<String, String>, label: &str) -> Option<String> {
+    pub(super) fn fault(&self, before: &HashMap<String, String>, label: &str) -> Option<String> {
         if let Some(t) = self.tie_trouble.iter().find(|t| t.starts_with(&format!("{label}: "))) {
             return Some(t.clone());
         }
@@ -971,6 +731,10 @@ impl Project {
                 return Some(missed_said(&mut missed, &self.nodes[i].name));
             }
             if let Some(e) = new {
+                let joined: Vec<String> = d.combined.iter().filter(|c| c.0 == 'f').map(|c| c.1.clone()).collect();
+                if let Some(who) = self.who_is_left(i, &joined) {
+                    return Some(format!("{who} cannot be joined to {}: {e}. Nothing is changed", self.nodes[i].name));
+                }
                 let who = if refused.is_empty() { String::new() } else { format!("{}: ", refused.iter().take(4).cloned().collect::<Vec<_>>().join(", ")) };
                 return Some(format!("{who}the cut of {} is refused: {e}. Nothing is changed", self.nodes[i].name));
             }
@@ -984,7 +748,7 @@ impl Project {
     }
 
     /// the body of a row in the coordinates the body of part `i` is built in (`frame`), and how exact a file says it is
-    fn tool_body(&self, r: usize, i: usize, frame: &Frame) -> Option<(Body, Option<f64>)> {
+    pub(super) fn tool_body(&self, r: usize, i: usize, frame: &Frame) -> Option<(Body, Option<f64>)> {
         let Kind::Part(d) = &self.nodes[self.owner(r)].kind else { return None };
         let part = d.part.as_ref()?;
         let of = |f: &Frame| -> Pose { ([[f.u[0], f.v[0], f.n[0]], [f.u[1], f.v[1], f.n[1]], [f.u[2], f.v[2], f.n[2]]], f.o) };
@@ -1243,8 +1007,8 @@ pub(crate) fn cut_rounded(body: &Body, tool: &Body, tolerance: f64) -> Option<Re
 
 const FORM_ARRAY: Form = Form {
     cmd: "array",
-    example: "array row Pin around axis z at 0 0 0 count 6   or   array row Pin line dx 20 dy 0 dz 0 count 4   or   array row Pin helix axis z count 24 step 20 rise 3   or   array row Pin along edge 12 of Vase count 20   or, for an array that is there,   array row Array.1 count 12   array row Array.1 skip 3 5   array row Array.1 apart   (the selected row when row is left out)",
-    names: &[("row", REST), ("line", 0), ("around", 0), ("helix", 0), ("along", 0), ("dx", 1), ("dy", 1), ("dz", 1), ("to", REST), ("line2", 0), ("count", 1), ("count2", 1), ("axis", 1), ("at", 3), ("angle", 1), ("step", 1), ("rise", 1), ("edge", 1), ("of", REST), ("from", 1), ("orient", 1), ("face", REST), ("skip", REST), ("apart", 0)],
+    example: "array row Pin around axis z at 0 0 0 count 6   or   array row Pin line dx 20 dy 0 dz 0 count 4   or   array row Pin helix axis z count 24 step 20 rise 3   or   array row Pin along edge 12 of Vase count 20   or   array row Pin along wall of Pot piece 1 count 8   or, for an array that is there,   array row Array.1 count 12   array row Array.1 skip 3 5   array row Array.1 apart   (the selected row when row is left out)",
+    names: &[("row", REST), ("line", 0), ("around", 0), ("helix", 0), ("along", 0), ("dx", 1), ("dy", 1), ("dz", 1), ("to", REST), ("line2", 0), ("count", 1), ("count2", 1), ("axis", 1), ("at", 3), ("angle", 1), ("step", 1), ("rise", 1), ("edge", 1), ("wall", 0), ("piece", 1), ("of", REST), ("from", 1), ("orient", 1), ("face", REST), ("skip", REST), ("apart", 0)],
     repeat: &["dx", "dy", "dz"],
     text: &["row", "axis", "of", "orient", "face", "skip"],
 };
@@ -1259,7 +1023,7 @@ const FORM_NEGATIVE: Form = Form {
 
 const KINDS: [&str; 4] = ["line", "around", "helix", "along"];
 /// the numbers that belong to each kind
-const OF_KIND: [&[&str]; 4] = [&["dx", "dy", "dz", "to", "line2", "count2"], &["axis", "at", "angle", "step"], &["axis", "at", "step", "rise"], &["edge", "of", "from", "to", "orient", "face"]];
+const OF_KIND: [&[&str]; 4] = [&["dx", "dy", "dz", "to", "line2", "count2"], &["axis", "at", "angle", "step"], &["axis", "at", "step", "rise"], &["edge", "wall", "piece", "of", "from", "to", "orient", "face"]];
 
 fn is_kind(p: &Pairs) -> Option<usize> {
     KINDS.iter().position(|k| p.has(k))
@@ -1301,7 +1065,7 @@ pub(crate) fn line(cmd: &str, args: &[String], c: &Ctx) -> Result<Norm, String> 
         if !p.has("count") {
             return Err(pairs::refuse(f, "count is missing: how many, the first one counted"));
         }
-        for n in match k { 2 => &["step", "rise"][..], 3 => &["edge"][..], _ => &[] } {
+        for n in match k { 2 => &["step", "rise"][..], 3 if !p.has("wall") => &["edge"][..], _ => &[] } {
             if !p.has(n) {
                 return Err(pairs::refuse(f, &format!("{n} is missing")));
             }
@@ -1310,6 +1074,12 @@ pub(crate) fn line(cmd: &str, args: &[String], c: &Ctx) -> Result<Norm, String> 
             return Err(pairs::refuse(f, "line2 dx .. dy .. dz .. and count2 go together"));
         }
         pairs::only_one(f, &p, "angle", "step")?;
+        if p.has("piece") && !p.has("wall") {
+            return Err(pairs::refuse(f, "piece is a line of the wall of a turned body: along wall piece <n>"));
+        }
+        if p.has("wall") && (p.has("edge") || p.has("face")) {
+            return Err(pairs::refuse(f, "wall (the wall line of a turned body) and edge or face: give one of them"));
+        }
     } else if p.has("apart") && more.len() > 1 {
         return Err(pairs::refuse(f, "apart stands alone"));
     }
@@ -1331,7 +1101,7 @@ pub(crate) fn line(cmd: &str, args: &[String], c: &Ctx) -> Result<Norm, String> 
         }
         Some(3) => {
             if !p.has("of") {
-                let part = c.part.clone().ok_or_else(|| pairs::refuse(f, "of is missing: the part that has the edge (no part is active)"))?;
+                let part = c.part.clone().ok_or_else(|| pairs::refuse(f, "of is missing: the part that has the edge or the wall (no part is active)"))?;
                 o.fill("of", vec![part]);
             }
             for (n, v) in [("from", "0"), ("to", "1"), ("orient", "normal")] {
@@ -1442,7 +1212,7 @@ impl Project {
             Way::Line { .. } => 0,
             Way::Around { .. } => 1,
             Way::Helix { .. } => 2,
-            Way::Along { .. } => 3,
+            Way::Along { .. } | Way::Wall { .. } => 3,
         };
         if let Some(n) = p.items.iter().map(|i| i.0).find(|n| !matches!(*n, "row" | "count" | "skip") && !KINDS.contains(n) && !OF_KIND[kind].contains(n)) {
             return Err(format!("array: {n} does not go with an array of the kind {} (it takes count, skip, {})", KINDS[kind], OF_KIND[kind].join(", ")));
@@ -1505,32 +1275,13 @@ impl Project {
                 }
             }
             Way::Along { part, edge, edges, from, to, normal, face } => {
-                if let Some(v) = p.get("of") {
-                    let j = self.find(v[0].trim_matches('"'))?;
-                    if !matches!(self.nodes[self.owner(j)].kind, Kind::Part(_)) || self.is_sketch(j) {
-                        return Err(format!("array: {} is not a part: an edge belongs to a part", self.nodes[j].name));
-                    }
-                    *part = self.nodes[j].name.clone();
+                if p.has("wall") || p.has("piece") {
+                    return Err(format!("array: it stands along an edge of {part}, not on the wall line of a turned body: wall and piece do not go with it. Make a new array for that"));
                 }
+                self.along_numbers(p, a.count, part, (from, to), normal)?;
                 if let Some(v) = p.one("edge") {
                     let e = v.parse::<u32>().map_err(|_| format!("array: edge takes the number of an edge (the word edges lists them), not {v}"))?;
                     *edge = Pick::Edge(e, None);
-                }
-                *from = number(p, "from").unwrap_or(*from);
-                if let Some(v) = p.get("to") {
-                    if v.len() != 1 {
-                        return Err(String::from("array: along an edge, to is one number from 0 to 1"));
-                    }
-                    *to = pairs::value(&v[0]);
-                }
-                if !(0.0..=1.0).contains(from) || !(0.0..=1.0).contains(to) || (a.count > 1 && from == to) {
-                    return Err(String::from("array: from and to are two different places on the edge, 0 its start and 1 its end"));
-                }
-                match p.one("orient") {
-                    Some("normal") => *normal = true,
-                    Some("keep") => *normal = false,
-                    Some(v) => return Err(format!("array: orient is normal or keep, not {v}")),
-                    None => {}
                 }
                 if let Some(v) = p.get("face") {
                     let words = if v.len() == 1 { vec![String::from("face"), v[0].clone()] } else { v.clone() };
@@ -1538,9 +1289,18 @@ impl Project {
                     *face = Some(FaceWord::two(&[&words[..], &words[..]].concat()).map_err(|_| String::from("array: face takes the name the word edges gives it: face 1 top, face 1 side 0, or a number: face 5"))?[0].clone());
                 }
                 if p.has("of") || p.has("edge") {
-                    let j = self.at_label(part).ok_or(format!("the part {part} is not there"))?;
-                    let Kind::Part(d) = &self.nodes[self.owner(j)].kind else { return Err(format!("{part} is not a part")) };
-                    *edges = d.bare_body()?.0.edges.len();
+                    *edges = self.hung_on(part)?.1.bare_body()?.0.edges.len();
+                }
+            }
+            Way::Wall { part, piece, from, to, normal } => {
+                if p.has("edge") || p.has("face") {
+                    return Err(format!("array: it stands on the wall line of {part}, not along an edge: edge and face do not go with it. Make a new array for that"));
+                }
+                self.along_numbers(p, a.count, part, (from, to), normal)?;
+                match p.one("piece") {
+                    Some(v) => *piece = v.parse().map_err(|_| format!("array: piece takes the number of a line of the sketch the body was turned from, not {v}"))?,
+                    None if p.has("wall") => *piece = Wall::of(self.hung_on(part)?.1)?.only()?,
+                    None => {}
                 }
             }
         }
@@ -1559,6 +1319,34 @@ impl Project {
                 }
             }
             a.skip = skip;
+        }
+        Ok(())
+    }
+
+    /// the numbers an array along an edge and one along a wall have in common: whose it is, from where to where, how the members turn
+    fn along_numbers(&self, p: &Pairs, count: usize, part: &mut String, (from, to): (&mut f64, &mut f64), normal: &mut bool) -> Result<(), String> {
+        if let Some(v) = p.get("of") {
+            let j = self.find(v[0].trim_matches('"'))?;
+            if !matches!(self.nodes[self.owner(j)].kind, Kind::Part(_)) || self.is_sketch(j) {
+                return Err(format!("array: {} is not a part: an edge or a wall belongs to a part", self.nodes[j].name));
+            }
+            *part = self.nodes[j].name.clone();
+        }
+        *from = number(p, "from").unwrap_or(*from);
+        if let Some(v) = p.get("to") {
+            if v.len() != 1 {
+                return Err(String::from("array: along an edge or a wall, to is one number from 0 to 1"));
+            }
+            *to = pairs::value(&v[0]);
+        }
+        if !(0.0..=1.0).contains(from) || !(0.0..=1.0).contains(to) || (count > 1 && from == to) {
+            return Err(String::from("array: from and to are two different places on the edge or the wall, 0 its start and 1 its end"));
+        }
+        match p.one("orient") {
+            Some("normal") => *normal = true,
+            Some("keep") => *normal = false,
+            Some(v) => return Err(format!("array: orient is normal or keep, not {v}")),
+            None => {}
         }
         Ok(())
     }
@@ -1602,15 +1390,15 @@ impl Project {
         }
         let zero = [0.0; 3];
         let a = self.array_begun(i, kind, &p)?;
-        let along = match &a.way {
-            Way::Along { part, normal, .. } => {
+        let along = match a.way.hangs() {
+            Some((part, normal)) => {
                 let j = self.at_label(part).unwrap_or(i);
                 if j == i || self.lies_in(j, i) || self.owner(j) == self.owner(i) {
-                    return Err(format!("array: {part} is the thing that is repeated: the edge belongs to another part"));
+                    return Err(format!("array: {part} is the thing that is repeated: the edge or the wall belongs to another part"));
                 }
-                Some(*normal)
+                Some(normal)
             }
-            _ => None,
+            None => None,
         };
         // the row of the array stands on the origin of space, so that its numbers are those of space; the
         // source goes into it and stays where it is
@@ -1655,6 +1443,7 @@ impl Project {
             0 => Way::Line { by: zero, whole: false, second: None },
             1 => Way::Around { axis: 2, at: zero, angle: 360.0, step: false },
             2 => Way::Helix { axis: 2, at: zero, step: 0.0, rise: 0.0 },
+            _ if p.has("wall") => Way::Wall { part: String::new(), piece: 0, from: 0.0, to: 1.0, normal: true },
             _ => Way::Along { part: String::new(), edge: Pick::Edge(0, None), edges: 0, from: 0.0, to: 1.0, normal: true, face: None },
         };
         let mut a = Array { source: self.nodes[i].name.clone(), way, count: 1, skip: BTreeSet::new(), labels: BTreeMap::new(), first: (ID, zero) };
@@ -1725,6 +1514,9 @@ impl Project {
         self.settle();
         let Some(a) = self.array_of(i).cloned() else { return Err(String::from("not an array")) };
         let label = self.nodes[i].name.clone();
+        if let Some(n) = self.nodes.iter().find(|n| n.kind.part().is_some_and(|d| d.combined.iter().any(|c| c.0 == 'm' && c.1 == label))) {
+            return Err(format!("{label} is what {0} has in common with, all of it together: make that a step of {0} first (apply row \"{0}\"), or take it back (combine row \"{0}\")", n.name));
+        }
         // what cuts (or is fused to) each part, with the rows in the source that repeat it there
         let inside: BTreeSet<String> = self.at_label(&a.source).map(|s| self.rows_from(s)).unwrap_or_default().into_iter().map(|r| self.nodes[r].name.clone()).collect();
         let tools: HashMap<usize, Vec<(char, String, Vec<String>)>> = self.nodes.iter().enumerate().filter_map(|(c, n)| match &n.kind {
@@ -1809,7 +1601,7 @@ impl Project {
         self.arrays().into_iter().filter(|&a| !gone[a]).filter(|&a| {
             let Some(it) = self.array_of(a) else { return false };
             let lost = |l: &String| self.at_label(l).is_some_and(|r| gone[r]);
-            lost(&it.source) || matches!(&it.way, Way::Along { part, .. } if lost(part))
+            lost(&it.source) || it.way.hangs().is_some_and(|h| lost(h.0))
         }).collect()
     }
 
@@ -1851,6 +1643,13 @@ impl Project {
             if rows.iter().any(|&r| self.array_of(r).is_none() && !self.arrays_losing(r).is_empty()) {
                 return Ok((format!("{canon} apart"), None));
             }
+        }
+        // the line of the wall that is meant is written out
+        if canon.starts_with("array ") && pairs::has_word(canon, "wall") && !pairs::has_word(canon, "piece") {
+            let part = pairs::word_value(canon, "of").unwrap_or_default();
+            let piece = Wall::of(self.hung_on(&self.nodes[self.find(part.trim_matches('"'))?].name)?.1)?.only()?;
+            let line = pairs::tokens(canon).into_iter().map(|w| if w == "wall" { format!("wall piece {piece}") } else { w }).collect::<Vec<_>>().join(" ");
+            return Ok((line, Some(format!("piece {piece}"))));
         }
         if !canon.starts_with("negative hole ") || pairs::has_word(canon, "at") && pairs::has_word(canon, "normal") {
             return Ok((canon.to_string(), None));
@@ -1918,25 +1717,7 @@ impl Project {
         if !matches!(self.nodes[part].kind, Kind::Part(_)) || self.is_sketch(part) {
             return Err(format!("negative: {name} is not a part"));
         }
-        // an array: what it repeats (the members come along); an assembly: every part in it
-        let mut rows: Vec<usize> = vec![];
-        for &t in tools {
-            let mut open = vec![t];
-            while let Some(r) = open.pop() {
-                if let Some((a, n)) = self.member_of(r) {
-                    return Err(format!("negative: {} is member {n} of {}: name the array, all its members cut then", self.nodes[r].name, self.nodes[a].name));
-                }
-                match &self.nodes[r].kind {
-                    Kind::Array(a) => open.extend(self.at_label(&a.source)),
-                    Kind::Assembly => open.extend((0..self.nodes.len()).rev().filter(|&c| self.nodes[c].parent == Some(r) && !self.is_sketch(c))),
-                    _ if self.is_sketch(r) => return Err(format!("negative: {} is a sketch: pull it first", self.nodes[r].name)),
-                    _ => rows.push(r),
-                }
-            }
-        }
-        if rows.is_empty() {
-            return Err(String::from("negative: there is no part in it"));
-        }
+        let rows = self.opened("negative", tools)?;
         for &r in &rows {
             let tool = self.nodes[r].name.clone();
             if self.owner(r) == part {

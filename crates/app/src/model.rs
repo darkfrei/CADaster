@@ -983,6 +983,8 @@ pub struct Cut {
     pub tools_failed: bool,
     /// the tools (their numbers in the list) that do not reach the body at all
     pub idle: Vec<usize>,
+    /// those that were refused, and those of a fuse that lie wholly in what is there
+    pub tried: crate::combining::Tried,
 }
 
 /// cuts out, fuses on or crosses the bodies of other parts, then cuts the holes of the
@@ -990,13 +992,15 @@ pub struct Cut {
 /// then every result is checked before it is taken. `quality` is that of the triangles; `general`: what the
 /// older ways refuse goes to the general one (combining.rs)
 pub(crate) fn cut_by_others(body: &mut kernel::Body, frame: &Frame, tools: &[Tool], drills: &[Drill], read: bool, quality: [f64; 2], general: bool) -> Cut {
-    let (mut not_cut, mut changed, mut any, mut idle) = (None, false, false, vec![]);
+    let (mut not_cut, mut changed, mut any, mut idle, mut went) = (None, false, false, vec![], crate::combining::Tried::default());
     // (two models with different precisions of zero: built_with.rs)
     let meeting = crate::built_with::meeting();
     let bare = tools.iter().any(|t| t.0 == 'c').then(|| body.clone());
     // what is done one after the other: a number in the list of tools, and the tool (or what is left of it)
     let mut next: VecDeque<(usize, char, Cow<kernel::Body>)> = tools.iter().enumerate().map(|(k, t)| (k, t.0, Cow::Borrowed(&t.1))).collect();
     let mut tried = false;
+    // a run of tools that are joined: the body before it, and is there another way to try when one of them is refused
+    let mut fused: Option<kernel::Body> = None;
     while let Some((k, how, _)) = next.front().map(|x| (x.0, x.1, ())) {
         // tools that cut and follow each other: all in one pass (combining.rs); so for tools that are joined; what is common, one by one
         let run = match general && !tried {
@@ -1004,6 +1008,11 @@ pub(crate) fn cut_by_others(body: &mut kernel::Body, frame: &Frame, tools: &[Too
             true => next.iter().take_while(|t| t.1 == how).count(),
             false => 0,
         };
+        if how != 'f' {
+            fused = None;
+        } else if fused.is_none() && general {
+            fused = Some(body.clone());
+        }
         if run > 0 && crate::combining::goes_at_once(body, &next.iter().take(run).map(|t| &*t.2).collect::<Vec<_>>(), read || any) {
             let of: Vec<(usize, char, Cow<kernel::Body>)> = next.drain(..run).collect();
             // (each solid of a tool by itself)
@@ -1018,6 +1027,9 @@ pub(crate) fn cut_by_others(body: &mut kernel::Body, frame: &Frame, tools: &[Too
                 let alone = !solids.iter().enumerate().any(|(j, s)| s.0 == at && j != i);
                 if how == 'c' && made.idle.contains(&i) && alone && bare.as_ref().and_then(|b| crate::combining::meet(b, &solids[i].1)) == Some(false) {
                     idle.push(at);
+                }
+                if how == 'f' && made.idle.contains(&i) && alone {
+                    went.nothing.push(at);
                 }
             }
             if made.left.len() < solids.len() {
@@ -1042,9 +1054,26 @@ pub(crate) fn cut_by_others(body: &mut kernel::Body, frame: &Frame, tools: &[Too
                 if *how == 'c' && crate::times::of("same_size", || crate::combining::same_size(body, &b)) && bare.as_ref().and_then(|b| crate::combining::meet(b, tool)) == Some(false) {
                     idle.push(k);
                 }
+                if *how == 'f' && crate::combining::same_size(body, &b) {
+                    went.nothing.push(k);
+                }
                 (*body, changed, any) = (b, true, any || g);
             }
-            Err(e) => not_cut = crate::combining::both(not_cut, Some(e)),
+            Err(e) => {
+                // (all of the run once more, those first joined that lie flush with each other)
+                if let Some(before) = fused.take().filter(|_| *how == 'f' && went.left.is_empty()) {
+                    let all: Vec<&kernel::Body> = tools.iter().filter(|t| t.0 == 'f').map(|t| &t.1).collect();
+                    let one_run = tools.iter().skip_while(|t| t.0 != 'f').skip_while(|t| t.0 == 'f').all(|t| t.0 != 'f');
+                    if let Some(b) = Some(all).filter(|a| one_run && a.len() > 1).and_then(|all| crate::combining::joined_in_clusters(&before, &all)) {
+                        (*body, changed, any) = (b, true, true);
+                        next.retain(|t| t.1 != 'f');
+                        tried = false;
+                        continue;
+                    }
+                }
+                not_cut = crate::combining::both(not_cut, Some(e));
+                went.left.push(k);
+            }
         }
     }
     drop(meeting);
@@ -1089,7 +1118,7 @@ pub(crate) fn cut_by_others(body: &mut kernel::Body, frame: &Frame, tools: &[Too
             Err(e) => not_cut = crate::combining::both(not_cut, Some(e)),
         }
     }
-    Cut { holes, not_cut, changed, general: any, whole, tools_failed, idle }
+    Cut { holes, not_cut, changed, general: any, whole, tools_failed, idle, tried: went }
 }
 
 /// the body its own steps make, in the coordinates of the plane it is built on, that plane, and
@@ -1409,6 +1438,7 @@ fn build_as(shapes: &[Shape], name: &str, quality: [f64; 2], drills: &[Drill], t
     let curved = crate::doc::curved(shapes, &body);
     let made = cut_by_others(&mut body, frame, tools, drills, curved || tools.iter().any(|t| t.2.is_some()), quality, general);
     let (holes, not_cut) = (made.holes, made.not_cut);
+    notes.tried = made.tried;
     let flat = match (first.how, &first.profile, first.sheet) {
         (How::Sheet, Some(p), Some(sh)) if first.screw[0] == 0.0 => bent_profile(p, sh).ok().map(|(_, width, bends)| Flat { sheet: sh, width, length: first.height, bends }),
         _ => None,

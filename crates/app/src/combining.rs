@@ -112,6 +112,57 @@ fn reaches_free_form(a: &Body, tool: &Body) -> bool {
     })
 }
 
+type Reach = (V3, V3);
+/// the box round the triangles of a body. None: it cannot be meshed
+pub(crate) fn boxed(b: &Body) -> Option<Reach> {
+    let m = b.mesh_checked(num!(mesh.chord.model_reaches_free_form)).ok()?;
+    Some(m.points.iter().fold(([f64::MAX; 3], [f64::MIN; 3]), |r, p| ([0, 1, 2].map(|k| r.0[k].min(p[k])), [0, 1, 2].map(|k| r.1[k].max(p[k])))))
+}
+/// do these boxes say that the two bodies stand clear of each other
+pub(crate) fn clear(a: &Option<Reach>, b: &Option<Reach>) -> bool {
+    let room = num!(length.margin.model_reaches_free_form);
+    matches!((a, b), (Some(a), Some(b)) if (0..3).any(|k| a.1[k] + room < b.0[k] || b.1[k] + room < a.0[k]))
+}
+
+/// bodies that touch or go through each other made one, the others left as they are: so few bodies as they hang together in
+pub(crate) fn clusters(bodies: Vec<Body>) -> Vec<Body> {
+    let mut out: Vec<(Body, Option<Reach>)> = vec![];
+    for b in bodies {
+        let reach = boxed(&b);
+        let mut one = (b, reach);
+        // (it may join two that did not touch until now: those are looked at again)
+        let mut k = 0;
+        while k < out.len() {
+            let joined = (!clear(&out[k].1, &one.1)).then(|| crate::once::combined_once(&out[k].0, &one.0, 'f', true, [0.0, num!(mesh.chord.model_next_body)], true).ok()).flatten();
+            match joined {
+                Some((made, _)) => {
+                    out.remove(k);
+                    let reach = boxed(&made);
+                    (one, k) = ((made, reach), 0);
+                }
+                None => k += 1,
+            }
+        }
+        out.push(one);
+    }
+    out.into_iter().map(|x| x.0).collect()
+}
+
+/// tools that are joined to `a` and could not be, one after the other: those that lie flush with each other are made one first (a half
+/// element and its mirror image, whose common face would end in the wall of the part), then all are joined. None: that does not go either
+pub(crate) fn joined_in_clusters(a: &Body, tools: &[&Body]) -> Option<Body> {
+    let all = clusters(tools.iter().map(|t| (*t).clone()).collect());
+    if all.len() == tools.len() {
+        return None;
+    }
+    let made = crate::once::cut_once(a, &all, 'f');
+    let mut body = (*made.made).clone();
+    for &k in &made.left {
+        body = crate::once::combined_once(&body, &all[k], 'f', true, [0.0, num!(mesh.chord.model_next_body)], true).ok()?.0;
+    }
+    Some(body)
+}
+
 /// two problems of one part as one text
 pub(crate) fn both(a: Option<String>, b: Option<String>) -> Option<String> {
     match (a, b) {
@@ -161,6 +212,15 @@ pub(crate) struct Notes {
     pub met: bool,
     /// pulls whose sides meet in a ridge or a point: the step, and the height where
     pub closed: Vec<(usize, f64)>,
+    /// how the bodies that others gave it went. Not kept in a file: it is asked right after the line that brought them
+    pub tried: Tried,
+}
+
+/// the tools of a part by their numbers in the list: those that could not be cut, joined or crossed, and those of a fuse that added nothing
+#[derive(Clone, Default, Debug, PartialEq)]
+pub(crate) struct Tried {
+    pub left: Vec<usize>,
+    pub nothing: Vec<usize>,
 }
 
 impl Notes {
@@ -553,9 +613,9 @@ impl Project {
             Kind::Part(d) => self.words_of(self.owner(i)).material.is_none() && !d.on_file() && !crate::addons::library::protected(d) && d.combined.is_empty() && d.part.as_ref().is_none_or(|p| p.holes == 0),
             _ => false,
         };
-        let cuts: Vec<usize> = self.nodes.iter().filter_map(|n| n.kind.part()).flat_map(|d| &d.combined).filter(|c| c.0 == 'c').filter_map(|c| self.at_label(&c.1)).filter(|i| cutting(*i)).collect();
-        let source = |i: usize| self.member_of(i).and_then(|(a, _)| self.array_of(a)).and_then(|a| self.at_label(&a.source));
-        (0..self.nodes.len()).filter(|&i| matches!(self.nodes[i].kind, Kind::Part(_) | Kind::Instance(_)) && !self.is_sketch(i)).filter(|&i| negatives.contains(&self.owner(i)) || cuts.contains(&i) || source(i).is_some_and(|s| cuts.contains(&s))).collect()
+        // (with the members that repeat them, in arrays of arrays too)
+        let cuts: Vec<usize> = self.nodes.iter().enumerate().filter_map(|(p, n)| Some((p, n.kind.part()?))).flat_map(|(p, d)| d.combined.iter().filter(|c| c.0 == 'c').filter_map(|c| self.at_label(&c.1)).filter(|i| cutting(*i)).flat_map(|i| self.twins(i, p)).collect::<Vec<_>>()).collect();
+        (0..self.nodes.len()).filter(|&i| matches!(self.nodes[i].kind, Kind::Part(_) | Kind::Instance(_)) && !self.is_sketch(i)).filter(|&i| negatives.contains(&self.owner(i)) || cuts.contains(&i)).collect()
     }
 
     /// did the line do what its words say to the part? Not asked while the lines of a file are run again: what an older
@@ -596,12 +656,38 @@ impl Project {
         out
     }
 
+    /// what an export leaves out (`tools`), for an export of this row: nothing when the row holds tools only. Who names such a row wants them
+    pub(crate) fn left_beside(&self, node: Option<usize>, tools: Vec<usize>) -> Vec<usize> {
+        match node {
+            Some(n) if self.bodies_in(n).iter().all(|r| tools.contains(r)) => vec![],
+            _ => tools,
+        }
+    }
+
+    /// is this the row that the array `top`, which is exported by its name, repeats: a fuse by the name of that row has hidden it alone
+    pub(crate) fn first_of(&self, top: usize, i: usize) -> bool {
+        self.source_of(i) == Some(top)
+    }
+
+    /// the bodies that an export of an assembly or an array writes: those that are not hidden in it (it may be out of sight itself)
+    pub(crate) fn written_in(&self, top: usize, tools: &[usize]) -> Vec<usize> {
+        let shown = |mut i: usize| loop {
+            match self.nodes[i].parent {
+                _ if i == top => return true,
+                Some(p) if self.nodes[i].shown || self.first_of(top, i) => i = p,
+                _ => return false,
+            }
+        };
+        let without = self.left_beside(Some(top), tools.to_vec());
+        self.bodies_in(top).into_iter().filter(|&i| shown(i) && !without.contains(&i)).collect()
+    }
+
     /// the rows that an export of this row (None: the whole project) writes
     fn written_rows(&self, node: Option<usize>, without: &[usize]) -> Vec<usize> {
         let part = |i: usize| matches!(self.nodes[i].kind, Kind::Part(_) | Kind::Instance(_) | Kind::Sharer(_));
         match node {
             Some(n) if part(n) => vec![n],
-            Some(n) => self.parts_in(n).into_iter().filter(|i| self.visible(*i) && !without.contains(i)).collect(),
+            Some(n) => self.written_in(n, without),
             None => (0..self.nodes.len()).filter(|i| part(*i) && self.visible(*i) && !without.contains(i)).collect(),
         }
     }
@@ -645,7 +731,7 @@ impl App {
         if node.is_some_and(|n| matches!(self.project.nodes[n].kind, Kind::Part(_) | Kind::Instance(_))) {
             return None;
         }
-        let names: Vec<String> = self.not_exported().into_iter().filter(|&i| self.project.visible(i) && within(i)).map(|i| self.project.name_of(i)).collect();
+        let names: Vec<String> = self.project.left_beside(node, self.not_exported()).into_iter().filter(|&i| self.project.visible(i) && within(i)).map(|i| self.project.name_of(i)).collect();
         let more = if names.len() > 6 { format!(" and {} more", names.len() - 6) } else { String::new() };
         (!names.is_empty()).then(|| format!("left out, because they only take material away: {}{more} (set export.tools on writes them too; step file ... row <name> writes one)", names.iter().take(6).cloned().collect::<Vec<_>>().join(", ")))
     }

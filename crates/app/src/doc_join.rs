@@ -53,6 +53,16 @@ impl Doc {
         Ok(first)
     }
 
+    /// how the tools of this part went when its body was made
+    pub(crate) fn tools_tried(&self) -> Option<&crate::combining::Tried> {
+        self.part.as_ref().map(|p| &p.notes.tried)
+    }
+
+    /// the places in the list of tools that belong to this label
+    pub(crate) fn places_of_tool(&self, how: char, label: &str) -> Vec<usize> {
+        (0..self.tools.len()).filter(|&k| self.tools[k].0 == how && self.tool_names.get(k).is_some_and(|n| n == label)).collect()
+    }
+
     /// the points of a sketch where tools may stand: its marks, or without marks the middles of its circles; with the normal
     pub(crate) fn points_for_tools(&self) -> Vec<([f64; 3], [f64; 3])> {
         let f = self.frame_of(0);

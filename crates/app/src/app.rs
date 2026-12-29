@@ -3823,7 +3823,7 @@ impl App {
                 } else {
                     let node = self.project.leader(node);
                     let warning = self.export_gate(Some(node), anyway)?;
-                    let text = crate::step_paint::step_text(&self.project, node, &self.lib, &self.set, &self.project.nodes[node].name).ok_or("step: the row has no body")?;
+                    let text = crate::stepasm::of_row(self, node).map_err(|e| format!("step: {e}"))?;
                     crate::show::write(&file, &text).map_err(|e| format!("{file}: {e}"))?;
                     self.note = crate::export_said::step(&file, &self.project.nodes[node].name, &text) + &warning.map_or(String::new(), |w| format!("   ! {w}"));
                     self.say_thread(Some(node), false);

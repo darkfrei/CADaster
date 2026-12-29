@@ -29,7 +29,7 @@ BODY
   body:revolve { name = "Knob" }     round the line x = 0 of the sketch (its y axis): draw at x >= 0
   body:rod { from = {0, 0, 0}, to = {30, 0, 40}, diameter = 10, inner_diameter = 6 }     a rod or a tube
   body:loft { through = {s1, s2} }     body:sweep { profile = s1, along = {"sketch", row = s2} }     (s1, s2: handles of sketches)
-  body:cut { row = a, tool = b }     body:fuse { row = a, tool = b }     body:common { row = a, tool = b }     b changes a and goes on belonging to it
+  body:cut { row = a, tool = b }     body:fuse { row = a, tool = b }     body:common { row = a, tool = b }     b changes a and goes on belonging to it; b may be an array or an assembly
   negative:hole { row = plate, diameter = 6, depth = 12, at = {35, 0, 10}, normal = {0, 0, 1}, mouth = {"countersink", diameter = 12, angle = 90} }
      at: the middle of its mouth; normal: the way OUT of the hole; through = true instead of depth; other mouths: {"counterbore", diameter, depth}, {"chamfer", size}
   body:fillet { row = a, radius = 3, edges = {4, 5} }     body:chamfer { row = a, size = 1, edges = {7} }
@@ -37,9 +37,10 @@ BODY
      body:edges { row = a } returns a list; each: id, kind ("line", "circle", ...), length, from, to, center, radius, side ("outer", "inner")
   body:shell { row = a, thickness = 2, open = {"near", at = {20, 10, 15}} }     hollow; the face near this point gets no wall
 ROWS (parts, sketches, assemblies)
-  row:place { row = a, by = {0, 15, 40} }     moves it by this way     row:turn { row = a, axis = "z", angle = 90 }     row:mirror { row = a, plane = "yz" }
+  row:place { row = a, by = {0, 15, 40} }     moves it by this way     row:turn { row = a, axis = "z", angle = 90 }     row:mirror { row = a, plane = "yz" } (copy = true: a stays, its mirror image is returned)
   row:copy { row = a }     row:instance { row = a } (follows every change of a)     row:rename { row = a, name = "Leg" }     row:color { row = a, color = "#c04020" }     row:delete { row = a }
   array:line { row = a, by = {20, 0, 0}, count = 4 }     array:around { row = a, axis = "z", count = 6 }     count: with the first one
+     array:along { row = a, wall = true, of = pot, count = 5 }     up the wall of a turned body
   assembly:new { name = "Frame" }  new things go into it, until row:activate_top {}     row:move { row = {a, b}, into = frame }
   A thing of the project that has no handle is named by its label in quotes: row = "Part.1". A name gets a number: name = "Plate" makes "Plate.1"; plate.name says it.
 READY THINGS

@@ -1280,3 +1280,19 @@ Settings: `view.glide_seconds` (0.3; 0: the view jumps). The program itself writ
 
 No new command words and no new keys.
 
+## Added in 0.0.111 (an array up a wall, many tools in one fuse, a mirrored copy)
+
+| Form | What it does |
+|---|---|
+| `array [row <row>] along wall [of <turned part>] [piece <n>] count <n> [from <0..1>] [to <0..1>] [orient normal\|keep]` | up the wall line of a body made by `revolve`: the outline it was turned from without what lies on the axis. It runs up the axis (a floor or a rim: outwards). `piece`: the number of a line of that sketch; left out: the only line that is no floor and no rim (written into the log). Otherwise as along an edge. `array row <array> piece <n>`: another line |
+| `cut`, `fuse`, `common ... <tool>` | the tool: a part, an instance, an array (all its members) or an assembly (every part in it). `common` with several bodies is what the part has in common with all of them together, which must hang together |
+| `mirror plane xy\|xz\|yz [row <row>] copy` | the row stays, its mirror image stands beside it: a copy of its own that follows nothing. A part, an instance or an assembly. Refused: an array (mirror what it repeats), a part with a live cut by a tool outside (`apply` first) |
+| `step file <path> row <row>`, `stl file <path> row <row>` | the row may be an array or an assembly |
+| `view fit all` | everything that is shown |
+
+Code form: `array:along { row = "Pair.1", wall = true, piece = 1, of = "Pot.1", count = 4, cover = {0.1, 0.8} }`, `array:change { row =
+"Array.1", piece = 2 }`, `body:fuse { row = "Pot.1", tool = "Array.2" }`, `row:mirror { row = "Half.1", plane = "xz", copy = true }`,
+`view:fit { all = true }`.
+
+Example (run): `part name Pot; sketch xz; poly points 0 0 30 0 40 60 0 60; revolve; activate root; assembly name Pair; part name Half; sketch xy; poly points 1 0 9 0 4 3; extrude height 4; place row Half dz -1.5; mirror plane xz row Half copy; array row Pair along wall of Pot count 4 from 0.1 to 0.8; array row Array.1 around axis z count 8; fuse row Pot with Array.2; list`
+

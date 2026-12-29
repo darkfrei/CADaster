@@ -2,6 +2,33 @@
 
 All notable changes to CADaster, newest version first. Russian version: [CHANGELOG.ru.md](CHANGELOG.ru.md).
 
+## 0.0.111
+
+A relief from elements: what stood in the way of the owner's way to it.
+
+### Added
+- An array up the wall of a turned body: `array row Drop along wall of Pot count 5` stands the members on the wall of a body made by
+  `revolve`; no edge and no helper part is needed. Lines and arcs of the outline that run on smoothly are one line; where it has corners,
+  `piece <n>` says which (the refusal lists them).
+- `fuse`, `cut` and `common` take an array or an assembly as the tool: every body in it with all its repeats, in one step and one undo.
+  The answer and `list` say how many bodies it were. A body that hangs in the air, adds nothing or cannot be joined refuses the whole line
+  and is named.
+- A mirrored copy in one word: `mirror plane xz row A copy`. The original stays; for a part, an instance and an assembly. It is a copy of
+  its own: later changes of the original do not reach it.
+- `view fit all`: everything that is shown into the window, whichever part is active. Also in the list beside the button Fit.
+
+### Changed
+- A fuse with a part that an array repeats says so: "fused with Pin.1 and its 5 repeats" (it always took them along).
+- Elements that lie flush with each other (a half and its mirror image) are joined with each other first where the wall would refuse them
+  one after the other.
+- `stepall` (and `step file` of an assembly) counts things and shapes: "23 things (4 different shapes)".
+- "Save STEP" of an assembly that was moved writes it where it stands now (as STL did), not where it stood before the move.
+- With `export.tools off` the members of an array of arrays that cut are left out of `stepall` and `stlall`, like those of one array.
+
+### Fixed
+- `step file` and `stl file` refused a row that is an array or an assembly ("the row has no body"): they write all its bodies, instances
+  too, where they stand in the project.
+
 ## 0.0.110
 
 Inside only: the shared geometry library of the kernel, second part.

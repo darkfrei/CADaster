@@ -591,7 +591,7 @@ mod of_program {
     inner_enum!(Counter { 0 Ratio(w), 1 Law(p) });
     inner_fields!(Kept { kind, count, drawn, size, depth, inner, round, height, radius, twist, between, wall, floor, tolerance } + { counter = None, pair = true, apart = None });
     inner_fields!(Read { faces, edges, paint, volume, area, boxed, uncertainty });
-    inner_enum!(Way { 0 Line { by, whole, second }, 1 Around { axis, at, angle, step }, 2 Helix { axis, at, step, rise }, 3 Along { part, edge, edges, from, to, normal, face } });
+    inner_enum!(Way { 0 Line { by, whole, second }, 1 Around { axis, at, angle, step }, 2 Helix { axis, at, step, rise }, 3 Along { part, edge, edges, from, to, normal, face }, 4 Wall { part, piece, from, to, normal } });
     inner_enum!(Kind { 0 Assembly, 1 Part(d), 2 Instance(n), 3 Array(a), 4 Sharer(n), 5 Mesh(u) });
     inner_fields!(Node { name, parent, kind, shown, shift, turn, fixed, joined, folder, item });
 }
@@ -692,7 +692,7 @@ impl Inner for crate::model::Part {
         let (tools_failed, idle): (bool, Vec<usize>) = Inner::take(r)?;
         let (own, over): (Vec<(usize, String)>, Vec<usize>) = Inner::take(r)?;
         let closed: Vec<(usize, f64)> = if closes { Inner::take(r)? } else { vec![] };
-        let notes = crate::combining::Notes { idle: own, over, met: false, closed };
+        let notes = crate::combining::Notes { idle: own, over, met: false, closed, ..Default::default() };
         let undrilled: Option<Arc<kernel::Body>> = Inner::take(r)?;
         // (a body the kernel made no triangles of is drawn as its box: the six sides of a box are no faces of it)
         let boxed = read.as_ref().is_some_and(|r| r.boxed.is_some());

@@ -580,6 +580,10 @@ impl Project {
             for t in d.combined.iter().filter_map(|c| self.at_label(&c.1)) {
                 v.extend(self.twins(t, i));
                 v.insert(t);
+                // (what is common with an array or an assembly)
+                if self.holds_many(t) {
+                    v.extend(self.bodies_in(t));
+                }
             }
         }
         // (a bolt that is used to cut is still bought)
@@ -659,7 +663,7 @@ impl Project {
         let row = match w.first().copied() {
             Some("cut" | "fuse" | "common") => named(self, w.get(1).copied()),
             Some("combine") => named(self, w.get(1).copied()).filter(|&i| self.doc_at(i).is_some_and(|d| !d.combined.is_empty())),
-            Some("mirror" | "lay") => named(self, w.get(2).copied()),
+            Some("mirror" | "lay") => named(self, w.get(2).copied()).filter(|_| w.get(3) != Some(&"copy")),
             Some("standard" | "threadform") => of_word(self, "row"),
             Some("negative") => of_word(self, "of"),
             Some("shiftface") => of_word(self, "row"),

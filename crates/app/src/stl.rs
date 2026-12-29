@@ -224,7 +224,7 @@ pub fn write_said(project: &Project, node: Option<usize>, o: &Options) -> Result
     let alone = node.filter(|n| matches!(project.nodes[*n].kind, Kind::Part(_) | Kind::Instance(_) | Kind::Sharer(_)));
     let rows: Vec<usize> = match (alone, node) {
         (Some(n), _) => vec![n],
-        (None, Some(n)) => project.parts_in(n).into_iter().filter(|i| project.visible(*i) && !o.without.contains(i)).collect(),
+        (None, Some(n)) => project.written_in(n, &o.without),
         (None, None) => (0..project.nodes.len()).filter(|i| matches!(project.nodes[*i].kind, Kind::Part(_) | Kind::Instance(_) | Kind::Sharer(_)) && project.visible(*i) && !o.without.contains(i)).collect(),
     };
     // (a body that stands at several places is laid out once)
@@ -342,10 +342,9 @@ impl App {
     pub(crate) fn save_step_any(&mut self, node: Option<usize>, path: &std::path::Path, anyway: bool) {
         let node = node.map(|n| self.project.leader(n));
         let Some(warning) = self.may_export(node, anyway) else { return };
-        let name = node.map_or(String::from("Project"), |n| self.project.nodes[n].name.clone());
         let text = match node {
-            Some(n) if self.project.doc_at(n).is_some() => crate::step_paint::step_text(&self.project, n, &self.lib, &self.set, &name).ok_or(String::from("no body here yet (Extrude first)")),
-            _ => crate::stepasm::write(&self.project, &self.lib, &self.set, node, &name, &self.export_turn()),
+            Some(n) => crate::stepasm::of_row(self, n),
+            None => crate::stepasm::write(&self.project, &self.lib, &self.set, None, "Project", &self.export_turn()),
         };
         self.note = match text.and_then(|t| crate::show::write(path, t).map_err(|e| e.to_string())) {
             Ok(()) => format!("saved {}{warning}", path.display()),

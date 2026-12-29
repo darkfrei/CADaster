@@ -735,6 +735,7 @@ pub fn build(read: &ReadPart, frame: &Frame, shapes: &[Shape], quality: [f64; 2]
     }
     let made = crate::model::cut_by_others(&mut body, frame, tools, drills, true, quality, true);
     let (holes, not_cut) = (made.holes, made.not_cut);
+    notes.tried = made.tried;
     let same = shapes.is_empty() && !made.changed;
     // the faces of a changed body are compared with the body of the file, mirrored when the
     // part is

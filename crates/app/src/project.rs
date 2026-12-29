@@ -221,6 +221,10 @@ mod added;
 pub(crate) use added::{entries, entries_old, is_added};
 #[path = "repeats.rs"]
 mod repeats;
+#[path = "tools_many.rs"]
+mod tools_many;
+#[path = "mirror_copy.rs"]
+mod mirror_copy;
 pub(crate) use repeats::{cut_rounded, line as repeats_line};
 #[path = "through.rs"]
 mod through;
@@ -566,7 +570,8 @@ impl Project {
                     continue;
                 };
                 // the tool, and the members of the arrays that repeat it (repeats.rs)
-                let rows = if *how == 'm' { vec![tool] } else { self.twins(tool, i) };
+                let many = self.holds_many(tool);
+                let rows = if many { self.bodies_in(tool) } else if *how == 'm' { vec![tool] } else { self.twins(tool, i) };
                 let mut bodies = vec![];
                 for j in rows {
                     let Kind::Part(other) = &self.nodes[self.owner(j)].kind else { continue };
@@ -591,6 +596,14 @@ impl Project {
                         Ok(b) => bodies.push((*how, b, part.read.as_ref().map(|r| r.uncertainty))),
                         Err(_) => lost.push(format!("the body of {name} cannot be moved into place for combining")),
                     }
+                }
+                // (what is common with an array or an assembly is common with all of it together)
+                if many && !bodies.is_empty() {
+                    let loose = bodies.iter().filter_map(|b| b.2).reduce(f64::max);
+                    bodies = match tools_many::united(bodies.into_iter().map(|b| b.1).collect()) {
+                        Ok(b) => vec![(*how, b, loose)],
+                        Err(e) => { lost.push(format!("{name}: {e}")); vec![] }
+                    };
                 }
                 tools.extend(repeats::together(*how, bodies));
                 names.resize(tools.len(), name.clone());
@@ -1148,14 +1161,7 @@ impl Project {
                     if !crate::addons::library::protected(d) && cutters.contains(&i) {
                         body += ", a cutting tool: not drilled by fasteners";
                     }
-                    for (how, tool) in &d.combined {
-                        body += &format!("; {} \"{tool}\"", match how {
-                            'c' => "cut by",
-                            'n' => "less the negative body",
-                            'f' => "fused with",
-                            _ => "common with",
-                        });
-                    }
+                    body += &self.tool_words(i);
                     body += &self.item_words(i);
                     if let Kind::Sharer(h) = n.kind {
                         body += &format!("; the model of \"{}\"", self.nodes[h].name);
@@ -2161,8 +2167,11 @@ impl Project {
                     None if self.has_part() => self.part,
                     None => return Err(String::from("there is no part to mirror")),
                 };
+                if let (Some(normal), Some(&"copy")) = (normal, w.get(3)) {
+                    return self.mirrored_copy(row, w[1], normal);
+                }
                 let Kind::Part(d) = &self.nodes[row].kind else {
-                    return Err(format!("{} is not a part of its own (mirror the part an instance shows, or copy it first)", self.nodes[row].name));
+                    return Err(format!("{} is not a part of its own (mirror the part an instance shows, or make a mirrored copy beside it: the word copy at the end)", self.nodes[row].name));
                 };
                 let name = self.nodes[row].name.clone();
                 let Some(normal) = normal else {
@@ -2455,82 +2464,10 @@ impl Project {
                     if lines.is_empty() { String::from("none") } else { lines.join(", ") }
                 ))
             }
-            // cut "<part>" by "<tool>" | fuse "<part>" with "<tool>" | common "<part>" with "<tool>"
+            // (tools_many.rs) cut "<part>" by "<tool>" | fuse "<part>" with "<tool>" | common "<part>" with "<tool>"
             // | combine "<part>" off: the body of the part is changed by the body of another
             // part where that one stands; the other part stays as it is
-            Some(kind @ ("cut" | "fuse" | "common")) => {
-                let (i, j) = (self.row(&w, 1)?, self.row(&w, 3)?);
-                // (a tool that shares its body cuts where it stands itself)
-                let (i, j) = (self.owner(i), self.leader(j));
-                if [i, j].into_iter().any(|r| self.doc_at(r).is_none() || self.is_sketch(r)) {
-                    return Err(format!("{kind} needs two parts: {kind} row \"Part\" {} \"Tool\"", if kind == "cut" { "by" } else { "with" }));
-                }
-                if i == self.owner(j) {
-                    return Err(String::from("a part cannot be combined with itself"));
-                }
-                let (name, tool) = (self.nodes[i].name.clone(), self.nodes[j].name.clone());
-                if let Some(d) = self.doc_at(j) {
-                    if d.combined.iter().any(|c| c.1 == name) {
-                        return Err(format!("{tool} is itself combined with {name}: that would go round in a circle"));
-                    }
-                }
-                for r in [i, j] {
-                    if let Some(d) = self.doc_at(r) {
-                        if d.body_count() > 1 {
-                            return Err(format!("{0} has {1} bodies (a bearing with its balls): such a part cannot be combined with another one yet", self.nodes[r].name, d.body_count()));
-                        }
-                    }
-                }
-                let how = match kind {
-                    "cut" => 'c',
-                    "fuse" => 'f',
-                    _ => 'm',
-                };
-                // (undo runs the lines without making the bodies between them)
-                if self.replaying {
-                    self.settle();
-                }
-                let state = |p: &Project| match &p.nodes[i].kind {
-                    Kind::Part(d) => (d.drill_problem.clone(), d.part.as_ref().map(|p| (p.volume, p.faces))),
-                    _ => (None, None),
-                };
-                let before = state(self);
-                if let Kind::Part(d) = &mut self.nodes[i].kind {
-                    d.take_script();
-                    d.combined.push((how, tool.clone()));
-                }
-                self.settle();
-                let now = state(self);
-                let same = matches!((before.1, now.1), (Some(a), Some(b)) if a.1 == b.1 && (a.0 - b.0).abs() <= num!(relative.result_check.model_tilted_step) * a.0.abs());
-                // (a file from before 0.0.71 may hold a cut or fuse that did nothing: the line is kept there, and the list says it)
-                let wrong = match (crate::combining::but_idle(crate::combining::new_problems(&before.0, &now.0)), kind) {
-                    (Some(e), _) => Some(e),
-                    (None, "cut") if same && !self.replaying => Some(format!("nothing is cut: there is no material of {name} where {tool} stands. {name} stays as it is")),
-                    (None, "fuse") if same && !self.replaying => Some(format!("nothing is joined: {tool} lies wholly inside {name}, which stays as it is")),
-                    _ => None,
-                };
-                if let Some(e) = wrong {
-                    // what cannot be done is taken back
-                    if let Kind::Part(d) = &mut self.nodes[i].kind {
-                        d.combined.pop();
-                    }
-                    self.settle();
-                    return Err(e);
-                }
-                let mut said = now.1.map_or(String::new(), |(v, f)| format!("{v:.3} mm3, {f} faces"));
-                if kind == "common" && same {
-                    said += &format!(" (the whole of it: {name} lies inside {tool})");
-                }
-                if self.hiding {
-                    self.nodes[j].shown = false;
-                }
-                let seen = if self.hiding { format!("is hidden (show row \"{tool}\" shows it)") } else { format!("stays shown (hide row \"{tool}\" hides it)") };
-                Ok(format!("{name} is {} {tool}: {said}; {tool} stays a part and {seen}: move or change it and {name} follows", match kind {
-                    "cut" => "cut by",
-                    "fuse" => "fused with",
-                    _ => "what it has in common with",
-                }))
-            }
+            Some(kind @ ("cut" | "fuse" | "common")) => self.combine_run(kind, &w),
             Some("combine") => {
                 let i = self.row(&w, 1)?;
                 let i = self.owner(i);

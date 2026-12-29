@@ -1,4 +1,4 @@
-CADaster 0.0.119   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.120   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
@@ -39,6 +39,21 @@ I WANT TO ...                          -> READ
   write a project as code, parameters  -> New in 0.0.99 (CADaster Code)
   watch a lesson, record a video      -> New in 0.0.105 (a show)
   pictures of parts, an atlas          -> guides\pictures.md ; New in 0.0.96 (pictures)
+
+New in 0.0.120: a vase of two spirals without its creases
+  The crease A vase of two spirals of n equal lobes has a level crease all round wherever the two have turned by
+             360/n against each other: 3 lobes, twist 90 and counter 90 over 150 mm give one at the height 100.
+             The answer of the vase tool says the heights now ("the two spirals lie on each other at z = 100:
+             a level crease all round; none up to a twist of 60 and 60"), the panel has a line for it.
+  Two ways   Less twist (the answer says how much), or round the creases:
+             vase.change row "Vase.1" counter_round 3      in the panel: the field "Round creases, radius"
+             It rounds the level rings and the upright seams in one step; the wall is one smooth face.
+             The radius is that of the SHARPEST seam; flatter creases get a larger one. It adds a little
+             material in the creases (the answer says how much).
+  It needs   a section without sharp corners (give a star or a polygon a round) that a ray from the axis meets
+             once, and ONE vase made with twist and counter: two vases made apart and fused take no rounding.
+  A rim      A round or a chamfer along a rim with one sharp corner (a drop) no longer says "the body is not
+             closed": it says that the round would meet itself in that corner, which is not built yet.
 
 New in 0.0.119: a generator says what its parameters may be
   A list     params.what = choose { "track", "link", "wheel" }   -- the first is the default

@@ -52,7 +52,7 @@ inner_fields!(Gone { picks, faces, what, said }
 inner_fields!(Ids { arr, ids, next, subs }
 inner_fields!(Item { number, body, words }
 inner_fields!(JoinStep { how, name, body, loose, places } + { bore = None }
-inner_fields!(Kept { kind, count, drawn, size, depth, inner, round, height, radius, twist, between, wall, floor, tolerance } + { counter = None, pair = true, apart = None }
+inner_fields!(Kept { kind, count, drawn, size, depth, inner, round, height, radius, twist, between, wall, floor, tolerance } + { counter = None, pair = true, apart = None, blend = 0.0 }
 inner_fields!(Kept { teeth, module, width, profile, angle, roll, shift, helix, herringbone, inner, backlash, bore, rim, addendum, dedendum, round, endchamfer, endangle, tolerance, off }
 inner_fields!(Mark { edges, kind, outer, faces, middle, long }
 inner_fields!(Measured { value, error, closing }

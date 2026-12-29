@@ -286,6 +286,11 @@ impl Law {
         self.on(self.piece(z), z)
     }
 
+    /// the heights of its points
+    pub(crate) fn places(&self) -> impl Iterator<Item = f64> + '_ {
+        self.points.iter().map(|p| p[0])
+    }
+
     /// the places [z, value] of the smallest and of the largest value, also between the points
     pub fn range(&self) -> [[f64; 2]; 2] {
         self.range_from(self.points[0][0])
@@ -743,8 +748,12 @@ pub fn inset(outline: &Outline, d: f64) -> Result<Outline, Refusal> {
 
 /// the largest distance of the outline from the Z axis: the radius a designer calls its size
 pub fn reach(outline: &Outline) -> f64 {
+    reach_of(&runs(outline))
+}
+
+pub(crate) fn reach_of(sides: &[Run]) -> f64 {
     let mut far = 0.0f64;
-    for r in runs(outline) {
+    for r in sides {
         far = far.max(plane::len(r.p)).max(plane::len(r.q));
         if let Some(b) = &r.bend {
             // the farthest of many places, then between its neighbours

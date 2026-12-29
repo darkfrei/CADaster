@@ -210,3 +210,108 @@ fn a_full_file_keeps_the_body() {
     let k: Kept = crate::inner::Inner::take(&mut crate::inner::In::new(&w.bytes, vec![])).unwrap();
     assert_eq!(k, **part(&a, "Vase.1").vase.as_ref().unwrap());
 }
+
+const WAIST: &str = "vase.make section lobes 3 depth 9 height 150 radius_at 0 32 60 46 120 28 150 34 twist 90 counter 90 between smooth";
+
+#[test]
+fn the_answer_says_where_the_two_lie_on_each_other() {
+    let mut a = app();
+    ok(&mut a, &format!("{WAIST} name Waist"));
+    let said = "the two spirals lie on each other at z = 100: a level crease all round; none up to a twist of 60 and 60; counter_round 3 rounds it";
+    assert!(a.note.contains(said), "{}", a.note);
+    ok(&mut a, "vase.list");
+    assert!(a.note.contains(said), "{}", a.note);
+    ok(&mut a, "list");
+    assert!(a.note.contains("they lie on each other at z = 100 (a level crease all round)"), "{}", a.note);
+    ok(&mut a, "vase.change row Waist.1 twist 60 counter 60");
+    assert!(a.note.contains("at no height inside: no level crease (none up to a twist of 60 and 60)"), "{}", a.note);
+    // a ratio: both angles count
+    ok(&mut a, "vase.change row Waist.1 twist 90 counter ratio 2");
+    assert!(a.note.contains("at z = 133.333") && a.note.contains("none up to a twist of 80 and 40"), "{}", a.note);
+    // a drawn section without equal parts
+    a.script("sketch xy; circle at 6 0 radius 20").unwrap();
+    ok(&mut a, "vase.make section sketch height 60 twist 90 counter 90 name Drawn");
+    assert!(a.note.contains("no height inside") && a.note.contains("only after a whole turn of 360 deg") && a.note.contains("180 and 180"), "{}", a.note);
+    // one spiral says nothing of it
+    ok(&mut a, "vase.change row Waist.1 counter off");
+    assert!(!a.note.contains("lie on each other"), "{}", a.note);
+}
+
+// the largest jump of the slope of the wall along meridians between two heights, by the triangles of the body
+fn jump(d: &Doc, from: f64, to: f64) -> f64 {
+    let m = d.part.as_ref().unwrap().solid.mesh(0.002);
+    let radius = |angle: f64, z: f64| {
+        let (s, c) = angle.sin_cos();
+        m.triangles.iter().filter_map(|t| {
+            let p = t.map(|i| m.points[i as usize]);
+            let cut: Vec<[f64; 2]> = [(p[0], p[1]), (p[1], p[2]), (p[2], p[0])].iter().filter(|(a, b)| (a[2] - z) * (b[2] - z) < 0.0).map(|(a, b)| { let x = (z - a[2]) / (b[2] - a[2]); [0, 1].map(|i| a[i] + x * (b[i] - a[i])) }).collect();
+            let [a, b] = cut[..] else { return None };
+            let (u, v) = (c * a[1] - s * a[0], c * b[1] - s * b[0]);
+            (u * v <= 0.0 && u != v).then(|| { let x = u / (u - v); c * (a[0] + x * (b[0] - a[0])) + s * (a[1] + x * (b[1] - a[1])) })
+        }).fold(0.0, f64::max)
+    };
+    let n = ((to - from) / 0.5) as usize;
+    (0..24).flat_map(|k| {
+        let w = 0.013 + std::f64::consts::TAU * f64::from(k) / 24.0;
+        let r: Vec<f64> = (0..=n).map(|i| radius(w, from + 0.5 * i as f64 + 0.0137)).collect();
+        r.windows(3).map(|r| ((r[2] - 2.0 * r[1] + r[0]) / 0.5).abs()).collect::<Vec<_>>()
+    }).fold(0.0, f64::max)
+}
+
+#[test]
+fn counter_round_takes_the_creases_away() {
+    let mut a = app();
+    ok(&mut a, &format!("{WAIST} name Waist"));
+    let (sharp, was) = (jump(part(&a, "Waist.1"), 97.0, 103.0), volume(&a, "Waist.1"));
+    ok(&mut a, "vase.change row Waist.1 counter_round 3");
+    assert!(last(&a).contains("counter_round 3") && a.note.contains("creases rounded, radius 3") && a.note.contains("at z = 100: that ring is rounded too"), "{}", a.note);
+    // the list says what the answer said
+    let said = a.note.split("height 150").nth(1).unwrap().to_string();
+    assert!(said.contains("filled by up to 1.5"), "{said}");
+    ok(&mut a, "vase.list");
+    assert!(a.note.contains(said.trim_end()), "{} {said}", a.note);
+    let soft = jump(part(&a, "Waist.1"), 97.0, 103.0);
+    assert!(sharp > 0.3 && soft < 0.34 / 4.0, "{sharp} {soft}");
+    let full = volume(&a, "Waist.1");
+    assert!(full > was && full < 1.03 * was, "{full} {was}");
+    // the line the part keeps makes the same vase, and other numbers keep the radius
+    let line = part(&a, "Waist.1").vase.as_ref().unwrap().ask().words();
+    ok(&mut a, &format!("vase.make {line} name Again"));
+    assert_eq!(volume(&a, "Again.1"), full);
+    ok(&mut a, "vase.change row Again.1 height 160");
+    assert_eq!(part(&a, "Again.1").vase.as_ref().unwrap().blend, 3.0);
+    // its rim is one smooth chain: a fillet goes round it
+    ok(&mut a, "fillet radius 1 edge 5");
+    // 0 brings the creases back, one spiral has none
+    ok(&mut a, "vase.change row Waist.1 counter_round 0");
+    assert!((volume(&a, "Waist.1") / was - 1.0).abs() < 1e-9);
+    ok(&mut a, "vase.change row Waist.1 counter_round 2 wall 2 floor 3");
+    assert!(volume(&a, "Waist.1") < was / 3.0);
+    ok(&mut a, "vase.change row Waist.1 counter off");
+    assert_eq!(part(&a, "Waist.1").vase.as_ref().unwrap().blend, 0.0);
+    no(&mut a, "vase.change row Waist.1 counter_round 3", "this vase has one");
+    no(&mut a, "vase.make section star 5 inner 20 radius 30 height 60 twist 60 counter 60 counter_round 3", "without sharp corners");
+    no(&mut a, "vase.make section star 5 round 3 inner 20 radius 30 height 60 twist 60 counter 60 counter_round -1", "0 or more");
+}
+
+#[test]
+fn the_panel_rounds_the_creases() {
+    let mut a = app();
+    ok(&mut a, &format!("{WAIST} name Waist"));
+    let row = a.project.find("Waist.1").unwrap();
+    super::panel::open(&mut a, Some(row));
+    click(&mut a, Hit::Field(Field::Blend));
+    a.key('3');
+    a.key('\n');
+    // (a number that is new to it: the picture at once, the body with the command)
+    assert!(a.vasing().is_some(), "{}", a.note);
+    a.key('\n');
+    assert!(a.vasing().is_none() && last(&a).ends_with("counter_round 3"), "{} {}", a.note, last(&a));
+    // changed again the field holds it; emptied, the creases come back
+    super::panel::open(&mut a, Some(row));
+    click(&mut a, Hit::Field(Field::Blend));
+    a.key('\x08');
+    a.key('\n');
+    a.key('\n');
+    assert!(a.vasing().is_none() && last(&a).ends_with("counter_round 0"), "{} {}", a.note, last(&a));
+}

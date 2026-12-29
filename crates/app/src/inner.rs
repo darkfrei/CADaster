@@ -589,7 +589,7 @@ mod of_program {
     inner_fields!(Ask { side, angle, by_height, size, rim, rim_in, ends, inset, slit, priority });
     inner_fields!(Bar { norm, size, material, article });
     inner_enum!(Counter { 0 Ratio(w), 1 Law(p) });
-    inner_fields!(Kept { kind, count, drawn, size, depth, inner, round, height, radius, twist, between, wall, floor, tolerance } + { counter = None, pair = true, apart = None });
+    inner_fields!(Kept { kind, count, drawn, size, depth, inner, round, height, radius, twist, between, wall, floor, tolerance } + { counter = None, pair = true, apart = None, blend = 0.0 });
     inner_fields!(Read { faces, edges, paint, volume, area, boxed, uncertainty });
     inner_enum!(Way { 0 Line { by, whole, second }, 1 Around { axis, at, angle, step }, 2 Helix { axis, at, step, rise }, 3 Along { part, edge, edges, from, to, normal, face }, 4 Wall { part, piece, from, to, normal } });
     inner_enum!(Kind { 0 Assembly, 1 Part(d), 2 Instance(n), 3 Array(a), 4 Sharer(n), 5 Mesh(u) });

@@ -295,6 +295,7 @@ pub static DERIVED: &[OfZero] = &[
 table! {
     angle "directions and angles" {
         full_turn "rad" "A sweep is a full circle / an angle is zero. Larger: arcs with a small gap close. Smaller: full circles are read as arcs." {
+            vase_blend = 1e-6, "vase_blend:Polar::new";
             addons = 0.0001, "addons/vase/mod:lean_words";
             boolean = 1e-06, "boolean_touch:joined, curved:goes_on, curve_words:ellipse_side, pairs:poly_arcs";
             defeature = 1e-06, "defeature_ledge:onward";
@@ -545,6 +546,7 @@ table! {
             spline_terms = 1e-11, "spline_face:terms";
         }
         param_still "1" "Newton / bisection / golden section stops when the parameter no longer moves. Larger: coarse answers. Smaller: runs to the step limit." {
+            vase_blend = 1e-14, "vase_blend:Polar::at";
             boolean = 1e-15, "boolean_touch:foot, boolean_touch:edge_on_edge, boolean_touch:edge_through, defeature_way:foot, +4 more";
             boolean_locate = 1e-14, "boolean_any_trim:locate, fillet_general_room:root";
             boolean_through = 1e-13, "boolean_many:through, regular_mesh:foot";
@@ -555,6 +557,7 @@ table! {
             spline = 1e-09, "spline_surface:foot";
         }
         residual "mm" "An iteration is converged (distance left), or a result this far off is rejected. Larger: rough points accepted. Smaller: good points rejected, loops run full." {
+            addons_blend = 0.01, "addons/vase/two:rounded (mm a rounded wall may lie from its formula)";
             roof = 1e-11, "stroke_roof:settled";
             recognise_flatten = 1e-5, "recognise:flatten_walks (a part of what there was)";
             boolean = 1e-09, "boolean_any_trim:pierces, boolean_any_trim:nearest, boolean_any_trim:follow, boolean_many:through, +5 more";
@@ -810,6 +813,7 @@ table! {
             solids_limit = 1000000000.0, "const LIMIT";
         }
         most "count" "Cap of depth, nodes, triangles or list length; beyond it the work stops or is refused." {
+            vase_blend = 90000.0, "vase_blend:fitted (control points of the wall)";
             ridge = 24.0, "ridge:guesses (distances that are tried)";
             recognise_places = 1000.0, "recognise:solid_body, recognise:net_trouble (so many crossings are looked for)";
             offset_gone = 40.0, "offset_body:thickened (faces that may vanish one after the other)";
@@ -939,6 +943,8 @@ table! {
             window_edge_id_under = 0.01, "fillet_panel:edge_id_under";
         }
         step "mm|factor" "Step length of a marcher or probe: the start, growth, shrink, smallest step, or a small offset tried." {
+            vase_blend = 2.5, "vase_blend:fitted (mm round about, to start with)";
+            vase_blend_up = 3.0, "vase_blend:fitted (mm of height, to start with)";
             roof_end = 0.001, "stroke_roof (the last section below a ridge, part of the half width)";
             roof_event = 1e-08, "stroke_roof:events (a change of the section is known so near)";
             fillet_over = 0.2, "fillet_over:free (a part of the reach)";
@@ -1017,6 +1023,7 @@ table! {
     }
     mesh "how fine a mesh is made" {
         chord "mm" "How far (mm, or a part of the size) a mesh may lie from the true surface where the kernel meshes for itself (checks, pictures, default when none is asked)." {
+            vase_blend = 0.05, "vase_blend:vase_blended";
             fillet_over = 0.02, "fillet_over:new (a part of the radius)";
             apart = 0.0002, "apart:apart, apart:extent (a part of the size)";
             offset_wall = 0.02, "offset_body:shell_skin (a part of the thickness)";
@@ -1207,6 +1214,8 @@ table! {
     }
     param "parameters of curves" {
         difference_step "1|mm" "Step of a finite difference or of a probe along a curve. Too large: wrong slope. Too small: rounding noise." {
+            vase_blend = 1e-6, "vase_blend:Polar::at";
+            vase_blend_bend = 0.05, "vase_blend:vase_blended (a part of a step round about)";
             boolean_dip = 1e-09, "boolean_touch:dip, boolean_touch:through";
             // a share of the size of the walls: 0.007 mm on a vase; the bend of the gap between two walls is taken over it
             boolean_saddle = 0.0001, "boolean_saddle:level_place";
@@ -1504,6 +1513,11 @@ table! {
     }
     samples "how many places are looked at" {
         along "count" "Places sampled along a curve, face or list. More: finds smaller features, slower." {
+            vase_blend_side = 16.0, "vase_blend:Polar::new";
+            vase_blend_filter = 30.0, "vase_blend:periodic (terms of the filter, each a quarter of the one before)";
+            vase_blend_rows = 200.0, "vase_blend:vase_blended (heights at which the sharpest seam is looked for)";
+            vase_blend_round = 720.0, "vase_blend:vase_blended";
+            rings = 2000.0, "two_spirals:two_spirals_rings (heights)";
             roof = 40.0, "stroke_roof (sections that are compared for a change)";
             roof_path = 6.0, "stroke_roof, stroke_net (places on the way of a corner, of a stroke)";
             ridge = 16.0, "ridge:corner (steps in which a corner is followed)";
@@ -1676,6 +1690,7 @@ table! {
             spline_nearest = 80.0, "spline:nearest";
         }
         newton "count" "Most Newton (or secant, fixed point) steps." {
+            vase_blend = 60.0, "vase_blend:Polar::at";
             roof = 30.0, "stroke_roof:settled";
             recognise_axes = 12.0, "recognise:own_axes (sweeps over a matrix of 3 x 3; five are enough)";
             boolean_fall = 40.0, "boolean_any_trim:fall, boolean_touch:edge_on_edge";

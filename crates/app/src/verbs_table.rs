@@ -233,10 +233,11 @@ macro_rules! vase_names {
             may("wall", Num, Old::As("wall"), "how thick the wall is, mm; 0: solid"),
             may("floor", Num, Old::As("floor"), "how thick the floor is, mm; 0: a tube"),
             TOLERANCE,
+            may("counter_round", Num, Old::As("counter_round"), "the creases between the two spirals rounded: the radius of the sharpest one, mm; 0: they stay"),
             $($last),*]
     };
 }
-const VASE_ORDER: &[&str] = &["row", "section", "radius", "depth", "inner", "round", "height", "radius_at", "radius_from", "twist", "twist_at", "counter", "counter_at", "if_refused", "between", "wall", "floor", "tolerance", "name", "exact_name"];
+const VASE_ORDER: &[&str] = &["row", "section", "radius", "depth", "inner", "round", "height", "radius_at", "radius_from", "twist", "twist_at", "counter", "counter_at", "if_refused", "between", "wall", "floor", "tolerance", "counter_round", "name", "exact_name"];
 
 // ---------------------------------------------------------------- choices and names of the commands below
 

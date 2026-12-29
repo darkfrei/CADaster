@@ -162,7 +162,7 @@ pub use boolean_both::{common_all, fuse_all, FuseAll};
 pub use boolean_proof::{proved_whole, Proof};
 pub use boolean_touch::{combine_touching, stacked_apart, CLOSE, SAME};
 pub use boolean_touch::{combine_crossing, combine_crossing_unless};
-pub use two_spirals::{hollowed, two_spirals_lean, vase_hollow, without_splits};
+pub use two_spirals::{equal_parts, hollowed, two_spirals_lean, two_spirals_rings, vase_hollow, without_splits, Rings};
 
 /// The first versions of what looks only at the neighbourhood now (docs/research-speed.md, `Look`): they look at the whole body at every step. Kept
 /// as the reference that the tests compare the fast ones with; not for use
@@ -226,6 +226,8 @@ pub use outline_offset::{offset_lines, Beside, Drawn2, Loop2, Offset2, Offset2St
 mod offset_body;
 pub use offset_body::{shell_skin, thickened, Thickened};
 mod fillet_over;
+mod vase_blend;
+pub use vase_blend::{vase_blended, VaseBlended};
 pub use fillet_over::{along_small_corners, roll_over, Over, RolledOver};
 mod ridge;
 mod stroke_net;

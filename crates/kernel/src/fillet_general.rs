@@ -321,6 +321,10 @@ fn round_chain_once(look: Look, out: &mut Filleted, at: &Around, chain: &Chain, 
     if let Some(i) = (1..n).find(|&i| pairs[i].convex != pairs[0].convex) {
         return Err((Refusal::EdgeTurns, chain.links[i].e));
     }
+    if !chain.closed && chain.vertex(old, 0) == chain.vertex(old, n) {
+        // a smooth chain that comes back to its start in a corner (a drop): its two ends would both change that corner.
+        return Err((trace(Refusal::EdgesShareVertex, file!(), line!()), chain.links[0].e));
+    }
     let ends = if chain.closed {
         None
     } else {

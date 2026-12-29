@@ -152,7 +152,8 @@ pub(crate) fn fillet_with_by(look: Look, body: &Body, edges: &[EdgeId], radius: 
             let old = done.body.clone();
             round_chain(look, &mut done, &Around::new(&old), c, radius, tolerance)
         };
-        fits.extend(made.map_err(one)?.into_iter().map(Some));
+        // (the body has passed its check: that it does not close is never the reason)
+        fits.extend(made.map_err(|(why, e)| one((if why == Refusal::BrokenModel { Refusal::FilletUnproven } else { why }, e)))?.into_iter().map(Some));
         order.extend(c.links.iter().map(|l| l.e));
     }
     // in the order of the edges given, the others behind them

@@ -1152,6 +1152,10 @@ fn cut_chain_once(look: Look, out: &mut Filleted, at: &Around, chain: &Chain, le
     if let Some(i) = (1..n).find(|&i| pairs[i].convex != pairs[0].convex) {
         return Err((no!(EdgeTurns), chain.links[i].e));
     }
+    if !chain.closed && chain.vertex(old, 0) == chain.vertex(old, n) {
+        // (a drop: both ends would change its one corner)
+        return Err((no!(EdgesShareVertex), first));
+    }
     let ends = if chain.closed {
         None
     } else {
@@ -1590,7 +1594,7 @@ pub(crate) fn chamfer_sized_by(look: Look, body: &Body, edges: &[EdgeId], size: 
             let old = done.body.clone();
             cut_chain(look, &mut done, &Around::new(&old), c, *legs, tolerance)
         };
-        fits.extend(made.map_err(one)?);
+        fits.extend(made.map_err(|(why, e)| one((if why == Refusal::BrokenModel { Refusal::FilletUnproven } else { why }, e)))?);
         order.extend(c.links.iter().map(|l| l.e));
     }
     // in the order of the edges given, the others behind them

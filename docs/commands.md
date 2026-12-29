@@ -1364,6 +1364,16 @@ Lines of a `.cadaster-part` file that are new: `sketch origin .. x_axis .. y_axi
 Keys: a letter with Ctrl held does nothing but: Ctrl with the key of Undo (takes back), Ctrl+C, Ctrl+V; Ctrl+Y and Ctrl+Shift with the key
 of Undo say "there is no redo yet".
 
+## Changed in 0.0.120 (a vase of two spirals without its creases)
+
+| Command | New |
+|---|---|
+| `vase.make ... twist 90 counter 90 counter_round 3` | two spirals: the creases between them (level rings and upright seams) rounded; the radius of the sharpest seam; 0: they stay |
+| `vase.change row "Vase.1" counter_round 3` | the same for a vase that is there |
+| `vase:make { .., counter = 90, counter_round = 3 }` | in a code |
+| the answer of `vase.make`, `vase.change`, `vase.list` for two spirals | says where they lie on each other: "at z = 100: a level crease all round; none up to a twist of 60 and 60; counter_round 3 rounds it" |
+| `fillet`, `chamfer` on a smooth rim with one sharp corner | "edge 24 meets another of the named edges (or one taken along with them) in a corner .." instead of "the body of the part is not closed" |
+
 ## Changed in 0.0.119 (a generator says what its parameters may be)
 
 No new command words and no new settings. New words of the language of generators (docs/spec-cdc.md, section 2):

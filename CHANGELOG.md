@@ -2,6 +2,26 @@
 
 All notable changes to CADaster, newest version first. Russian version: [CHANGELOG.ru.md](CHANGELOG.ru.md).
 
+## 0.0.120
+
+A vase of two spirals without its creases.
+
+### Added
+- `counter_round <mm>` for a vase of two spirals (`vase.make`, `vase.change`, `vase:make { counter_round = 3 }`, in the panel "Round
+  creases, radius"): the creases between the two spirals, the level rings and the upright seams, are rounded in one step while the vase
+  is made; the wall is one smooth face. The radius is that of the sharpest seam. On a vase of 3 lobes with twist 90 and counter 90 the
+  jump of the slope at the waist goes from 0.34 to 0.01 with radius 3.
+- The vase tool says at which heights two spirals lie on each other (a level crease all round) and up to which twists there is none.
+
+### Fixed
+- A round or a chamfer along a smooth rim with one sharp corner answered "the body of the part is not closed", which was false. It says
+  that the round would meet itself in that corner.
+
+### Known
+- Two vases that were made apart and fused take no `counter_round`: make them as one vase with `twist` and `counter`.
+- The rounding adds material in the creases (1.5 mm at radius 3 on that vase); the answer says how much.
+- A round along the rim of a vase with a corner is not built.
+
 ## 0.0.119
 
 A generator says what its parameters may be.

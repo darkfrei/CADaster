@@ -4,6 +4,7 @@
 //   vase_hollow       the hollow of a vase with a wall as a body of its own
 //   hollowed          a body with such a hollow taken out of it, without a boolean
 //   two_spirals_lean  the largest lean of the outside of the union, by the formula
+//   two_spirals_rings the heights at which the two sections lie on each other: a level crease all round (vase_blend.rs rounds it)
 // A vase with a wall is NOT the union of two hollow vases: the wall of the one would run through the hollow of the other. It is the union of
 // the two outsides, less the union of the two hollows; every place of these hollows lies the wall away from the outside of its own
 // vase, so from that of the union too.
@@ -217,4 +218,72 @@ impl Section {
         }
         !inside && near > self.off
     }
+}
+
+/// where the sections of two spirals lie on each other
+#[derive(Clone, Debug, PartialEq)]
+pub struct Rings {
+    /// how many equal parts the section has round about: turned by a whole turn over this it lies on itself (1: only after a whole turn)
+    pub parts: usize,
+    /// the heights between foot and top, rising: there the wall of the union has a level crease all round
+    pub heights: Vec<f64>,
+    /// both twists times this turn the two against each other by just one part, at one height: with less there is no ring (infinite: they never
+    /// turn against each other)
+    pub most: f64,
+}
+
+/// the equal parts of a section round the axis
+pub fn equal_parts(outline: &Outline) -> usize {
+    let g = runs(&without_splits(outline));
+    let n = g.len();
+    let near = num!(length.contact.boolean_near) + num!(relative.result_check.addons_outline) * crate::twist::reach_of(&g);
+    let on = |k: usize| {
+        let (s, c) = (std::f64::consts::TAU / k as f64).sin_cos();
+        (0..n).all(|i| {
+            let r = &g[(i + n / k) % n];
+            (0..3).all(|j| {
+                let x = f64::from(j) / 3.0;
+                let (p, q) = (g[i].at(x), r.at(x));
+                plane::len(plane::sub([c * p[0] - s * p[1], s * p[0] + c * p[1]], q)) <= near
+            })
+        })
+    };
+    (2..=n).rev().find(|k| n % k == 0 && on(*k)).unwrap_or(1)
+}
+
+/// The heights at which the sections of two vases of one section lie on each other, between the foot and the top
+pub fn two_spirals_rings(outline: &Outline, a: &Vase, b: &Vase) -> Result<Rings, VaseRefusal> {
+    let (one, two) = (laws(a)?.1, laws(b)?.1);
+    let parts = equal_parts(outline);
+    let part = 360.0 / parts as f64;
+    let off = |z: f64| (one.at(z)[0] - two.at(z)[0]) / part;
+    let n = int!(samples.along.rings, usize);
+    let at = |i: usize| a.height * i as f64 / n as f64;
+    let hair = num!(angle.limit.two_spirals_same) / part;
+    let mut heights: Vec<f64> = Vec::new();
+    let mut far = 0.0f64;
+    let mut add = |z: f64| {
+        let edge = a.height * num!(march.nudge.two_spirals);
+        if z > edge && z < a.height - edge && heights.last().map_or(true, |l| z - l > edge) {
+            heights.push(z);
+        }
+    };
+    for i in 1..=n {
+        let (mut lo, mut hi) = (at(i - 1), at(i));
+        let (x, y) = (off(lo), off(hi));
+        far = far.max((y - off(0.0)).abs());
+        // (a whole number of parts between the two; one that is only touched: where the turn goes back)
+        let whole = x.max(y).floor();
+        if x != y && whole >= x.min(y) {
+            let up = y > x;
+            for _ in 0..int!(steps.bisection.solids_back) {
+                let m = (lo + hi) / 2.0;
+                if (off(m) > whole) == up { hi = m } else { lo = m }
+            }
+            add((lo + hi) / 2.0);
+        } else if i < n && (y - off(at(i + 1))) * (y - x) > 0.0 && (y - y.round()).abs() < hair {
+            add(at(i));
+        }
+    }
+    Ok(Rings { parts, heights, most: 1.0 / far })
 }

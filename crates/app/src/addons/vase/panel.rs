@@ -31,6 +31,8 @@ pub(super) enum Field {
     Floor,
     /// the angle or the ratio of the second spiral
     Counter,
+    /// the radius of the creases between the two
+    Blend,
 }
 
 /// the second spiral as the panel has it
@@ -82,6 +84,8 @@ pub(crate) struct Open {
     /// how it is drawn, at its place in space
     pub(super) picture: Option<Rc<Part>>,
     pub(super) counter: Second,
+    /// the radius of the creases between the two spirals, empty: they stay; and had the vase that is changed one
+    blend: (String, bool),
     /// the settings: a new vase would get a second spiral, and nothing is made of two that do not unite
     settings: (bool, bool),
     /// of two spirals the coarse nets are shown, `shown` says nothing yet: the lean by the formula, and is it exact
@@ -183,6 +187,7 @@ fn of(k: &Kept, row: Option<String>) -> Open {
             Some(Counter::Law(p)) if p.len() == 2 && p[0][1] == 0.0 => Second::Turn(text(p[1][1])),
             Some(Counter::Law(_)) => Second::Heights,
         },
+        blend: (if k.blend > 0.0 { text(k.blend) } else { String::new() }, k.blend > 0.0),
         settings: (false, false),
         waits: None,
         work: None,
@@ -269,6 +274,11 @@ pub(crate) fn command(o: &Open) -> Result<String, String> {
     match n(&o.wall).filter(|w| *w > 0.0) {
         Some(w) => cmd += &format!(" wall {w} floor {}", n(&o.floor).unwrap_or(0.0)),
         None => cmd += " wall 0",
+    }
+    match n(&o.blend.0).filter(|r| *r > 0.0) {
+        Some(r) if o.counter != Second::None => cmd += &format!(" counter_round {r}"),
+        _ if o.blend.1 => cmd += " counter_round 0",
+        _ => {}
     }
     Ok(cmd)
 }
@@ -403,6 +413,9 @@ impl Open {
         if matches!(self.counter, Second::Ratio(_) | Second::Turn(_)) {
             v.push(Field::Counter);
         }
+        if self.counter != Second::None {
+            v.push(Field::Blend);
+        }
         v
     }
 
@@ -416,6 +429,7 @@ impl Open {
             Field::Cell(r, c) => &mut self.rows[r][c],
             Field::Wall => &mut self.wall,
             Field::Floor => &mut self.floor,
+            Field::Blend => &mut self.blend.0,
             Field::Counter => {
                 if !matches!(self.counter, Second::Ratio(_) | Second::Turn(_)) {
                     self.counter = Second::Ratio(String::from(two::GOLDEN));
@@ -446,7 +460,7 @@ impl Open {
         if t.is_empty() {
             // an emptied place of the table: no point at this height; an emptied wall: solid
             return match f {
-                Field::Cell(_, 1 | 2) | Field::Wall => {
+                Field::Cell(_, 1 | 2) | Field::Wall | Field::Blend => {
                     self.value(f).clear();
                     Ok(true)
                 }
@@ -472,6 +486,7 @@ impl Open {
                 self.now = Field::Cell(self.rows.iter().position(|x| x[0] == text(v)).unwrap_or(r), 0);
             }
             Field::Wall if v == 0.0 => self.wall.clear(),
+            Field::Blend if v == 0.0 => self.blend.0.clear(),
             _ => *self.value(f) = text(v),
         }
         Ok(true)
@@ -693,14 +708,19 @@ fn table_top(o: &Open) -> f64 {
     32.0 + gn!(panel.field_row) * if o.kind < 3 { 3.0 } else { 2.0 } + 20.0
 }
 
+/// the rows under the table: a height more, wall, second spiral, and with one the radius of the creases
+fn under(o: &Open) -> f64 {
+    if o.counter == Second::None { 3.0 } else { 4.0 }
+}
+
 /// how many rows of the table fit
 fn seen(app: &App, o: &Open) -> usize {
-    let room = app.size.1 as f64 - app.bar_h() - 60.0 - table_top(o) - 3.0 * gn!(panel.field_row) - 12.0 - 16.0 * TAIL as f64;
+    let room = app.size.1 as f64 - app.bar_h() - 60.0 - table_top(o) - under(o) * gn!(panel.field_row) - 12.0 - 16.0 * TAIL as f64;
     o.rows.len().min((room / gn!(panel.field_row)).floor().clamp(2.0, gn!(panel.vase_rows)) as usize)
 }
 
 fn height(app: &App, o: &Open) -> f64 {
-    table_top(o) + gn!(panel.field_row) * (seen(app, o) as f64 + 3.0) + 12.0 + 16.0 * TAIL as f64
+    table_top(o) + gn!(panel.field_row) * (seen(app, o) as f64 + under(o)) + 12.0 + 16.0 * TAIL as f64
 }
 
 pub(super) type Box5 = (f64, f64, f64, f64, Hit);
@@ -748,6 +768,9 @@ fn boxes(app: &App, o: &Open) -> Vec<Box5> {
     if matches!(o.counter, Second::Ratio(_) | Second::Turn(_)) {
         v.push((x + 182.0, at + 2.0 * gn!(panel.field_row), 58.0, h, Hit::Field(Field::Counter)));
     }
+    if o.counter != Second::None {
+        v.push((x + 182.0, at + 3.0 * gn!(panel.field_row), 58.0, h, Hit::Field(Field::Blend)));
+    }
     v
 }
 
@@ -762,6 +785,17 @@ pub(super) fn spot(app: &App, hit: Hit) -> (f64, f64) {
 #[cfg(test)]
 pub(super) fn boxes_of(app: &App) -> Vec<Box5> {
     app.vasing().map_or(vec![], |o| boxes(app, o))
+}
+
+// at which heights the two spirals lie on each other
+fn ring_line(app: &App, o: &Open) -> Option<(String, bool)> {
+    let k = planned(app, o).ok()?.0;
+    let at: Vec<String> = k.rings()?.heights.iter().map(|z| short(super::tidy((z * 10.0).round() / 10.0))).collect();
+    Some((match &at[..] {
+        [] => String::from("no level crease"),
+        [a, b, c, _, ..] => format!("{} level rings: z {a}, {b}, {c} ..", at.len()),
+        some => format!("level {} at z {}", if k.blend > 0.0 { "ring, rounded," } else { "crease" }, some.join(", ")),
+    }, false))
 }
 
 /// the lines under the numbers and whether each is a warning
@@ -779,6 +813,7 @@ fn tail(app: &App, o: &Open) -> Vec<(String, bool)> {
             }
             None => v.push((String::from("united when it is made"), false)),
         }
+        v.extend(ring_line(app, o));
         if o.picture.is_none() {
             v.push((String::from("shown after OK (later steps)"), false));
         }
@@ -795,6 +830,7 @@ fn tail(app: &App, o: &Open) -> Vec<(String, bool)> {
                 v.extend(lines(why, gn!(panel.width) - 20.0).into_iter().map(|l| (l, true)));
             } else if o.counter != Second::None {
                 v.insert(0, (String::from("united: one body"), false));
+                v.extend(ring_line(app, o));
             }
             let limit = app.set.n("vase.lean_limit_deg");
             if l.degrees > limit {
@@ -846,11 +882,14 @@ fn paint(app: &App, c: &mut Canvas) {
     label(10.0, low + gn!(panel.field_row), "Wall");
     label(if o.wall.is_empty() { 122.0 } else { 130.0 }, low + gn!(panel.field_row), if o.wall.is_empty() { "none: solid" } else { "Floor" });
     label(10.0, low + 2.0 * gn!(panel.field_row), "Counter");
+    if o.counter != Second::None {
+        label(10.0, low + 3.0 * gn!(panel.field_row), "Round creases, radius");
+    }
     if o.scroll == 0 {
         label(16.0, table_top(o), "0");
     }
     for (k, (t, bad)) in tail(app, o).into_iter().enumerate() {
-        c.letters(x as isize + 10, (y + low + 3.0 * gn!(panel.field_row) + 6.0 + 16.0 * k as f64) as isize, &t, if bad { col("warning") } else { words });
+        c.letters(x as isize + 10, (y + low + under(o) * gn!(panel.field_row) + 6.0 + 16.0 * k as f64) as isize, &t, if bad { col("warning") } else { words });
     }
     for (bx, by, bw, bh, hit) in boxes(app, o) {
         let (shown, middle) = match hit {
@@ -876,6 +915,7 @@ fn paint(app: &App, c: &mut Canvas) {
                     Field::Cell(r, k) => &o.rows[r][k],
                     Field::Wall => &o.wall,
                     Field::Floor => &o.floor,
+                    Field::Blend => &o.blend.0,
                     Field::Counter => match &o.counter {
                         Second::Ratio(w) | Second::Turn(w) => w,
                         _ => &o.floor,

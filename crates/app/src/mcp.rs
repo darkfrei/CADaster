@@ -721,7 +721,9 @@ fn commands_new(app: &mut App, text: &str) -> Reply {
     let done = app.run_commands(
         text,
         &mut |a, l| {
+            a.saving.line = true;
             let (ok, said) = a.answered(|a| a.run(l));
+            a.saving.line = false;
             a.note = said;
             ok
         },
@@ -766,7 +768,9 @@ pub fn call(app: &mut App, name: &str, args: &J) -> Reply {
             }
             let mut out = vec![];
             for cmd in text.lines().flat_map(crate::pairs::commands_of).map(str::trim).filter(|c| !c.is_empty() && !c.starts_with('#')) {
-                let (ok, said) = app.answered(|a| a.run(cmd));
+                app.saving.line = true;
+                    let (ok, said) = app.answered(|a| a.run(cmd));
+                    app.saving.line = false;
                 out.push(format!("{cmd} -> {}", said.trim_start_matches("! ")));
                 if !ok {
                     out.push(String::from("STOPPED here: this command failed and changed nothing; the commands before it are done. cad_help explains the commands."));

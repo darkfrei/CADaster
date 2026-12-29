@@ -102,6 +102,7 @@ pub(crate) fn ask(app: &mut App, what: What, pick: &mut dyn FnMut(&Ask) -> Resul
         break;
     }
     app.record(&format!("file window {what:?}"));
+    app.settle();
 }
 
 impl App {
@@ -178,6 +179,9 @@ impl App {
             What::OpenMeshPart => self.mesh_part_path(path),
             What::Insert => self.insert_file(path, &name),
             What::SavePicture => self.save_picture_to(path),
+        }
+        if matches!(what, What::SaveProject | What::SavePart | What::SaveStep(_) | What::SaveStl(_) | What::SaveStlPlaced(_)) {
+            self.say_short(path);
         }
         // the font of the program has no other letters
         self.note = crate::stepin::ascii(&self.note);

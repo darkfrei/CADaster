@@ -4,11 +4,17 @@
 //              dropped on the window, a double click in the explorer that goes to the window that is open (one_window.rs). Is there work
 //              in the open project that is in no file, a list asks first: save it, go on without, or stay
 //   INSERT     adds: a saved part, or a project file with all its rows; the answer says "added to the project"
+//   NEW        File > New project asks the same question, by the same function, before it throws such work away
+//   THE LIST   of the question is modal: Enter takes the marked line (the mouse or the arrows mark it), Esc and a click elsewhere stay.
+//              "Save first" is Save: a project without a file is asked for its name, and what was waited for happens after the file is
+//              written; Esc at the name: nothing happens
+//   KEPT       unsaved work that New or Open threw away is also a file of the folder projects (BEFORE), so that File > Open finds it
 //   A LINE     `open file x.cdf` adds, as ever, or goes by the setting files.open_into; `open file x.cdf replace` opens in place. A line is
 //              never asked: what is replaced stays as project-old.cadaster
 //   SAVED      the file the project was last written to or opened from (App::saved_as). Whether there is work that is in no file is the
 //              one answer of saving.rs (has_unsaved_work), the same that puts the star into the title of the window
 use crate::app::App;
+use crate::saving::SaveNow;
 use std::path::{Path, PathBuf};
 
 /// what an open project was when it was in a file last
@@ -16,6 +22,33 @@ use std::path::{Path, PathBuf};
 pub(crate) struct Saved {
     pub path: PathBuf,
 }
+
+/// what waits for the answer of the question, or for the name of "save first"
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Next {
+    File(PathBuf, String),
+    New,
+}
+
+/// the file of the folder projects that holds the unsaved work that the last New or Open threw away
+pub(crate) const BEFORE: &str = "the project before the last New or Open.cadaster";
+
+/// is this list a question of this file
+pub(crate) fn is_question(kind: &str) -> bool {
+    matches!(kind, "open_over" | "open_into")
+}
+
+/// that file first in the list File > Open
+pub(crate) fn before_first(mut items: Vec<String>) -> Vec<String> {
+    if let Some(at) = items.iter().position(|i| i == BEFORE) {
+        let item = items.remove(at);
+        items.insert(0, item);
+    }
+    items
+}
+
+/// how far under the bar a question stands: below the lines of the status
+const QUESTION_UNDER: f64 = crate::gui_numbers::default::menu::question_under;
 
 /// the first words of the three answers
 const SAVE: &str = "Save the open project first";
@@ -35,24 +68,6 @@ impl App {
         !self.project.nodes.is_empty() && self.has_unsaved_work()
     }
 
-    /// saves the open project where it was saved or opened last; one that is in no file yet, is an example or was made by a code gets a free
-    /// name in the folder projects. (The one call of the function that saves)
-    fn save_open_one(&mut self) -> bool {
-        let base = self.folder();
-        let own = self.saved_as.as_ref().map(|s| s.path.clone()).filter(|p| {
-            let name = p.to_string_lossy();
-            crate::fullfile::ends(&name, &crate::fullfile::PROJECTS[..3]) && !crate::code::is_code(&name) && !p.starts_with(std::path::absolute(crate::places::examples(&base)).unwrap_or_default())
-        });
-        let path = own.unwrap_or_else(|| {
-            let folder = crate::places::projects(&base);
-            let _ = std::fs::create_dir_all(&folder);
-            let name = crate::app::plain_file_name(self.project_name.as_deref().unwrap_or("Project"));
-            let file = |n: usize| folder.join(format!("{name}{}{}", if n == 1 { String::new() } else { format!("-{n}") }, self.default_ending()));
-            (1..).map(file).find(|p| !p.exists()).unwrap_or_else(|| file(1))
-        });
-        self.save_project_to(&path)
-    }
-
     /// a project file or an example becomes the working project; when it is none, the open project stays as it was. With work in the open
     /// project that is in no file a list asks first (with files.open_into = ask the list has Add too, with replace nothing is asked)
     pub(crate) fn open_project_file(&mut self, path: &Path, name: &str) {
@@ -60,9 +75,9 @@ impl App {
         // (a code that is run once more takes the place of what it made)
         let same = crate::code::is_code(name) && self.saved_as.as_ref().is_some_and(|s| std::path::absolute(path).is_ok_and(|p| p == s.path));
         if how == "ask" && there && !same {
-            self.open_which = Some((path.to_path_buf(), name.to_string()));
             self.note = format!("{name}: the open project is not empty");
-            self.popup_open("open_into", vec![format!("Add {name} to the open project"), format!("Open {name} in its place"), String::from("Do not open it")]);
+            let items = vec![format!("Add {name} to the open project"), format!("Open {name} in its place"), String::from("Do not open it")];
+            self.question("open_into", items, Next::File(path.to_path_buf(), name.to_string()));
             return;
         }
         if how == "replace" || same {
@@ -83,31 +98,160 @@ impl App {
             self.note = format!("! {name} was not opened, the open project is as it was: {e}");
             return;
         }
-        self.open_which = Some((path.to_path_buf(), name.to_string()));
-        self.note = format!("{name}: the open project has work that is not saved: save it first, open without saving (it is kept as project-old.cadaster), or stay");
-        self.popup_open("open_over", vec![format!("{SAVE}, then open {name}"), format!("{GO}, open {name}"), format!("{STAY}: do not open it")]);
+        self.ask_first(Next::File(path.to_path_buf(), name.to_string()));
+    }
+
+    /// New project by the button, the key or the window's `ui file.new`: with work that is in no file the question of Open comes first.
+    /// A line of a script or of a language model is never asked
+    pub(crate) fn new_asked(&mut self) {
+        if self.scripted || self.saving.line || !self.work_unsaved() {
+            self.go_on(Next::New);
+        } else {
+            self.ask_first(Next::New);
+        }
+    }
+
+    // THE question before unsaved work is thrown away
+    fn ask_first(&mut self, next: Next) {
+        self.saving.then = None;
+        let (about, verb, then, without, stay) = match &next {
+            Next::File(_, name) => (name.clone(), "open", format!("then open {name}"), format!("open {name}"), "do not open it"),
+            Next::New => (String::from("new project"), "go on", String::from("then begin a new project"), String::from("begin a new project"), "no new project"),
+        };
+        self.note = format!("{about}: the open project has work that is not saved: save it first, {verb} without saving (it is kept as project-old.cadaster), or stay");
+        self.question("open_over", vec![format!("{SAVE}, {then}"), format!("{GO}, {without}"), format!("{STAY}: {stay}")], next);
+    }
+
+    // a question as a list: as wide as its longest line, below the status line, in the window, the first line marked
+    fn question(&mut self, kind: &'static str, items: Vec<String>, next: Next) {
+        let (wide, count) = (crate::letters::widest(&items).ceil() + 30.0, items.len());
+        self.popup_open(kind, items);
+        let (size, y) = (self.size, self.bar_h() + QUESTION_UNDER);
+        let tall = count as f64 * self.row_h();
+        if let Some(p) = &mut self.popup {
+            p.w = wide.min(size.0 as f64 - 8.0);
+            p.rows = count;
+            p.x = ((size.0 as f64 - p.w) / 2.0).max(4.0);
+            p.y = y.min(size.1 as f64 - tall - 14.0).max(12.0);
+        }
+        self.saving.marked = 0;
+        self.open_which = Some(next);
     }
 
     /// a line of one of the two lists was chosen
     pub(crate) fn open_answer(&mut self, item: &str) {
-        let Some((path, name)) = self.open_which.take() else { return };
-        if item.starts_with("Add ") {
-            self.open_beside(&path, &name);
-        } else if item.starts_with("Open ") {
-            self.open_asking(&path, &name);
-        } else if item.starts_with(SAVE) {
-            if self.save_open_one() {
-                let said = std::mem::take(&mut self.note);
-                self.open_in_place(&path, &name);
-                self.note = match self.note.strip_prefix("! ") {
-                    Some(n) => format!("! {n}   ({said})"),
-                    None => format!("{}   ({said})", self.note),
-                };
+        let Some(next) = self.open_which.take() else { return };
+        match &next {
+            Next::File(path, name) if item.starts_with("Add ") => {
+                self.open_beside(path, name);
             }
-        } else if item.starts_with(GO) {
-            self.open_in_place(&path, &name);
-        } else {
-            self.note = String::from("not opened; the open project is as it was");
+            Next::File(path, name) if item.starts_with("Open ") => self.open_asking(path, name),
+            _ if item.starts_with(SAVE) => self.save_first(next),
+            _ if item.starts_with(GO) => self.go_on(next),
+            _ => self.stay(&next),
+        }
+    }
+
+    fn stay(&mut self, next: &Next) {
+        self.note = String::from(match next {
+            Next::File(..) => "not opened; the open project is as it was",
+            Next::New => "no new project; the open project is as it was",
+        });
+    }
+
+    // Save, then what was waited for; a project without a file is asked for its name first
+    fn save_first(&mut self, next: Next) {
+        match self.save_project() {
+            SaveNow::Saved => self.go_on_saved(next),
+            SaveNow::Asking => self.saving.then = Some(next),
+            SaveNow::Failed => {
+                let why = std::mem::take(&mut self.note);
+                self.stay(&next);
+                self.note = format!("{why}   ({})", self.note);
+            }
+        }
+    }
+
+    // what was saved is said behind what happens next
+    fn go_on_saved(&mut self, next: Next) {
+        let said = std::mem::take(&mut self.note);
+        self.go_on(next);
+        self.note = match self.note.strip_prefix("! ") {
+            Some(n) => format!("! {n}   ({said})"),
+            None => format!("{}   ({said})", self.note),
+        };
+    }
+
+    fn go_on(&mut self, next: Next) {
+        match next {
+            Next::File(path, name) => {
+                self.open_in_place(&path, &name);
+            }
+            Next::New => {
+                let kept = self.work_unsaved() && self.home.is_some();
+                self.new_project();
+                if kept && !self.note.starts_with('!') {
+                    self.note += &format!("; File > Open lists it: {BEFORE}");
+                }
+            }
+        }
+    }
+
+    /// after every key, press and file window: a question whose list is gone is answered "stay", and "save first" goes on when the
+    /// file is written, or is given up when the name was
+    pub(crate) fn settle(&mut self) {
+        if self.open_which.is_some() && !self.popup.as_ref().is_some_and(|p| is_question(p.kind)) {
+            if let Some(next) = self.open_which.take() {
+                self.stay(&next);
+            }
+        }
+        if self.saving.then.is_none() {
+            return;
+        }
+        if self.saving.kept.file.is_some() && !self.has_unsaved_work() {
+            if let Some(next) = self.saving.then.take() {
+                self.go_on_saved(next);
+            }
+        } else if self.asking.is_none() && self.saving.replace.is_none() && self.file_window.is_none() {
+            if let Some(next) = self.saving.then.take() {
+                let why = std::mem::take(&mut self.note);
+                self.stay(&next);
+                let why = if why.starts_with('!') { why } else { String::from("not saved") };
+                self.note = format!("{why}; {}", self.note);
+            }
+        }
+    }
+
+    /// a key of the window or of a script. While a question stands: Enter takes the marked line, the arrows mark another, Esc stays,
+    /// the other keys do nothing
+    pub fn key(&mut self, c: char) {
+        let question = self.popup.as_ref().filter(|p| is_question(p.kind)).map(|p| (p.kind, p.items.clone()));
+        let Some((kind, items)) = question else {
+            self.key_inner(c);
+            return self.settle();
+        };
+        let n = items.len();
+        match c {
+            '\n' => {
+                self.popup = None;
+                self.popup_do(kind, &items[self.saving.marked.min(n - 1)]);
+            }
+            '\x1b' => self.popup = None,
+            crate::command_line::UP => self.saving.marked = (self.saving.marked + n - 1) % n,
+            crate::command_line::DOWN => self.saving.marked = (self.saving.marked + 1) % n,
+            _ => {}
+        }
+        self.settle();
+    }
+
+    /// a button of the mouse went down
+    pub fn press(&mut self, sx: f64, sy: f64, button: &str) {
+        let waits = self.saving.then.is_some();
+        self.press_inner(sx, sy, button);
+        self.settle();
+        // (a click that gave up the name of "save first" does nothing else: its note stays to be read)
+        if waits && self.saving.then.is_none() {
+            self.click = None;
         }
     }
 

@@ -55,9 +55,12 @@ fn open_takes_the_place_and_asks_when_work_is_not_saved() {
     // stay
     answer(&mut a, &items[2]);
     assert!(a.note.contains("not opened") && a.project.recipe().len() == 2, "{}", a.note);
-    // save: a free name in the folder projects, then the file is there alone
+    // save: a project that has no file is asked for its name, then the file is there alone
     a.open_any(&two);
     answer(&mut a, &items[0]);
+    assert!(a.asking.is_some(), "{}", a.note);
+    a.text("Project");
+    a.key('\n');
     let saved = crate::places::projects(&d.0).join("Project.cdf");
     assert!(saved.exists() && a.note.contains("two.cdf opened") && a.note.contains("Project.cdf"), "{}", a.note);
     assert_eq!((parts(&a), a.project.recipe().len()), (1, 2));

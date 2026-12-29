@@ -381,6 +381,7 @@ impl Show {
                 app.glide_from(was, false);
                 match wants {
                     Wants::Command { line } => {
+                        app.show_short();
                         self.scene.line = line;
                         self.acts.push_back(Act::Wait(gn!(show.after_command)));
                     }

@@ -1,4 +1,4 @@
-CADaster 0.0.120   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.121   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
@@ -39,6 +39,20 @@ I WANT TO ...                          -> READ
   write a project as code, parameters  -> New in 0.0.99 (CADaster Code)
   watch a lesson, record a video      -> New in 0.0.105 (a show)
   pictures of parts, an atlas          -> guides\pictures.md ; New in 0.0.96 (pictures)
+
+New in 0.0.121: no work is lost by New, and a save says little
+  New        File > New project with work that is in no file asks first, exactly as Open asks: save it first /
+             do not save / stay. What is thrown away is kept: File > Open lists it first as "the project
+             before the last New or Open".
+  Save first A project that has no file yet is asked for its name (as Ctrl+S asks); Esc there: nothing is opened,
+             nothing is lost. The question of Open is one box in the middle: Enter takes the marked line, Esc or a
+             click beside it means stay.
+  Saved      After a save the window says only "saved: bracket.cdf". The whole path is in the answer of a typed
+             command (save file .., step file ..) as before.
+  Ctrl       A letter with Ctrl is never typed into the command line or a field. Ctrl+S saves there too.
+  Undo       Ctrl+Z in a new project says "nothing to undo" and turns nothing.
+  The tree   A right click on a row opens the menu of THAT row (it opened the menu of the selected one).
+  Save STEP  proposes the name of the project also when its one part has holes.
 
 New in 0.0.120: a vase of two spirals without its creases
   The crease A vase of two spirals of n equal lobes has a level crease all round wherever the two have turned by

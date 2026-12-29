@@ -26,6 +26,8 @@ mod helper_tool;
 mod key_names;
 mod keys_window;
 mod saving;
+#[cfg(test)]
+mod saving2_tests;
 mod typed_number;
 mod touching;
 mod line_twins;
@@ -699,7 +701,7 @@ impl Win {
                         PhysicalKey::Code(code) if self.app.cline.open && self.app.set.action(&key_name(code)) == Some(command_line::KEY) => self.app.key(command_line::KEY),
                         _ => {
                             if let Some(t) = &event.text {
-                                self.app.text(t);
+                                self.app.typed_letters(t);
                             }
                         }
                     }

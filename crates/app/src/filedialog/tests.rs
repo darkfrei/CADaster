@@ -96,7 +96,7 @@ fn a_script_and_a_macro_never_open_a_window() {
     let mut a = app(PLATE);
     let name = format!("dialog-test-{}", std::process::id());
     a.script(&format!("set files.dialog system; ui file.save_part; type {name}; key enter")).unwrap();
-    assert!(a.file_window.is_none() && a.note.starts_with("saved "), "{}", a.note);
+    assert!(a.file_window.is_none() && a.note.starts_with("saved: "), "{}", a.note);
     let file = crate::places::parts(&a.folder()).join(format!("{name}.cadaster-part"));
     let text = std::fs::read_to_string(&file).unwrap();
     let _ = std::fs::remove_file(&file);
@@ -158,7 +158,7 @@ fn files_go_where_the_person_says_and_come_back() {
     let mut save = |what, name: &str| {
         let to = d.0.join(name);
         ask(&mut a, what, &mut |_| Ok(Some(to.clone())));
-        assert!(a.note.starts_with("saved ") && a.note.is_ascii(), "{}", a.note);
+        assert!(a.note.starts_with("saved: ") && a.note.is_ascii(), "{}", a.note);
     };
     save(What::SaveProject, "Größe 1");
     save(What::SavePart, "Деталь Haken.1");

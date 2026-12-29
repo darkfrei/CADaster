@@ -188,7 +188,7 @@ dependencies = [
 
 [[package]]
 name = "cadaster"
-version = "0.0.120"
+version = "0.0.121"
 dependencies = [
  "bytemuck",
  "cadaster-kernel",

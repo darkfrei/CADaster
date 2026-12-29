@@ -488,6 +488,11 @@ impl App {
                 self.is_in_file(path);
                 self.project.meshes_beside(path.parent().unwrap_or(Path::new("")));
                 self.mark_saved(self.save_target(path));
+                // (the file of the thrown away work is written over by a later New: what was read from it is in no file of its own)
+                if path.file_name().is_some_and(|n| n == crate::opening::BEFORE) {
+                    (self.project_name, self.saved_as, self.saving.kept) = Default::default();
+                    self.keep();
+                }
                 let trouble = self.unfinished();
                 let bad = self.project.refused_now() > 0 || !trouble.is_empty() || why.as_ref().is_some_and(|w| w.bad);
                 let bytes = std::fs::read(path).ok();

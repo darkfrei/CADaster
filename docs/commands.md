@@ -1364,6 +1364,17 @@ Lines of a `.cadaster-part` file that are new: `sketch origin .. x_axis .. y_axi
 Keys: a letter with Ctrl held does nothing but: Ctrl with the key of Undo (takes back), Ctrl+C, Ctrl+V; Ctrl+Y and Ctrl+Shift with the key
 of Undo say "there is no redo yet".
 
+## Changed in 0.0.121 (no work is lost by New, and a save says little)
+
+No new command words, settings or keys.
+
+| What | New |
+|---|---|
+| `ui file.new`, pressed in the window | asks first when there is work that is in no file (save it first / do not save / stay); what is thrown away is kept and File > Open lists it first |
+| a save by a button, by Ctrl+S or from a question | the note in the window is `saved: <file name>`; `save file ..`, `step file ..`, `stl file ..` typed or run answer with the whole path as before |
+| `undo` in a new project that nothing was done in | `! nothing to undo` (it took the line `up axis` back) |
+| a right click on a row of the tree | the menu of that row; a row that is not selected is selected alone first |
+
 ## Changed in 0.0.120 (a vase of two spirals without its creases)
 
 | Command | New |

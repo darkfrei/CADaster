@@ -290,6 +290,14 @@ impl App {
         let (row_h, size) = (self.row_h(), self.size);
         // the bars of a table list (table_list.rs) take room too
         let (xt, xb) = self.popup.as_ref().map_or((0.0, 0.0), |p| self.list_extra(p.kind));
+        // (the mouse moved over a line of a question marks it)
+        if let Some(p) = self.popup.as_ref().filter(|p| crate::opening::is_question(p.kind) && p.drag == 0 && sx >= p.x && sx < p.x + p.w && sy >= p.y) {
+            let line = ((sy - p.y) / row_h) as usize;
+            if line < p.items.len() && self.saving.marked != line {
+                self.saving.marked = line;
+                return true;
+            }
+        }
         if let Some(p) = self.popup.as_mut().filter(|p| p.drag != 0) {
             match p.drag {
                 1 => {
@@ -519,7 +527,9 @@ impl App {
         for n in 0..rows {
             let top = p.y + head + n as f64 * row_h;
             let bar = (p.x + 1.0, top, w - 2.0, row_h);
-            let under = p.drag == 0 && self.under_mouse((p.x, top, w, row_h));
+            // (a question marks one line, the one Enter takes)
+            let question = crate::opening::is_question(p.kind);
+            let under = if question { p.top + n == self.saving.marked } else { p.drag == 0 && self.under_mouse((p.x, top, w, row_h)) };
             let Some(item) = p.items.get(p.top + n) else { continue };
             // the selected row of a table list
             let chosen = selected.as_deref().is_some_and(|s| crate::tables::same_key(s, item));

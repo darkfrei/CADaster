@@ -266,7 +266,7 @@ pub struct App {
     /// a large STEP file waits for the answer whether it is opened
     pub(crate) step_big: Option<std::path::PathBuf>,
     /// a project file that waits for the answer to the question before it is opened (opening.rs)
-    pub(crate) open_which: Option<(std::path::PathBuf, String)>,
+    pub(crate) open_which: Option<crate::opening::Next>,
     /// the words of the tool Open STEP that go with the next file (`as part`, `name ...`)
     pub(crate) step_words: String,
     /// a line or circle of the sketch is being dragged: what, and where the drag began
@@ -764,7 +764,7 @@ impl App {
         // the body an open panel works on goes away with an undo: the panel is cancelled first
         if cmd.split_whitespace().next() == Some("undo") {
             crate::panels::leave_bodies(self);
-            if let Some(ok) = self.undo_params().filter(|_| cmd.trim() == "undo") {
+            if let Some(ok) = self.undo_start(cmd).or_else(|| self.undo_params().filter(|_| cmd.trim() == "undo")) {
                 return ok;
             }
         }
@@ -950,7 +950,7 @@ impl App {
     }
 
     // an empty project; the file of the old one is kept beside it with -old in its name
-    fn new_project(&mut self) {
+    pub(crate) fn new_project(&mut self) {
         if let Err(e) = self.keep_old_for_new() {
             self.note = format!("! no new project: {e}");
             return;
@@ -1843,16 +1843,12 @@ impl App {
                 match self.tree_row(sy) {
                     Some(None) => self.menu = Some((On::Root, at.0, at.1)),
                     Some(Some(node)) => {
-                        // the tools of what is selected (a sketch keeps its own menu)
-                        if !self.project.is_sketch(node) && (!self.picks.is_empty() || self.picked.is_some()) && self.tools_open((sx, sy), (sx, sy), Some(On::Node(node)), None) {
-                            return;
-                        }
-                        let fresh = self.picks.is_empty() && !self.project.is_sketch(node);
+                        // the menu of THAT row: a row that is not selected is selected alone first (tree_choose)
                         if let Some(l) = self.tree_at(sy) {
                             self.tree_choose(&l, button);
                         }
                         (self.face, self.chosen.faces) = (None, vec![]);
-                        if !(fresh && self.tools_open((sx, sy), (sx, sy), Some(On::Node(node)), None)) {
+                        if self.project.is_sketch(node) || !self.tools_open((sx, sy), (sx, sy), Some(On::Node(node)), None) {
                             self.menu = Some((On::Node(node), at.0, at.1));
                         }
                     }
@@ -1866,16 +1862,15 @@ impl App {
                 }
                 // a line of a sketch under the mouse: the menu of its row
                 if let Some(node) = self.sketch_under(sx, sy) {
-                    self.choose(Some(node), false);
+                    self.right_choose(node);
                     (self.face, self.chosen.faces) = (None, vec![]);
                     self.menu = Some((On::Node(node), at.0, at.1));
                     return;
                 }
                 self.mode = Mode::Model;
                 let edge = self.pick_edge(sx, sy);
-                // on a body, with something selected already: that stays, the tools are for it
-                let there = self.pick_body(sx, sy).is_some() || self.pick_front(sx, sy).is_some() || edge.is_some();
-                if there && (!self.picks.is_empty() || self.picked.is_some()) && self.tools_open((sx, sy), (sx, sy), None, edge) {
+                // on something that is selected: the selection stays, the tools are for it; on anything else it is selected first
+                if self.right_on_selected(sx, sy, edge) && self.tools_open((sx, sy), (sx, sy), None, edge) {
                     return;
                 }
                 self.select_at(sx, sy, false);
@@ -2818,7 +2813,7 @@ impl App {
     }
 
     /// a button went down (left, middle or right)
-    pub fn press(&mut self, sx: f64, sy: f64, button: &str) {
+    pub(crate) fn press_inner(&mut self, sx: f64, sy: f64, button: &str) {
         crate::glide::finish(self);
         if crate::building::blocks(self, sx, sy, button) {
             return;
@@ -3188,7 +3183,7 @@ impl App {
 
     /// a key: an action letter (settings.rs), a digit, '.', '\n' enter, '\x08' backspace,
     /// '\x1b' escape
-    pub fn key(&mut self, c: char) {
+    pub(crate) fn key_inner(&mut self, c: char) {
         crate::glide::finish(self);
         if crate::building::key(self, c) {
             return;
@@ -3358,7 +3353,7 @@ impl App {
             c if crate::addons::key(self, c) => {}
             c if self.more_key(c) => {}
             'o' => self.sketch_on_face(),
-            'k' => self.new_project(),
+            'k' => self.new_asked(),
             // File: open a project, save it under a name, save and insert single parts
             '[' if self.wants_file(What::Open) => {}
             '\u{e038}' if self.wants_file(What::OpenStep) => {}
@@ -3370,7 +3365,7 @@ impl App {
             '[' => {
                 let mut items = self.files_in("projects", &crate::fullfile::PROJECTS[..3]);
                 items.extend(self.files_in("examples", &crate::fullfile::PROJECTS).into_iter().map(|e| format!("examples: {e}")));
-                self.popup_open("open", items);
+                self.popup_open("open", crate::opening::before_first(items));
             }
             '\u{e010}' => crate::settings_window::open(self),
             '\u{e005}' => {

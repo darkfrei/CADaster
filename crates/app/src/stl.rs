@@ -307,6 +307,10 @@ impl App {
             self.note += &warning;
             self.say_thread(node, true);
         }
+        // (no path was given: a button)
+        if path.is_none() {
+            self.say_short(&to);
+        }
         made.is_ok()
     }
 

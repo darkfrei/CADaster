@@ -37,6 +37,12 @@ pub(crate) struct State {
     pub step: Option<usize>,
     /// the question whether a file is replaced
     pub replace: Option<Replace>,
+    /// "save first": what waits until the file has its name (opening.rs)
+    pub then: Option<crate::opening::Next>,
+    /// the marked line of the question before unsaved work is thrown away
+    pub marked: usize,
+    /// a line of a language model runs: it is never asked
+    pub line: bool,
 }
 
 /// what waits for the yes
@@ -57,6 +63,22 @@ pub(crate) enum SaveNow {
     Failed,
 }
 
+// a line that is a step of the work
+fn is_step(l: &str) -> bool {
+    !l.starts_with("activate ") && !l.starts_with("edit sketch ") && !crate::built_with::is_line(l)
+}
+
+/// the same answer as `has_unsaved_work` for the working project as it lies in its file (`text`), by the note beside it
+pub(crate) fn unsaved_in(home: &Path, text: &str) -> bool {
+    let note = std::fs::read_to_string(note_file(home)).unwrap_or_default();
+    let mut lines = note.lines();
+    let same = lines.next() == Some(format!("{} {}", text_sum(text).0, text_sum(text).1).as_str());
+    if same && lines.next() == Some("saved") {
+        return false;
+    }
+    text.lines().any(|l| !l.trim().is_empty() && !l.starts_with('#') && is_step(l) && !l.starts_with("up axis "))
+}
+
 fn sum(lines: impl Iterator<Item = String>) -> (usize, u64) {
     let mut n = 0;
     let mut h = 0xcbf2_9ce4_8422_2325u64;
@@ -72,9 +94,7 @@ fn sum(lines: impl Iterator<Item = String>) -> (usize, u64) {
 impl App {
     // the lines that make the project what it is. Which part is active and which sketch is open are kept in a file too, but they are no work
     fn work_sum(&self, never_saved: bool) -> (usize, u64) {
-        let lines = self.project.recipe().iter().filter(|l| {
-            !l.starts_with("activate ") && !l.starts_with("edit sketch ") && !crate::built_with::is_line(l) && !(never_saved && l.starts_with("up axis "))
-        });
+        let lines = self.project.recipe().iter().filter(|l| is_step(l) && !(never_saved && l.starts_with("up axis ")));
         let sets = self.project.hands.params.all.iter().filter_map(|p| p.set.as_ref().map(|v| format!("set {} {v}", p.name)));
         sum(lines.cloned().chain(sets))
     }
@@ -107,6 +127,17 @@ impl App {
         (savable && !path.starts_with(whole(&crate::places::examples(&self.folder())))).then_some(path)
     }
 
+    /// "undo" in a project whose only line is the up axis that the settings gave it: that was no step of a person. Some(false): said
+    pub(crate) fn undo_start(&mut self, cmd: &str) -> Option<bool> {
+        let y = self.set.s("model.up_axis").trim().eq_ignore_ascii_case("y");
+        let mut steps = self.project.recipe().iter().filter(|l| is_step(l));
+        if cmd.trim() != "undo" || !y || steps.next().is_none_or(|l| l != "up axis y") || steps.next().is_some() {
+            return None;
+        }
+        self.note = String::from("! nothing to undo");
+        Some(false)
+    }
+
     /// Ctrl+S. (While the settings window is open there is no place for the question of Save as.)
     pub(crate) fn save_by_key(&mut self) {
         if !self.swin.open || self.saving.kept.file.is_some() {
@@ -131,10 +162,45 @@ impl App {
         if crate::fullfile::ends(&file.to_string_lossy(), &[".cdg"]) {
             crate::panels::leave_bodies(self);
         }
-        match self.save_project_to(&file) {
-            true => SaveNow::Saved,
-            false => SaveNow::Failed,
+        if !self.save_project_to(&file) {
+            return SaveNow::Failed;
         }
+        self.say_short(&file);
+        SaveNow::Saved
+    }
+
+    /// WHAT THE WINDOW SAYS AFTER A SAVE: "saved: <the name of the file>", never the whole path. Kept beside it: the words about a
+    /// thread in front, that a file was replaced, the remarks of a part file, the warnings. (A typed command keeps its full answer)
+    pub(crate) fn say_short(&mut self, path: &Path) {
+        let Some(at) = self.note.find("saved ").filter(|_| !self.note.starts_with('!')) else { return };
+        let (before, rest) = self.note.split_at(at);
+        let mut said = format!("{before}saved: {}", file_of(path));
+        if rest.contains(REPLACED) {
+            said += REPLACED;
+        }
+        if let Some((_, more)) = rest.split_once("checked: they make the same body") {
+            said += &more.replace(REPLACED, "");
+        }
+        if let Some(warning) = rest.find("   ! ") {
+            said += &rest[warning..].replace(REPLACED, "");
+        }
+        self.note = said;
+    }
+
+    /// in a show the viewer sees the names alone, also of what a command of the script saved: the folders of the stage and the tail
+    /// about the kind of file are left out
+    pub(crate) fn show_short(&mut self) {
+        if !self.note.contains("saved ") {
+            return;
+        }
+        let base = self.folder();
+        for dir in [crate::places::projects(&base), crate::places::exports(&base), crate::places::named(&base, "parts"), base] {
+            self.note = self.note.replace(&format!("{}{}", dir.display(), std::path::MAIN_SEPARATOR), "");
+        }
+        if let (Some(from), Some(to)) = (self.note.find(" (the formula"), self.note.find("brings it back)")) {
+            self.note.replace_range(from..to + "brings it back)".len(), "");
+        }
+        self.note = self.note.replacen("saved ", "saved: ", 1);
     }
 
     /// the field for a name, with a name proposed
@@ -172,9 +238,11 @@ impl App {
 
     /// the name proposed for a STEP file: of the project when the row is all there is of it, else of the row
     pub(crate) fn step_name(&self, row: Option<usize>) -> String {
-        let bodies = self.project.nodes.iter().filter(|n| matches!(&n.kind, Kind::Part(d) if d.part.is_some())).count();
+        // (the tools of holes and cuts are no part of their own: they are left out of the count)
+        let tools = self.project.tool_rows();
+        let bodies = self.project.nodes.iter().enumerate().filter(|(i, n)| matches!(&n.kind, Kind::Part(d) if d.part.is_some()) && !tools.contains(i)).count();
         let own = row.and_then(|n| self.project.nodes.get(n));
-        let only = own.is_none_or(|n| matches!(&n.kind, Kind::Part(_)) && bodies == 1);
+        let only = own.is_none_or(|n| matches!(&n.kind, Kind::Part(_)) && bodies == 1 && !row.is_some_and(|r| tools.contains(&r)));
         match (&self.project_name, own) {
             (Some(p), _) if only => p.clone(),
             (_, Some(n)) => crate::app::plain_file_name(&n.name),
@@ -258,12 +326,14 @@ impl App {
         let files = self.files_of(what, name);
         if what == "step" {
             self.write_step(&files);
+            self.say_short(&files[0]);
             return;
         }
         if let Some(dir) = files[0].parent() {
             let _ = std::fs::create_dir_all(dir);
         }
         self.write_native(if what == "part" { "part" } else { "save" }, &files[0]);
+        self.say_short(&files[0]);
     }
 
     fn write_step(&mut self, files: &[PathBuf]) {
@@ -301,7 +371,7 @@ impl App {
             return;
         }
         self.write_named(r.what, &r.name);
-        if !self.note.starts_with('!') {
+        if !self.note.starts_with('!') && !self.note.contains(REPLACED) {
             self.note += REPLACED;
         }
     }
@@ -310,7 +380,8 @@ impl App {
     pub(crate) fn replace_boxes(&self) -> [crate::plates::Area; 3] {
         let names = self.saving.replace.as_ref().map_or(0.0, |r| crate::letters::wide_bold(&replace_title(r)));
         let w = (names + 24.0).max(340.0).min(self.size.0 as f64 - 8.0);
-        let (x, y, h) = ((self.size.0 as f64 - w) / 2.0, self.bar_h() + 20.0, 90.0);
+        // (below the lines of the status, so that it covers none of them)
+        let (x, y, h) = ((self.size.0 as f64 - w) / 2.0, self.bar_h() + gn!(menu.question_under), 90.0);
         [(x, y, w, h), (x + 10.0, y + h - 32.0, 150.0, 24.0), (x + w - 160.0, y + h - 32.0, 150.0, 24.0)]
     }
 

@@ -100,7 +100,7 @@ fn ctrl_s_saves_the_project_and_asks_when_it_has_no_file() {
     assert!(file.is_file() && a.note.contains(&own.name), "{}", a.note);
     a.script("rect from 80 0 to 90 10; extrude height 3").unwrap();
     ctrl_s(&mut a);
-    assert!(a.asking.is_none() && !a.has_unsaved_work() && a.note.starts_with("saved ") && a.note.contains(&own.name), "{}", a.note);
+    assert!(a.asking.is_none() && !a.has_unsaved_work() && a.note == format!("saved: {}.cdf", own.name), "{}", a.note);
     assert!(std::fs::read_to_string(&file).unwrap().contains("90"));
     // S alone stays Save STEP (it asks for the name), Ctrl+Z stays undo
     assert!(a.window_key("S", None, false) && matches!(a.asking, Some(("step", _))), "{}", a.note);
@@ -176,7 +176,7 @@ fn save_step_proposes_a_name_and_asks_before_it_replaces() {
     a.key('s');
     assert_eq!(a.asking, Some(("step", proposed.clone())));
     a.key('\n');
-    assert!(step.is_file() && lines.is_file() && a.note.starts_with(&format!("saved {proposed}.step")), "{}", a.note);
+    assert!(step.is_file() && lines.is_file() && a.note.starts_with(&format!("saved: {proposed}.step")), "{}", a.note);
     a.key('s');
     a.key('\n');
     assert!(a.saving.replace.is_some() && a.note.contains(".step"), "{}", a.note);

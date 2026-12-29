@@ -237,7 +237,14 @@ impl App {
         match std::fs::read(path) {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
             Err(e) => Err(said(e)),
-            Ok(text) => write(path.with_file_name("project-old.cadaster"), text).map_err(said),
+            Ok(text) => {
+                // unsaved work is also a file that File > Open lists. (It is an extra: project-old.cadaster is what must be written)
+                if crate::saving::unsaved_in(path, &String::from_utf8_lossy(&text)) {
+                    let folder = crate::places::projects(&self.folder());
+                    let _ = std::fs::create_dir_all(&folder).and_then(|_| write(folder.join(crate::opening::BEFORE), &text));
+                }
+                write(path.with_file_name("project-old.cadaster"), text).map_err(said)
+            }
         }
     }
 

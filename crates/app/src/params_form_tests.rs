@@ -206,7 +206,7 @@ fn after_work_by_hand_it_lists_and_asks_before_it_runs() {
     assert!(!a.run("param:set { long = 90 }") && !a.run("param:set { long = 90 }") && a.project.list().contains("Mine"), "{}", a.note);
     a.scripts_stop = false;
     // an empty project is not that of the code
-    a.key('k');
+    a.script("ui file.new").unwrap();
     assert!(a.note.contains("new empty project") && a.code_form().is_none(), "{}", a.note);
     let _ = std::fs::remove_dir_all(d);
 }

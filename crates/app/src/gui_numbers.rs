@@ -121,6 +121,7 @@ table! {
         right_width = 220.0, "px", 160 .. 600, "the width of the menu of the right click";
         right_row = 28.0, "px", 18 .. 80, "the height of its rows";
         right_head = 22.0, "px", 18 .. 80, "the height of its heading";
+        question_under = 120.0, "px", 24 .. 600, "how far under the bar the questions before something is lost stand, clear of the status line";
         popup_rows = 24, "count", 4 .. 200, "the most rows a list that drops down shows";
         help_width = 440.0, "px", 240 .. 1000, "the width of the help of a panel; its lines are broken to fit";
         head_button = 20.0, "px", 14 .. 40, "the side of the buttons in the head of a panel: ok, cancel, help";

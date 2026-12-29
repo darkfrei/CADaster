@@ -2,6 +2,28 @@
 
 All notable changes to CADaster, newest version first. Russian version: [CHANGELOG.ru.md](CHANGELOG.ru.md).
 
+## 0.0.121
+
+No work is lost by New, and a save says little. Found by a person's hands in the real window of 0.0.118.
+
+### Fixed
+- **File > New project threw unsaved work away without a word.** It asks first, as Open asks (save it first / do not save / stay), and
+  what is thrown away is kept and listed first in File > Open as "the project before the last New or Open".
+- "Save first" on a project without a file wrote a file `Project.cdf` silently. It asks for the name; Esc there opens nothing and loses
+  nothing.
+- The question of Open stayed in the status line after Esc, Enter did nothing, and its lines were cut off. It is one box: Enter takes the
+  marked line, Esc or a click beside it means stay.
+- A right click on a row of the tree opened the menu of the SELECTED row, so "Hide" hid the wrong part. It opens the menu of the row under
+  the mouse; in the view the same rule holds.
+- With text in the command line or in a field, Ctrl+Z, Ctrl+N, Ctrl+A typed their letters. A letter with Ctrl is never typed.
+- Ctrl+Z in a new project took the up axis back and turned the view. It says "nothing to undo".
+- Save STEP proposed "Part_1" instead of the name of the project when the one part had a hole.
+- A second Ctrl+S gave no sign. Every save says so.
+
+### Changed
+- After a save the window says "saved: bracket.cdf", not the whole path with its remarks. Typed commands (`save file`, `step file`,
+  `stl file`) answer with the whole path as before.
+
 ## 0.0.120
 
 A vase of two spirals without its creases.

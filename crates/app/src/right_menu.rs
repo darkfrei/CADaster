@@ -94,6 +94,35 @@ impl App {
         (faces, whole)
     }
 
+    // the row, or an assembly or array it lies in, is selected
+    fn row_is_selected(&self, row: usize) -> bool {
+        let chosen = |i: usize| if self.picks.is_empty() { self.picked == Some(i) } else { self.picks.contains(&i) };
+        std::iter::successors(Some(row), |&i| self.project.nodes.get(i).and_then(|n| n.parent)).any(chosen)
+    }
+
+    /// A RIGHT CLICK AND THE SELECTION, the same in the tree and in the view: on something that is selected the selection stays as it
+    /// is; on anything else that alone is selected. Here: the row becomes the selection unless it is in it
+    pub(crate) fn right_choose(&mut self, row: usize) {
+        if !self.row_is_selected(row) {
+            (self.picked, self.picks) = (Some(row), vec![row]);
+            self.chosen.faces.clear();
+            self.pull_follows();
+        }
+    }
+
+    /// the right click in the view is on a body that is selected. When it is on one that is not, nothing is selected afterwards.
+    /// (With the menu of words, view.right_menu = list, the face under the mouse is then taken as by a click: its lines speak of one face)
+    pub(crate) fn right_on_selected(&mut self, sx: f64, sy: f64, edge: Option<(usize, usize)>) -> bool {
+        let under = self.pick_body(sx, sy).map(|b| b.0).or_else(|| self.pick_front(sx, sy).map(|b| b.1)).or(edge.map(|e| e.0));
+        let Some(row) = under else { return false };
+        if self.row_is_selected(row) {
+            return true;
+        }
+        (self.picked, self.picks) = (None, vec![]);
+        self.chosen.faces.clear();
+        false
+    }
+
     /// opens the tools for what is selected. false: there is nothing they could work on, or the setting wants the list
     pub(crate) fn tools_open(&mut self, at: (f64, f64), click: (f64, f64), under: Option<On>, edge: Option<(usize, usize)>) -> bool {
         let (faces, whole) = self.selection_kinds();

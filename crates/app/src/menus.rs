@@ -193,6 +193,7 @@ impl App {
                 self.asking = Some(("save_full", String::new()));
                 self.note = String::from("type a name for the full file (.cdg: the formula, the bodies and a picture) and press Enter (it goes into the folder projects beside the program)");
             }
+            c if self.touch_start(c) => {}
             _ => return self.code_key(c),
         }
         true

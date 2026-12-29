@@ -22,7 +22,7 @@ fn all(set: &str) -> Vec<Entry> {
 
 /// the buttons of the set direct that show a command of the set default under a meaning of their
 /// own, or that are one of several ways of a tool (label, command)
-const OWN: [(&str, &str); 25] = [
+const OWN: [(&str, &str); 24] = [
     ("Show", "ui look.settings"),
     ("Add-ons", "ui look.settings"),
     ("Colour", "ui tool.properties"),
@@ -30,7 +30,6 @@ const OWN: [(&str, &str); 25] = [
     ("Lists", "ui tool.lists"),
     ("Chain of lines", "ui sketch.line"),
     ("Arc (tabs at the right)", "ui sketch.line"),
-    ("Line at an angle", "ui sketch.line"),
     ("Arc", "ui sketch.line"),
     ("Three points", "ui sketch.line"),
     ("Tangent", "ui sketch.line"),

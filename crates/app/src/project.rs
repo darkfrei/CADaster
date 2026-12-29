@@ -2589,7 +2589,7 @@ impl Project {
                 self.part_doc_mut().run(line)
             }
             // drawing goes into the open sketch; with none open it starts one on XY at the root
-            Some(word) if matches!(word, "rect" | "line" | "poly" | "polyarc" | "chainarc" | "ngon" | "circle" | "chain" | "aux" | "curves" | "spline" | "ellipse" | "parabola" | "conic") || (word == "mark" && (self.sketch_open() || !self.has_part() || self.empty_part().is_some())) => {
+            Some(word) if matches!(word, "rect" | "line" | "touchline" | "poly" | "polyarc" | "chainarc" | "ngon" | "circle" | "chain" | "aux" | "curves" | "spline" | "ellipse" | "parabola" | "conic") || (word == "mark" && (self.sketch_open() || !self.has_part() || self.empty_part().is_some())) => {
                 if self.sketch_open() {
                     let said = self.doc_mut().run(cmd_given)?;
                     return Ok(self.show_drawn(said));

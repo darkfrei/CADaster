@@ -85,6 +85,9 @@ pub(crate) struct Way {
     pub(crate) arcs: Vec<(usize, [f64; 2], bool)>,
     /// the clicks of the piece on the mouse that were made already (an arc through three points: its end)
     pub(crate) held: Vec<[f64; 2]>,
+    /// the ways that touch (touching.rs): the circles and arcs clicked, and where (None: picked before the tool); the line that gives the angle
+    pub(crate) picks: Vec<(crate::app::Sel, Option<[f64; 2]>)>,
+    pub(crate) beside: Option<crate::app::Sel>,
 }
 
 /// the centre of the circle through three points; None: they lie in one line
@@ -147,7 +150,7 @@ impl App {
         !self.draw_fields().is_empty() && (!self.typed.is_empty() || self.draw_now().is_some_and(|d| !d.typed.is_empty()))
     }
 
-    fn draw_field_now(&self) -> usize {
+    pub(crate) fn draw_field_now(&self) -> usize {
         self.draw_now().map_or(0, |d| d.now).min(self.draw_fields().len().saturating_sub(1))
     }
 
@@ -266,7 +269,16 @@ impl App {
         }
         // what was typed last counts. A place (X, Y) or a difference (dX, dY) says one direction each, so X goes with dY, but X
         // takes dX away; a length, an angle, a radius or a turn say the whole point and take all four away, and the other way round
-        if self.tool == Tool::Line && !self.pending.is_empty() {
+        if self.touch_angled(field) {
+            // (the angle stays, whatever says where the line ends; one number says that)
+            match field {
+                Value::Angle => {
+                    let end = self.draw.typed.iter().rfind(|t| t.0 != Value::Angle).copied();
+                    self.draw.typed.retain(|t| Some(*t) == end);
+                }
+                _ => self.draw.typed.retain(|t| t.0 == Value::Angle),
+            }
+        } else if self.tool == Tool::Line && !self.pending.is_empty() {
             let gone: &[Value] = match field {
                 Value::X => &[Value::Dx],
                 Value::Dx => &[Value::X],
@@ -285,6 +297,9 @@ impl App {
     /// a key while something is drawn. true: used
     pub(crate) fn draw_key(&mut self, c: char) -> bool {
         let Some(stage) = self.draw_stage() else { return false };
+        if let Some(used) = self.touch_key(c) {
+            return used;
+        }
         // (Undo and Backspace are for what was made before: nothing is drawn yet; Enter alone has nothing to take)
         if self.tool == Tool::Parallel && self.typed.is_empty() && self.draw_now().is_none_or(|d| d.typed.is_empty()) && !matches!(c, '0'..='9' | '.') {
             return c == '\t';
@@ -364,6 +379,7 @@ impl App {
             return;
         };
         let cmd = match tool {
+            Tool::Line if self.touch_way().is_some() => return self.touch_click(m),
             Tool::Line => return self.line_take(p),
             Tool::Rect if (p[0] - first[0]).abs() < num!(length.smallest_size.solids) || (p[1] - first[1]).abs() < num!(length.smallest_size.solids) => {
                 self.note = format!("! the {} is missing: Tab and type it, or move the mouse", if (p[0] - first[0]).abs() < num!(length.smallest_size.solids) { "width" } else { "height" });
@@ -414,6 +430,10 @@ impl App {
         if !self.typed.is_empty() && !self.draw_fields().is_empty() && !self.draw_put() {
             return true;
         }
+        if self.touch_on() {
+            self.touch_click(p);
+            return true;
+        }
         if self.pending.is_empty() {
             (self.way.arcs, self.way.held) = (vec![], vec![]);
         }
@@ -439,7 +459,7 @@ impl App {
         }
         let half = if self.way.rect == 1 { 2.0 } else { 1.0 };
         let first = self.draw_first().unwrap_or(m);
-        let from = if self.tool == Tool::Line { self.pending.last().copied().unwrap_or(m) } else { first };
+        let from = if let Some(a) = self.touch_start_of(m) { a } else if self.tool == Tool::Line { self.pending.last().copied().unwrap_or(m) } else { first };
         let two = |v: f64| short((v * 100.0).round() / 100.0);
         // X and Y stand in ONE row on top (the place in the sketch), the other fields below, one row each
         let pair = fields.contains(&Value::X) && fields.contains(&Value::Y);
@@ -451,7 +471,16 @@ impl App {
         self.window_box(c, (x, y, gn!(panel.drawing_field_width), tall), 0.0);
         let now = self.draw_field_now();
         let (wide, mut row) = (gn!(panel.drawing_field_width), pair as usize);
-        for (k, f) in fields.iter().enumerate() {
+        let mut shown: Vec<(usize, &Value)> = fields.iter().enumerate().collect();
+        if self.touch_way().is_some() {
+            // (the angle is typed first there; the rows stand in the order they have everywhere)
+            shown.sort_by_key(|f| match f.1 {
+                Value::Length => 0,
+                Value::Angle => 1,
+                _ => 2,
+            });
+        }
+        for (k, f) in shown {
             // (the row of the place: two short fields side by side; every other field: a row of its own under it)
             let top = pair && matches!(f, Value::X | Value::Y);
             let fy = y + 3.0 + if top { 0.0 } else { row as f64 * gn!(panel.drawing_field_row) };

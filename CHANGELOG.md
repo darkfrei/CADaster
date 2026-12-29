@@ -2,6 +2,26 @@
 
 All notable changes to CADaster, newest version first. Russian version: [CHANGELOG.ru.md](CHANGELOG.ru.md).
 
+## 0.0.113
+
+Lines at an angle and lines that touch.
+
+### Added
+- The tool Line has four more ways, each makes one ordinary line that stands alone (tabs of its panel, lines in the corner list of its
+  button with a picture each, in both button sets):
+  - **At angle**: a point, then the angle. It ends at a typed length, at the foot of a click, or exactly on the piece the mouse is near
+    ("ends on line 3" stands beside the mouse). `line from 0 0 angle 30 length 40`, `line from 0 0 angle 30 onto line 3`.
+  - **Touch, angle**: touches a circle or an arc at a typed angle, or parallel to a line that is clicked, on the side of the mouse.
+    `line touching circle 2 angle 30 length 40 near 50 20`.
+  - **Touch, from point**: from a point to where it touches a circle or an arc. `line from 0 0 touching circle 2 near 20 5`.
+  - **Touch two**: touches two circles or arcs, from the one to the other. `line touching circle 2 circle 5 near 10 20 60 25`.
+- A typed angle is exact and stays so whatever says where the line ends. An arc is touched on the arc itself, never on the rest of its
+  circle. What cannot be (a point inside the circle, one circle inside the other) is refused with the reason and makes nothing.
+- Nothing ties the line to what it touches: it is an ordinary line afterwards.
+
+### Changed
+- A set of buttons that a person has changed keeps its own lists: the new lines come there with `ribbon reset <set>`.
+
 ## 0.0.112
 
 The parameters of a code as a form.

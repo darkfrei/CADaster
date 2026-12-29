@@ -78,7 +78,7 @@ type P = [f64; 2];
 
 /// something of the open sketch that a point can lie on, as it runs
 #[derive(Clone, Copy)]
-enum Under {
+pub(crate) enum Under {
     /// a line or an arc
     Piece(Piece),
     /// centre, radius
@@ -121,7 +121,7 @@ impl Under {
     }
 
     /// how far a point lies from it, in mm
-    fn off(&self, q: P) -> f64 {
+    pub(crate) fn off(&self, q: P) -> f64 {
         match self {
             Under::Piece(p) => p.dist(q),
             Under::Round(c, r) => (dist(q, *c) - r).abs(),
@@ -130,7 +130,7 @@ impl Under {
     }
 
     /// the places where the two cross or touch
-    fn crossings(&self, other: &Under) -> Vec<P> {
+    pub(crate) fn crossings(&self, other: &Under) -> Vec<P> {
         let all = match (self.whole(), other.whole()) {
             (Some(Whole::Line(p, d)), Some(Whole::Line(q, e))) => {
                 let det = d[0] * e[1] - d[1] * e[0];
@@ -170,13 +170,23 @@ impl App {
         self.lines_seen().into_iter().flat_map(|i| [d.line(i).0, d.line(i).1]).collect()
     }
 
-    // everything of the open sketch that a point can lie on, with its name
-    fn all_under(&self) -> Vec<(Under, String)> {
+    /// everything of the open sketch that a point can lie on. The two helper lines an empty project only shows count as the two its first
+    /// sketch will have: 0 and 1
+    pub(crate) fn pieces_seen(&self) -> Vec<(Sel, Under)> {
         let d = self.sketch_doc();
-        let mut out: Vec<(Under, String)> = self.lines_seen().into_iter().map(|i| (Under::Piece(d.line_piece(i)), format!("line {i}"))).collect();
-        out.extend(self.circles_seen().into_iter().map(|i| (Under::Round(d.circle(i).0, d.circle(i).1), format!("circle {i}"))));
-        out.extend(self.helpers_seen().into_iter().map(|(n, l)| (Under::Endless(l.0, l.1), n.map_or(String::from("helper line"), |n| format!("helper line {n}")))));
+        let mut out: Vec<(Sel, Under)> = self.lines_seen().into_iter().map(|i| (Sel::Line(i), Under::Piece(d.line_piece(i)))).collect();
+        out.extend(self.circles_seen().into_iter().map(|i| (Sel::Circle(i), Under::Round(d.circle(i).0, d.circle(i).1))));
+        out.extend(self.helpers_seen().into_iter().enumerate().map(|(k, (n, l))| (Sel::Helper(n.unwrap_or(k)), Under::Endless(l.0, l.1))));
         out
+    }
+
+    // the same with the names that are said at the mouse
+    fn all_under(&self) -> Vec<(Under, String)> {
+        self.pieces_seen().into_iter().map(|(s, u)| (u, match s {
+            Sel::Helper(_) if self.origin_lines_wait() => String::from("helper line"),
+            Sel::Helper(n) => format!("helper line {n}"),
+            s => crate::doc::sel_words(s),
+        })).collect()
     }
 
     /// what crosses in this point: "crossing of helper lines 0 and 2"

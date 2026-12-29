@@ -1306,3 +1306,26 @@ Example (run): `part name Pot; sketch xz; poly points 0 0 30 0 40 60 0 60; revol
 | `set code.open_shows parameters\|code\|both` | which panel opens with a `.cdc`: the form of its parameters (default), the text of the code, or both |
 
 Code form: `param:reset { parameter = "wall" }`, `param:reset {}`.
+
+## Added in 0.0.113 (lines at an angle and lines that touch)
+
+| Form | What it does |
+|---|---|
+| `line from <x> <y> angle <deg> length <mm>` | one line from a point at an angle, counter-clockwise from the x of the sketch |
+| `line from <x> <y> angle <deg> to <x> <y>` | the same; it ends at the foot of that point on it |
+| `line from <x> <y> angle <deg> onto line\|circle\|helper <n> [near <x> <y>]` | the same; it ends exactly where it meets that piece (an arc is a `line`): the first place, or the one nearest to `near` |
+| `line touching circle\|line <n> angle <deg> length <mm> near <x> <y>` | touches the circle or the arc and begins there; `near` is a point beside the one of the two lines that is meant, on the side it runs to |
+| `line touching circle\|line <n> parallel line\|helper <n> ...` | the same, parallel to a line instead of an angle |
+| `... to <x> <y>`, `... onto line\|circle\|helper <n> [near <x> <y>]` | the other two ends, as above; `to` says the side as well |
+| `line from <x> <y> touching circle\|line <n> [near <x> <y>]` | from a point to where it touches; `near`: which of the two places |
+| `line touching circle\|line <n> circle\|line <n> [near <x> <y> <x> <y>]` | touches both, from the first to the second; `near`: a point for each |
+
+All take `aux` or `centre` at the end. `near` may be left out only when one line fits; else the refusal lists the places. Nothing ties the
+line to what it touches.
+
+Code form: `sketch:line { from = {0, 0}, angle = 30, length = 40 }`, `sketch:line { from = {0, 0}, angle = 30, onto = {"line", id = 3} }`,
+`sketch:line { touching = {"circle", id = 2}, angle = 30, length = 40, near = {{50, 20}} }`,
+`sketch:line { from = {0, 0}, touching = {"circle", id = 2}, near = {{20, 5}} }`,
+`sketch:line { touching = {{"circle", id = 2}, {"circle", id = 5}}, near = {{10, 20}, {60, 25}} }`; `parallel = {"line", id = 3}` instead of `angle`.
+
+Buttons: `ui sketch.line_angle`, `ui sketch.line_touch_angle`, `ui sketch.line_touch_point`, `ui sketch.line_touch_two`.

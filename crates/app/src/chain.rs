@@ -8,11 +8,14 @@
 //                             The next way is one more entry; panel, hints, fields, keys and drawing follow from the table.
 //   LINE, ARC, LINE           the key keys.line_arc goes from line to arc and back. An arc goes on without a corner from the piece before it, or
 //                             from the drawn line the chain begins on. After an arc a line is held on the tangent while the mouse is near it.
+//   LINES ALONE               the last four ways (`LineWay::own`) draw no chain but one line each, at an angle or touching circles and arcs:
+//                             their clicks, what they show and what they make are in touching.rs
 //   THE POINTS                `App::pending` are the corners of the chain, `Way::arcs` says which of its pieces are arcs.
 use crate::app::{dist, App, Mode, Tool};
 use crate::catching::Caught;
 use crate::drawing::{centre, clean, Drawing, Value};
 use crate::panels;
+use crate::touching::Own;
 use crate::view::Canvas;
 use Value::{Angle, Dx, Dy, Length, Radius, Turn, X, Y};
 
@@ -50,6 +53,8 @@ pub(crate) struct WayStep {
 /// one way of the tool
 pub(crate) struct LineWay {
     pub name: &'static str,
+    /// a way that draws lines of their own, not a chain (touching.rs)
+    pub own: Option<Own>,
     pub steps: &'static [WayStep],
     /// why it cannot be used now
     pub closed_off: fn(&App) -> Option<&'static str>,
@@ -63,6 +68,7 @@ pub(crate) struct LineWay {
 pub(crate) static LINE_WAYS: &[LineWay] = &[
     LineWay {
         name: "Line",
+        own: None,
         steps: &[WayStep { hint: "click the next point, or type its length (Tab: angle, the way in X and in Y, its place X, Y) and press Enter", fields: &[Length, Angle, Dx, Dy, X, Y] }],
         closed_off: |_| None,
         place: App::place_line,
@@ -70,6 +76,7 @@ pub(crate) static LINE_WAYS: &[LineWay] = &[
     },
     LineWay {
         name: "Arc",
+        own: None,
         steps: &[WayStep { hint: "click where the arc ends, or type its radius (Tab: how many degrees it turns, the way in X and in Y, its place X, Y) and press Enter", fields: &[Radius, Turn, Dx, Dy, X, Y] }],
         closed_off: |a| a.line_heading().is_none().then_some("an Arc goes on from a piece without a corner, and there is none yet: draw a line first, begin at the end of a drawn line, or take Arc 3 points"),
         place: App::place_arc,
@@ -77,6 +84,7 @@ pub(crate) static LINE_WAYS: &[LineWay] = &[
     },
     LineWay {
         name: "Arc 3 points",
+        own: None,
         steps: &[
             WayStep { hint: "arc 3 points: click where the arc ENDS (or type its distance, Tab: angle, the way in X and in Y, its place X, Y)", fields: &[Length, Angle, Dx, Dy, X, Y] },
             WayStep { hint: "arc 3 points: now click a point it goes through, or type its radius", fields: &[Radius] },
@@ -88,7 +96,26 @@ pub(crate) static LINE_WAYS: &[LineWay] = &[
             centre(from, p, end).map_or(Go::Line(end), |c| Go::Arc(end, c, (p[0] - from[0]) * (end[1] - from[1]) - (p[1] - from[1]) * (end[0] - from[0]) > 0.0))
         },
     },
+    LineWay { name: "At angle", own: Some(Own::Angle), steps: &[
+        WayStep { hint: "click the point the line comes from, or type its X, Tab, its Y and Enter", fields: &[] },
+        WayStep { hint: "type the angle (0 to the right, 90 up); then type the length behind Tab, or click: near another line or circle it ends exactly there", fields: AT_ANGLE },
+    ], closed_off: |_| None, place: App::touch_place, piece: |_, p| Go::Line(p) },
+    LineWay { name: "Touch, angle", own: Some(Own::RoundAngle), steps: &[
+        WayStep { hint: "click the circle or arc the line shall touch", fields: &[] },
+        WayStep { hint: "type the angle, or click a straight line it is parallel to; then the length behind Tab, or click its end. It lies on the side of the mouse", fields: AT_ANGLE },
+    ], closed_off: |_| None, place: App::touch_place, piece: |_, p| Go::Line(p) },
+    LineWay { name: "Touch, from point", own: Some(Own::RoundPoint), steps: &[
+        WayStep { hint: "click the point the line comes from, or type its X, Tab, its Y and Enter", fields: &[] },
+        WayStep { hint: "click the circle or arc near where the line shall touch it", fields: &[] },
+    ], closed_off: |_| None, place: App::touch_place, piece: |_, p| Go::Line(p) },
+    LineWay { name: "Touch two", own: Some(Own::TwoRounds), steps: &[
+        WayStep { hint: "click the first circle or arc near where the line shall touch it", fields: &[] },
+        WayStep { hint: "click the other circle or arc near where the line shall touch it", fields: &[] },
+    ], closed_off: |_| None, place: App::touch_place, piece: |_, p| Go::Line(p) },
 ];
+
+/// the numbers of a line at an angle: the angle first, Tab goes on to the length (beside the mouse they stand as ever, drawing.rs)
+const AT_ANGLE: &[Value] = &[Angle, Length, Dx, Dy, X, Y];
 
 // the arc from a to b around c, as points behind a
 fn bend(out: &mut Vec<P>, a: P, b: P, c: P, left: bool) {
@@ -111,7 +138,7 @@ impl App {
 
     pub(crate) fn line_step(&self) -> &'static WayStep {
         let w = self.line_way_now();
-        &w.steps[self.way.held.len().min(w.steps.len() - 1)]
+        &w.steps[if w.own.is_some() { self.pending.len() } else { self.way.held.len() }.min(w.steps.len() - 1)]
     }
 
     pub(crate) fn draw_has_arcs(&self) -> bool {
@@ -168,7 +195,7 @@ impl App {
     }
 
     // a line: a length, an angle, a point; what is not typed comes from the mouse
-    fn place_line(&self, m: P) -> P {
+    pub(crate) fn place_line(&self, m: P) -> P {
         let (value, from) = (|v| self.draw_value(v), self.pending.last().copied().unwrap_or(m));
         if let Some(p) = self.place_typed(from, m) {
             return p;
@@ -308,7 +335,7 @@ impl App {
     /// the chain ends here and stays open. What hangs on the mouse is no piece of it
     pub(crate) fn line_end(&mut self) {
         if self.pending.len() < 2 {
-            if !self.pending.is_empty() {
+            if !self.pending.is_empty() && self.touch_way().is_none() {
                 self.note = String::from("the line is given up: it had one point only");
             }
             return self.line_new();
@@ -323,17 +350,28 @@ impl App {
         if self.line_drawn() && self.pending.len() >= 2 {
             self.line_end();
         }
+        // (a line alone that is not finished is nothing yet; the tool begins with Line again)
+        if self.line_way_now().own.is_some() {
+            self.line_new();
+            self.way.line = 0;
+        }
     }
 
-    /// the next chain begins with nothing, on the way Line
+    /// the next chain begins with nothing, on the way Line; a way of lines alone stays on
     pub(crate) fn line_new(&mut self) {
         self.pending.clear();
         self.draw = Drawing::default();
-        (self.way.line, self.way.arcs, self.way.held) = (0, vec![], vec![]);
+        (self.way.arcs, self.way.held, self.way.picks, self.way.beside) = (vec![], vec![], vec![], None);
+        if self.line_way_now().own.is_none() {
+            self.way.line = 0;
+        }
     }
 
     /// the last click of what is drawn is taken back
     pub(crate) fn draw_back(&mut self) {
+        if self.touch_way().is_some() {
+            return self.touch_back();
+        }
         if self.way.held.pop().is_none() {
             self.pending.pop();
         }
@@ -351,6 +389,7 @@ impl App {
     pub(crate) fn line_way_take(&mut self, k: usize) {
         match (LINE_WAYS[k].closed_off)(self) {
             Some(why) => self.note = format!("! {why}"),
+            None if LINE_WAYS[k].own.is_some() || self.line_way_now().own.is_some() => self.touch_way_take(k),
             None => {
                 (self.way.line, self.way.held) = (k, vec![]);
                 self.draw = Drawing::default();
@@ -478,6 +517,9 @@ impl App {
 
     /// the line under the buttons: which key is which
     pub(crate) fn line_key_words(&self) -> String {
+        if self.touch_way().is_some() {
+            return String::from("Shift: catch nothing   Enter: let go");
+        }
         format!("{}: line / arc   {}: close   Enter: end open", self.set.s("keys.line_arc"), self.set.s("keys.close_chain"))
     }
 }

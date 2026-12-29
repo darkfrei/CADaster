@@ -289,21 +289,6 @@ pub(crate) fn aux_flag(p: &Pairs, o: &mut Out) -> Result<&'static str, String> {
     }
 }
 
-const LINE: Form = Form { cmd: "line", example: "line from 0 0 to 10 0   or   line from 0 0 to 10 0 aux", names: &[("from", 2), ("to", 2), ("aux", 0), ("centre", 0)], repeat: NO, text: NO };
-
-/// one straight line (a chain of two points); `aux`: an auxiliary line
-fn line(args: &[String]) -> Result<Norm, String> {
-    let f = &LINE;
-    let p = parse(f, args)?;
-    let a = p.get("from").ok_or_else(|| refuse(f, "from <x> <y> is missing"))?;
-    let b = p.get("to").ok_or_else(|| refuse(f, "to <x> <y> is missing"))?;
-    let mut o = Out::new();
-    o.put("from", a.clone());
-    o.put("to", b.clone());
-    let pos = format!("chain {} {} {} {}{}", a[0], a[1], b[0], b[1], aux_flag(&p, &mut o)?);
-    Ok(o.finish("line", pos))
-}
-
 /// how far the two ends of an arc may differ in their distance from its centre (mm): numbers
 /// written with six decimals pass, a wrong centre does not
 #[allow(dead_code)] pub(crate) const ARC_FIT: f64 = cadaster_kernel::numbers::DEFAULT.length.same_geometry.model_arc_fit;
@@ -1865,7 +1850,7 @@ pub(crate) fn normalize(cmd: &str, c: &Ctx) -> Result<Option<Norm>, String> {
     }
     let done = match name.as_str() {
         "rect" => rect(args),
-        "line" => line(args),
+        "line" => pairs_pieces::line(args),
         "poly" => points("poly", args),
         "chain" => points("chain", args),
         "ngon" => ngon(args),

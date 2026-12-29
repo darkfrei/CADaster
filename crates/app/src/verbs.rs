@@ -924,6 +924,11 @@ fn checked(v: &'static Verb, c: &Command) -> Result<Vec<String>, Fault> {
             _ => return no(c.at, format!("only one of {} can be given", set.join(", "))),
         }
     }
+    for (name, others) in unless(v) {
+        if let (None, Some(x), false) = (named(t, name), v.names.iter().find(|x| x.name == name), others.iter().any(|o| named(t, o).is_some())) {
+            return no(c.at, format!("{name} is missing in {whose}: {} ({}); or one of {}", x.about, shown(&x.kind), others.join(", ")));
+        }
+    }
     let known = words_of(v);
     let (mut groups, mut before): (Vec<Group>, Vec<String>) = (vec![], vec![]);
     let mut head = vec![];
@@ -1581,6 +1586,11 @@ pub(crate) fn without_found(mut c: Command, said: Option<&Command>) -> Command {
 
 // ---------------------------------------------------------------- the reference
 
+/// the names of this command that must be there unless one of these others is
+fn unless(v: &Verb) -> impl Iterator<Item = (&'static str, &'static [&'static str])> + '_ {
+    crate::verbs_table::UNLESS.iter().filter(move |u| (u.0, u.1) == (v.space, v.verb)).map(|u| (u.2, u.3))
+}
+
 /// what a command takes, a line for each name
 pub(crate) fn about(v: &Verb) -> String {
     let mut out = format!("{}:{}   {}\n", v.space, v.verb, v.about);
@@ -1589,6 +1599,9 @@ pub(crate) fn about(v: &Verb) -> String {
     }
     for set in v.one_of {
         out += &format!("  exactly one of: {}\n", set.join(", "));
+    }
+    for (name, others) in unless(v) {
+        out += &format!("  {name} is needed unless one of these is there: {}\n", others.join(", "));
     }
     out + &format!("  example: {}\n", v.example)
 }

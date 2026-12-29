@@ -373,6 +373,9 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
         // held to what was typed (drawing.rs)
         let seen = m;
         let m = self.draw_target(m);
+        if self.touch_shown() {
+            return self.touch_preview(c, seen);
+        }
         let pre = self.col("preview");
         let q = self.px(m);
         c.rect(q[0] - 3.0, q[1] - 3.0, 6.0, 6.0, pre);
@@ -909,6 +912,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
         let mirror_hint = self.mirror_says();
         let line_hint = format!("{}; Enter: end it open, first point: close", self.line_step().hint);
         let hint = match (sketch, self.tool, self.sel) {
+            (true, Tool::Line, _) if self.touch_way().is_some() => self.touch_says(),
             (true, Tool::Line, _) if !self.pending.is_empty() => &line_hint,
             (true, Tool::Line | Tool::Rect | Tool::Circle, _) if self.pending.is_empty() => "click the first point, or type its X, Tab, its Y and Enter",
             (true, Tool::Spline, _) if self.pending.is_empty() => spline_hint[0].as_str(),

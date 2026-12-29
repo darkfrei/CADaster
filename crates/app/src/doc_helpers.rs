@@ -20,7 +20,7 @@ pub(crate) fn degrees_of(d: P) -> f64 {
 }
 
 /// the direction at this angle, whole right angles without the dust of the sine
-fn way_at(degrees: f64) -> P {
+pub(super) fn way_at(degrees: f64) -> P {
     let (s, c) = degrees.to_radians().sin_cos();
     [c, s].map(|v| if v.abs() < num!(output.rounding.drawing_draw_target) { 0.0 } else { v })
 }

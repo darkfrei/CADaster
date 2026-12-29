@@ -1232,6 +1232,9 @@ way.circle_3 s+ a+ a+ a+
 way.arc_on s s a+ a+ a+
 way.arc3 s a+ a+ a+
 way.line_angle d d d d d s a a+ a+
+way.line_touch_angle s a a+ a+ d d
+way.line_touch_point s a a+ a+
+way.line_touch_two s s a a+ a+
 way.conic s+ s a+ a+ a+
 way.helper_level p p p p p p p p p p a+
 way.step_named l^ b+ l l a+ b+

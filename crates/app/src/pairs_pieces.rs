@@ -1,5 +1,5 @@
 // the commands that change pieces of the open sketch, read as name-value pairs (a child of pairs.rs): `aux helper <n> turn`, `movepiece`,
-// `mirrorpiece`; and where a pull stands
+// `mirrorpiece`; the word `line`; and where a pull stands
 use super::*;
 
 /// `aux helper 2 turn 30 about 0 0`: a helper line that is there is turned (doc_helpers.rs)
@@ -81,6 +81,32 @@ pub(super) fn mirror_piece(args: &[String]) -> Result<Norm, String> {
     o.put("about", about.clone());
     let pos = format!("mirrorpiece {}", said(&o));
     Ok(o.finish("mirrorpiece", pos))
+}
+
+const LINE: Form = Form { cmd: "line", example: "line from 0 0 to 10 0   or   line from 0 0 to 10 0 aux   or, at an angle: line from 0 0 angle 30 length 40   line from 0 0 angle 30 onto line 3   or, touching: line touching circle 2 angle 30 length 40 near 50 20   line from 0 0 touching circle 2 near 20 5   line touching circle 2 circle 5 near 10 20 60 25   (an arc is numbered with the lines: touching line 4)", names: &[("from", 2), ("to", 2), ("aux", 0), ("centre", 0), ("angle", 1), ("length", 1), ("onto", 2), ("parallel", 2), ("touching", REST), ("near", REST)], repeat: NO, text: &["onto", "parallel", "touching"] };
+
+/// one straight line (a chain of two points); `aux`: an auxiliary line. With an angle or something it touches: doc_touching.rs
+pub(super) fn line(args: &[String]) -> Result<Norm, String> {
+    let f = &LINE;
+    let p = parse(f, args)?;
+    let mut o = Out::new();
+    if ["angle", "length", "onto", "parallel", "touching", "near"].iter().any(|n| p.has(n)) {
+        for name in ["from", "touching", "angle", "parallel", "length", "to", "onto", "near"] {
+            if let Some(v) = p.get(name) {
+                o.put(name, v.clone());
+            }
+        }
+        let words = said(&o);
+        crate::doc::Wish::read(&words.split(' ').collect::<Vec<_>>()).map_err(|e| refuse(f, &e))?;
+        let pos = format!("touchline {words}{}", aux_flag(&p, &mut o)?);
+        return Ok(o.finish("line", pos));
+    }
+    let a = p.get("from").ok_or_else(|| refuse(f, "from <x> <y> is missing"))?;
+    let b = p.get("to").ok_or_else(|| refuse(f, "to <x> <y> is missing"))?;
+    o.put("from", a.clone());
+    o.put("to", b.clone());
+    let pos = format!("chain {} {} {} {}{}", a[0], a[1], b[0], b[1], aux_flag(&p, &mut o)?);
+    Ok(o.finish("line", pos))
 }
 
 /// `shift`, `back`, `symmetric` and `each_side` of a pull (stand.rs), for the inner line. What says nothing (0) is left out

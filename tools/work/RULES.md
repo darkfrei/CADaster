@@ -51,3 +51,7 @@ The same for every work. The brief (BRIEF.md) holds only the task; this file hol
     panels looks for it). There is no command `project:new`; opening a `.cdf` onto a project that is not empty ADDS it. `cargo test`
     takes ONE filter word before `--` (more words go after `--`). For the real window there is a ready driver:
     `tools/work/xdrive.py` (its head says how).
+16. **The real window, what the first worker who used it learned.** It starts at 1200 x 800, not at the size you want: resize it or
+    count with that. A new sketch stays in the tilted view until "Look at". `tools/work/xdrive.py` has the minus key and can hold Shift
+    or Ctrl (`hold:Shift_L click:..`, `release:Shift_L`). Never start `cadaster --help` or `--commands` with DISPLAY set: without a
+    display they print and end. The button Code of the ribbon is in the arrow list of Open.

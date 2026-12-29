@@ -53,6 +53,7 @@ pub(crate) fn register(r: &mut Registry) {
     r.add(Action::new("sketch.line", "Line", "sketch.line", 'l',
         "click points or type lengths and angles; arcs: Space, or the tabs at the right; a click on the first point closes the outline, Enter ends the chain as it is, open")
         .lit(|a: &App| a.tool == Tool::Line));
+    crate::touching::actions().into_iter().for_each(|a| r.add(a));
     r.add(Action::new("sketch.rect", "Rectangle", "sketch.rect", 'r',
         "click two opposite corners, or the centre and a corner (the tabs at the right); width and height can be typed")
         .lit(|a: &App| a.tool == Tool::Rect));
@@ -369,6 +370,7 @@ pub(crate) fn default_menu(run: &str, tab: &str, group: &str) -> Vec<crate::ribb
         // (the default window is 1200 wide: a button more in the tab Model would push Undo out)
         "ui model.chamfer" => vec![ui_line("On edges", "model.chamfer"), way_line("By faces or a point", "tool.edges", "way.chamfer_faces"), ui_line("Cone cut", "model.conecut")],
         "ui model.fillet" => vec![ui_line("On edges", "model.fillet"), way_line("By faces or a point", "tool.edges", "way.fillet_faces"), ui_line("Shell: make hollow", "tool.shell"), ui_line("Rod, tube, hole by points", "tool.along")],
+        "ui sketch.line" => std::iter::once(ui_line("Line / Arc", "sketch.line")).chain(crate::touching::BUTTONS.map(|b| ui_line(b.2, b.1))).collect(),
         "ui sketch.new" => vec![ui_line("New sketch", "tool.new_sketch"), ui_line("On a plane by numbers", "tool.plane")],
         "ui sketch.spline" => vec![ui_line("Spline through points", "sketch.spline"), way_line("Ellipse, parabola, conic", "tool.curves", "way.conic"), ui_line("Offset, outline of a stroke", "tool.offset"), ui_line("Text", "tool.text")],
         "ui tool.measure" => vec![ui_line("Measure", "tool.measure"), way_line("Distances, box, compare", "tool.distance", "way.distances")],

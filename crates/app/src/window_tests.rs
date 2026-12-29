@@ -87,7 +87,7 @@ fn tab(a: &mut App, name: &str) {
         (Some(f), _) => f.tool.modes.iter().map(|m| m.name).collect(),
         (_, Some(_)) => vec!["Line", "Grid", "Around", "Helix", "Along"],
         _ => match a.tool {
-            Tool::Line => vec!["Line", "Arc", "Arc 3 points"],
+            Tool::Line => crate::chain::LINE_WAYS.iter().map(|w| w.name).collect(),
             Tool::Rect => vec!["2 corners", "Centre"],
             _ => vec!["Centre", "2 points", "3 points"],
         },

@@ -1,4 +1,4 @@
-CADaster 0.0.112   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.113   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
@@ -39,6 +39,26 @@ I WANT TO ...                          -> READ
   write a project as code, parameters  -> New in 0.0.99 (CADaster Code)
   watch a lesson, record a video      -> New in 0.0.105 (a show)
   pictures of parts, an atlas          -> guides\pictures.md ; New in 0.0.96 (pictures)
+
+New in 0.0.113: lines at an angle and lines that touch a circle (four more ways of the tool Line)
+  Where      The small arrow at the button Line, or the tabs of its panel: At angle, Touch angle, Touch from point,
+             Touch two. Each makes ONE ordinary line that stands alone; the way stays on for the next one.
+  At angle   Click where the line begins, type the angle (0 is to the right, 90 up). Then Tab, the length, Enter;
+             or click: the angle stays, the line ends beside the click. Near another line, a circle, an arc or a
+             helper line that it meets it ends exactly there; the word beside the mouse says on what ("ends on
+             line 3"). A typed angle is exact, whatever says where the line ends. Shift held: nothing is caught.
+             line from 0 0 angle 30 length 40        line from 0 0 angle 30 onto line 3
+  Touching   At an angle: click the circle or arc, type the angle, or click a straight line the new one shall be
+             parallel to; the line lies on the side of the mouse.
+             line touching circle 2 angle 30 length 40 near 50 20
+             From a point: click the point, then the circle near the place it shall touch.
+             line from 0 0 touching circle 2 near 20 5
+             Two circles: click each near the place it shall touch (all four lines can be reached).
+             line touching circle 2 circle 5 near 10 20 60 25
+  Rules      An arc is touched on the arc itself, never on the rest of its circle. A point inside the circle, one
+             circle inside the other: refused with the reason, nothing is made. Nothing ties the line to what it
+             touches: move the circle and the line stays. (The older way, a helper line through the centre and a
+             parallel at the radius, is not needed any more.)
 
 New in 0.0.112: the parameters of a code as a form
   Form       Open (or drop) a .cdc that declares parameters: the panel Parameters stands beside the model as a form,

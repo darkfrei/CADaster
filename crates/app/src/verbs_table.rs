@@ -85,6 +85,18 @@ const ONE_LINE: Kind = Spelled(&[
     Spelling { kind: "helper", forms: &["helper $id"], names: &[must("id", Whole, Old::Here, "an endless helper line")] },
 ]);
 
+/// a piece that a line can touch
+const ROUND_PIECE: Kind = Spelled(&[
+    Spelling { kind: "circle", forms: &["circle $id"], names: &[must("id", Whole, Old::Here, "a circle")] },
+    Spelling { kind: "line", forms: &["line $id"], names: &[must("id", Whole, Old::Here, "an arc: it is numbered with the lines")] },
+]);
+/// a piece that a line can end on
+const MET: Kind = Spelled(&[
+    Spelling { kind: "line", forms: &["line $id"], names: &[must("id", Whole, Old::Here, "a drawn line or an arc")] },
+    Spelling { kind: "circle", forms: &["circle $id"], names: &[must("id", Whole, Old::Here, "a circle")] },
+    Spelling { kind: "helper", forms: &["helper $id"], names: &[must("id", Whole, Old::Here, "an endless helper line")] },
+]);
+
 /// what lies where a sketch is made
 const WHERE: Kind = Choice(&[
     Variant { kind: "xy", fixed: &[("xy", "")], names: &[] },
@@ -366,6 +378,9 @@ macro_rules! verb {
     };
 }
 
+/// a name that must be there unless one of these others is: space, verb, the name, the others
+pub(crate) const UNLESS: &[(&str, &str, &str, &[&str])] = &[("sketch", "line", "from", &["touching"]), ("sketch", "line", "to", &["length", "onto", "touching"])];
+
 pub(crate) const VERBS: &[Verb] = &[
     // ---- sketch
     verb!("sketch":"new", "sketch", [], &[
@@ -400,9 +415,15 @@ pub(crate) const VERBS: &[Verb] = &[
         must("path", Path("points", &[ARC_SIDE]), Old::Own, "its points in order; an arc is a table with its kind first"),
     ], NONE, &[], "an open chain of lines and arcs", "sketch:chain { path = {{0, 0}, {0, 20}, {30, 20}} }"),
     verb!("sketch":"line", "line", [], curve_names![
-        must("from", XY, Old::As("from"), "where it begins"),
-        must("to", XY, Old::As("to"), "where it ends"),
-    ], NONE, &[], "one straight line", "sketch:line { from = {0, 0}, to = {10, 0}, style = \"aux\" }"),
+        may("from", XY, Old::As("from"), "where it begins"),
+        may("to", XY, Old::As("to"), "where it ends; with an angle: the foot of this point on the line"),
+        may("angle", Num, Old::As("angle"), "how it lies: degrees from the x of the sketch, counter-clockwise"),
+        may("length", Num, Old::As("length"), "with an angle: mm"),
+        may("onto", MET, Old::As("onto"), "with an angle: it ends where it meets this piece"),
+        may("parallel", ONE_LINE, Old::As("parallel"), "with touching, instead of the angle"),
+        may("touching", Either(&[ROUND_PIECE, All(&ROUND_PIECE)]), Old::As("touching"), "it touches this circle or arc, or both of a list; without from it begins there"),
+        may("near", Points(2, "{x, y}"), Old::As("near"), "a point beside the line that is meant, where several fit; of two circles one for each"),
+    ], NONE, &["from", "touching", "angle", "parallel", "length", "to", "onto", "near", "aux", "centre"], "one straight line: from point to point, at an angle, or touching circles and arcs", "sketch:line { from = {0, 0}, to = {10, 0}, style = \"aux\" }"),
     verb!("sketch":"spline", "spline", [], curve_names![
         may("through", Points(2, "{x, y}"), Old::As("points"), "the points it goes through"),
         may("control", Points(2, "{x, y}"), Old::As("control"), "the control points of cubic pieces, instead of through: 4, 7, 10 ..."),

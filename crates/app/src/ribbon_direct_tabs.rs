@@ -3,7 +3,7 @@
 // menu. A tool CADaster has is mapped to its action or command; the rest is `soon` with a tip
 // that says what it will do. The builders and the group Utilities are in ribbon_direct.rs.
 use crate::ribbon::{Entry, Size};
-use crate::ribbon_direct::{ic, line, list_row, main, more, run, soon, soon_line, ui, ui_as, ui_icon, ui_line, utilities, with_menu, ASSEMBLY, MIRROR_COPY};
+use crate::ribbon_direct::{ic, line, list_row, main, more, run, soon, soon_line, ui, ui_as, ui_icon, ui_line, utilities, way_line, with_menu, ASSEMBLY, MIRROR_COPY};
 
 /// the three base sketches at the origin and, in the menu of the first, the other ways to make a sketch (a
 /// sketch is its plane: there are no planes without one). `others`: with that menu (the tab
@@ -47,9 +47,9 @@ pub(crate) fn modeling(o: &mut Vec<Entry>) {
     base_sketches(o, t, g, false);
     // (New > Sketch, as New > Part beside it: with the word New in it the tab did not fit into 1600 pixels)
     ui_as(o, t, g, "sketch.new", "Sketch", Row);
-    ui_icon(o, t, g, "new.part", "Part", ic("new.part", "tree.part"), Row);
+    ui_as(o, t, g, "new.part", "Part", Row);
     main(o);
-    run(o, t, g, "Assembly", ic("new.assembly", "tree.assembly"), ASSEMBLY, "macro new-assembly", Row);
+    run(o, t, g, "Assembly", "tree.assembly", ASSEMBLY, "macro new-assembly", Row);
     // Draw: draws on the active sketch
     let g = "Draw";
     // (the owner, 2026-12-28: the pictures of the set default are the good ones; the same tool has the same picture in every set)
@@ -58,43 +58,47 @@ pub(crate) fn modeling(o: &mut Vec<Entry>) {
         o,
         vec![
             ui_line("Line", "sketch.line"),
-            line("Chain of lines", ic("draw.line_arc", "sketch.chain"), "the line tool: lines that follow each other, each from the end of the last", "ui sketch.line"),
-            ui_line("Arc (tabs at the right)", "sketch.line"),
-            line("Line at an angle", ic("draw.line_arc", "helper.angle"), "the line tool: type the length and the angle", "ui sketch.line"),
+            line("Chain of lines", "sketch.chain", "the line tool: lines that follow each other, each from the end of the last", "ui sketch.line"),
+            way_line("Arc (tabs at the right)", "sketch.line", "way.arc_on"),
+            line("Line at an angle", "way.line_angle", "the line tool: type the length and the angle", "ui sketch.line"),
         ],
     );
     ui_as(o, t, g, "sketch.rect", "Rectangle", Large);
-    with_menu(o, vec![ui_line("Two corners", "sketch.rect"), ui_line("Centre and corner", "sketch.rect"), soon_line("Turned (3 points)", ic("draw.rect", "sketch.rect"), "a rectangle at an angle, by three points")]);
+    with_menu(o, vec![ui_line("Two corners", "sketch.rect"), way_line("Centre and corner", "sketch.rect", "way.rect_centre"), soon_line("Turned (3 points)", "way.rect_turned", "a rectangle at an angle, by three points")]);
     ui_as(o, t, g, "sketch.circle", "Circle", Large);
     with_menu(
         o,
         vec![
             ui_line("Centre and radius", "sketch.circle"),
-            ui_line("Two points (diameter)", "sketch.circle"),
-            ui_line("Three points", "sketch.circle"),
+            way_line("Two points (diameter)", "sketch.circle", "way.circle_2"),
+            way_line("Three points", "sketch.circle", "way.circle_3"),
             soon_line("Touching two lines", ic("draw.circle", "sketch.circle"), "a circle tangent to two lines"),
         ],
     );
     let arc = ic("draw.arc", "sketch.arc");
     run(o, t, g, "Arc", arc, "an arc of the sketch: the line tool, then the tab Arc or Arc 3 points at the right", "ui sketch.line", Row);
-    with_menu(o, vec![soon_line("Centre, start, end", arc, "an arc by its centre and two ends"), line("Three points", arc, "the line tool: the tab Arc 3 points at the right", "ui sketch.line"), line("Tangent", arc, "the line tool: the tab Arc at the right goes on from the last piece without a corner", "ui sketch.line")]);
+    with_menu(o, vec![soon_line("Centre, start, end", arc, "an arc by its centre and two ends"), line("Three points", "way.arc3", "the line tool: the tab Arc 3 points at the right", "ui sketch.line"), line("Tangent", "way.arc_on", "the line tool: the tab Arc at the right goes on from the last piece without a corner", "ui sketch.line")]);
     let spline = ic("draw.spline", "sketch.chain");
-    ui_icon(o, t, g, "sketch.spline", "Spline", spline, Row);
-    with_menu(o, vec![ui_line("Through points", "sketch.spline"), ui_line("Ellipse, parabola, conic", "tool.curves"), ui_line("Text", "tool.text"), soon_line("By control points", spline, "a smooth curve pulled by control points")]);
+    ui_as(o, t, g, "sketch.spline", "Spline", Row);
+    with_menu(o, vec![ui_line("Through points", "sketch.spline"), way_line("Ellipse, parabola, conic", "tool.curves", "way.conic"), ui_line("Text", "tool.text"), soon_line("By control points", spline, "a smooth curve pulled by control points")]);
     let project = ic("draw.project", "sketch.on_face");
     soon(o, t, g, "Project", project, "3D geometry laid onto the sketch as lines", Row);
     with_menu(o, vec![soon_line("Edges of a body", project, "edges of a body as lines of the sketch"), soon_line("Outline of a face", project, "the outline of a face as lines of the sketch"), soon_line("Outline of a body", project, "the outline of a whole body seen along the sketch normal")]);
     let fillet = ic("draw.fillet", "sketch.fillet");
     soon(o, t, g, "Fillet", fillet, "the corner of two sketch lines rounded", Row);
     with_menu(o, vec![soon_line("Round a corner", fillet, "the corner of two lines rounded with a radius"), soon_line("Cut a corner straight", ic("draw.fillet", "sketch.chamfer_corner"), "the corner of two lines cut straight")]);
-    ui_icon(o, t, g, "tool.offset", "Equidistance", ic("draw.equidistance", "sketch.offset"), Row);
+    ui_as(o, t, g, "tool.offset", "Equidistance", Row);
+    // (the picture of the list line of the set default)
+    if let Some(e) = o.last_mut() {
+        e.icon = String::from("sketch.offset");
+    }
     soon(o, t, g, "Overdraw", ic("draw.overdraw", "sketch.aux"), "real lines drawn over auxiliary ones (today: select them and use Real / auxiliary of Modify 2D > More)", Row);
     let hl = ic("draw.helper_line", "helper.parallel");
-    ui_icon(o, t, g, "helper.parallel", "Helper line", hl, Icon);
+    ui_as(o, t, g, "helper.parallel", "Helper line", Icon);
     with_menu(
         o,
         vec![
-            ui_line("Level, upright, centre lines", "tool.helper"),
+            way_line("Level, upright, centre lines", "tool.helper", "way.helper_level"),
             ui_line("At an angle", "helper.angle"),
             ui_line("Parallel", "helper.parallel"),
             ui_line("Square to", "helper.square"),
@@ -121,7 +125,7 @@ pub(crate) fn modeling(o: &mut Vec<Entry>) {
             soon_line("Make a corner", ic("mod2d.corner", "sketch.extend"), "two lines trimmed or lengthened to meet"),
         ],
     );
-    ui_icon(o, t, g, "sketch.mirror", "Mirror", ic("mod2d.mirror", "sketch.mirror"), Row);
+    ui_as(o, t, g, "sketch.mirror", "Mirror", Row);
     more(
         o,
         t,
@@ -133,12 +137,12 @@ pub(crate) fn modeling(o: &mut Vec<Entry>) {
             soon_line("Copy in a ring", ic("mod2d.pattern_ring", "model.pattern_circle"), "copies of sketch lines round a point"),
             soon_line("Delete lines", ic("mod2d.clear", "sketch.clear"), "delete the selected lines of the sketch"),
             ui_line("Real / auxiliary", "sketch.auxiliary"),
-            line("Clear the sketch", ic("mod2d.clear", "sketch.clear"), "empty the open sketch (macro clear-sketch)", "macro clear-sketch"),
+            line("Clear the sketch", "sketch.clear", "empty the open sketch (macro clear-sketch)", "macro clear-sketch"),
         ],
     );
     // Model: 2D geometry acts on the active part (or the selected parts)
     let g = "Model";
-    ui_icon(o, t, g, "model.extrude", "Pull", ic("model.pull", "model.extrude"), Large);
+    ui_as(o, t, g, "model.extrude", "Pull", Large);
     with_menu(
         o,
         vec![
@@ -162,7 +166,7 @@ pub(crate) fn modeling(o: &mut Vec<Entry>) {
             line("To a depth", remove, "the open sketch on a face cuts into the part to the default height (command extrude cut)", "extrude cut"),
             ui_line("Hole ...", "model.hole"),
             ui_line("Rod, tube, hole by points", "tool.along"),
-            line("Hole 6 mm, 20 deep", "model.hole", "the active part gets a hole of 6 mm, 20 mm deep, along the normal of its first outline through its origin (command hole diameter 6 to 20)", "hole diameter 6 to 20"),
+            line("Hole 6 mm, 20 deep", "way.hole_6", "the active part gets a hole of 6 mm, 20 mm deep, along the normal of its first outline through its origin (command hole diameter 6 to 20)", "hole diameter 6 to 20"),
         ],
     );
     ui_icon(o, t, g, "combine.fuse", "Boolean", ic("model.boolean", "combine.fuse"), Row);
@@ -218,8 +222,7 @@ pub(crate) fn modeling(o: &mut Vec<Entry>) {
     ui_icon(o, t, g, "model.fillet", "Blend", blend, Row);
     main(o);
     with_menu(o, vec![ui_line("One radius", "model.fillet"), soon_line("Changing radius", blend, "an edge rounded with a radius that changes along it"), soon_line("Between two faces", blend, "a rounding between two faces")]);
-    let chamfer = ic("eng.chamfer", "model.edge_chamfer");
-    ui_icon(o, t, g, "model.chamfer", "Chamfer", chamfer, Row);
+    ui_as(o, t, g, "model.chamfer", "Chamfer", Row);
     main(o);
     with_menu(
         o,
@@ -228,7 +231,7 @@ pub(crate) fn modeling(o: &mut Vec<Entry>) {
             ui_line("Cone cut", "model.conecut"),
         ],
     );
-    run(o, t, g, "Taper", ic("eng.taper", "model.extrude_angle"), "limited: the open sketch pulled with its walls leaning inward by 5 degrees (command extrude angle 5); tapering the faces of a body is not built yet", "extrude angle 5", Row);
+    run(o, t, g, "Taper", "model.extrude_angle", "limited: the open sketch pulled with its walls leaning inward by 5 degrees (command extrude angle 5); tapering the faces of a body is not built yet", "extrude angle 5", Row);
     utilities(o, t);
     // UI
     ui(o, t, "UI", "ribbon.less", Large);
@@ -239,14 +242,14 @@ pub(crate) fn structure(o: &mut Vec<Entry>) {
     use Size::{Large, Row};
     let t = "Structure";
     let g = "Part & Assembly";
-    ui_icon(o, t, g, "new.part", "New Part", ic("new.part", "tree.part"), Large);
-    run(o, t, g, "New Assembly", ic("new.assembly", "tree.assembly"), ASSEMBLY, "macro new-assembly", Large);
+    ui_as(o, t, g, "new.part", "New Part", Large);
+    run(o, t, g, "New Assembly", "tree.assembly", ASSEMBLY, "macro new-assembly", Large);
     let copy = ic("struct.copy", "model.copy");
     ui_icon(o, t, g, "rows.copy", "Copy", copy, Row);
-    with_menu(o, vec![ui_line("Copy", "rows.copy"), ui_line("Copy as instance", "rows.instance"), ui_line("Array", "rows.array"), line("Copy assembly (instances)", copy, "the selected assembly once more: the same tree, its parts are instances of the same parts (copy parts instances)", "copy parts instances"), line("Copy assembly (own parts)", copy, "the selected assembly once more: the same tree, its parts are own copies (copy parts copies)", "copy parts copies"), line("Copies in a row", ic("struct.copy", "model.pattern_row"), "the panel Array: the selected row repeated in a line or a grid (command array)", "ui rows.array"), line("Copies in a ring", ic("struct.copy", "model.pattern_circle"), "the panel Array: the selected row repeated round an axis (command array)", "ui rows.array")]);
+    with_menu(o, vec![ui_line("Copy", "rows.copy"), ui_line("Copy as instance", "rows.instance"), ui_line("Array", "rows.array"), line("Copy assembly (instances)", "way.asm_instances", "the selected assembly once more: the same tree, its parts are instances of the same parts (copy parts instances)", "copy parts instances"), line("Copy assembly (own parts)", "way.asm_copies", "the selected assembly once more: the same tree, its parts are own copies (copy parts copies)", "copy parts copies"), line("Copies in a row", "model.pattern_row", "the panel Array: the selected row repeated in a line or a grid (command array)", "ui rows.array"), line("Copies in a ring", "model.pattern_circle", "the panel Array: the selected row repeated round an axis (command array)", "ui rows.array")]);
     soon(o, t, g, "Share", ic("struct.share", "model.instance"), "the selected rows become instances of one geometry", Row);
     run(o, t, g, "Unshare", ic("struct.unshare", "model.copy"), "the selected instances become parts of their own: the model with its whole history, in the same place, no tie to the others (own)", "own", Row);
-    ui_icon(o, t, g, "combine.mirror", "Mirror", ic("struct.mirror", "combine.mirror"), Row);
+    ui_as(o, t, g, "combine.mirror", "Mirror", Row);
     ui_icon(o, t, g, "model.move", "Position", ic("struct.position", "model.move"), Row);
     with_menu(o, position_lines());
     more(
@@ -258,7 +261,7 @@ pub(crate) fn structure(o: &mut Vec<Entry>) {
             ui_line("Delete", "edit.delete"),
             ui_line("Hide", "rows.hide"),
             ui_line("Show", "rows.show"),
-            ui_line("Colour", "tool.properties"),
+            way_line("Colour", "tool.properties", "util.colour"),
             ui_line("Material", "model.material"),
             soon_line("Move to another assembly", "tree.assembly", "the selected rows into another assembly (the command move row <row> to <assembly> works today)"),
             soon_line("Combine", "combine.combine", "several parts handled as one"),
@@ -267,10 +270,10 @@ pub(crate) fn structure(o: &mut Vec<Entry>) {
             ui_line("Parameters", "tool.parameters"),
             ui_line("Code (.cdc)", "code.panel"),
             ui_line("Run the code again", "code.again"),
-            ui_line("Properties", "tool.properties"),
+            way_line("Properties", "tool.properties", "way.properties"),
             ui_line("Replace", "tool.replace"),
-            ui_line("Combine in modes", "tool.combine"),
-            ui_line("Lists", "tool.lists"),
+            way_line("Combine in modes", "tool.combine", "way.combine_all"),
+            way_line("Lists", "tool.lists", "way.lists"),
             ui_line("Program", "tool.program"),
             ui_line("Fix on a mark", "ties.fix"),
             ui_line("Join by marks", "ties.join"),
@@ -331,8 +334,8 @@ pub(crate) fn view(o: &mut Vec<Entry>) {
     // Viewing
     let g = "Viewing";
     ui_icon(o, t, g, "view.fit", "Fit", "view.fit", Large);
-    run(o, t, g, "Last", ic("view.last", "edit.undo"), "back to the view before the last view command (command view last)", "view last", Row);
-    run(o, t, g, "Flip", ic("view.flip", "view.rotate"), "look from behind: the view turned half round its upright (command view flip)", "view flip", Row);
+    run(o, t, g, "Last", "view.last", "back to the view before the last view command (command view last)", "view last", Row);
+    run(o, t, g, "Flip", "view.flip", "look from behind: the view turned half round its upright (command view flip)", "view flip", Row);
     soon(o, t, g, "Pan", ic("view.pan", "view.pan"), "while on, a left drag moves the view (today: a drag with the button the setting view.mouse names)", Row);
     soon(o, t, g, "Rotate", ic("view.rotate", "view.rotate"), "while on, a left drag turns the view (today: the right mouse button)", Row);
     soon(o, t, g, "Zoom", ic("view.zoom", "view.zoom"), "while on, a left drag zooms (today: the wheel)", Row);
@@ -348,7 +351,7 @@ pub(crate) fn view(o: &mut Vec<Entry>) {
         vec![soon_line("At a face", ic("view.by", "view.at_sketch"), "look straight at the face that is clicked"), ui_line("At the sketch", "view.at_sketch"), soon_line("By two points", ic("view.by", "view.at_sketch"), "look along the line through two points")],
     );
     let dir = ic("view.dir", "view.corner");
-    let side = |label: &str, word: &str| line(label, dir, &format!("the view from the {word}, the up axis of the project up (command view {word})"), &format!("view {word}"));
+    let side = |label: &str, word: &str| line(label, &format!("way.view_{word}"), &format!("the view from the {word}, the up axis of the project up (command view {word})"), &format!("view {word}"));
     list_row(
         o,
         t,
@@ -418,9 +421,9 @@ pub(crate) fn view(o: &mut Vec<Entry>) {
     soon(o, t, g, "Workplanes", ic("show.planes", "tree.plane"), "workplanes on or off", Icon);
     ui_icon(o, t, g, "view.show_sketches", "Sketches", ic("show.sketches", "tree.sketch_in_part"), Icon);
     ui_icon(o, t, g, "view.show_aux", "Auxiliary lines", ic("show.aux", "sketch.aux"), Icon);
-    ui_icon(o, t, g, "aids.grid", "Grid", ic("show.grid", "aids.grid"), Icon);
-    ui_icon(o, t, g, "aids.snap", "Snap", ic("show.snap", "aids.snap"), Icon);
-    ui_icon(o, t, g, "view.section", "Section", ic("show.section", "view.section"), Icon);
+    ui_as(o, t, g, "aids.grid", "Grid", Icon);
+    ui_as(o, t, g, "aids.snap", "Snap", Icon);
+    ui_as(o, t, g, "view.section", "Section", Icon);
     ui_icon(o, t, g, "view.show_axes", "Axes", ic("show.axes", "view.up_axis"), Icon);
     ui_icon(o, t, g, "view.show_sizes", "Sizes", ic("show.sizes", "sketch.dimension"), Icon);
 }

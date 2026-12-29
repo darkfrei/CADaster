@@ -218,6 +218,8 @@ fn sixteen_tabs_scroll_and_the_shown_tab_is_in_view() {
     }
     a.ribbon.show("many", rows, crate::ribbon_direct::look());
     assert_eq!(a.ribbon.layout.tabs.len(), 16);
+    // (the one row that scrolls is one of three ways since 0.0.107; ribbon_rows_tests.rs has the rows)
+    assert!(a.run("set view.ribbon_tab_rows one row"), "{}", a.note);
     let (left, right) = a.strip_arrows().expect("the tabs do not fit: arrows");
     assert!(left.0 >= 0.0 && right.0 + right.2 <= a.set_box().0 .0);
     assert!(a.tab_in_view(0) && !a.tab_in_view(15));

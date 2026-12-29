@@ -487,6 +487,9 @@ pub(crate) fn entry_of(row: &Table, reg: &Registry) -> Result<Entry, String> {
     let mut e = entry_fields(row, reg, tab.clone(), group.clone())?;
     e.size = size_of(row)?;
     e.menu = menu_of(row, reg, &tab, &group)?;
+    for line in &mut e.menu {
+        crate::ribbon_core::renew_picture(&e.run, line);
+    }
     e.main = match field(row, "level", 10)? {
         None => false,
         Some(w) if w == "main" => true,

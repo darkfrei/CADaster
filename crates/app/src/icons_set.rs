@@ -12,7 +12,8 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::sync::OnceLock;
 
-pub(crate) const BUILT_SET: &str = include_str!("icons_set.txt");
+// (the second file: the pictures of the ways of a tool; the first one is long enough)
+pub(crate) const BUILT_SET: &str = concat!(include_str!("icons_set.txt"), include_str!("icons_ways.txt"));
 pub(crate) const BUILT_ROLES: &str = include_str!("icons_roles.txt");
 /// the start of the first line of a file the program wrote; after it: the checksum of the
 /// built-in text the file was written from

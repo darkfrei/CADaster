@@ -565,9 +565,7 @@ impl App {
                 }
             }
             k if k.starts_with("flange_") => self.flange_pick(k, item),
-            "ribbon" => {
-                self.run(&format!("ribbon set {item}"));
-            }
+            "ribbon" | "tab_rows" => self.ribbon_chosen(kind, item),
             // the list of the add-ons (settings window, page Ribbon): a line switches its add-on
             "addons" => {
                 if let Some((name, state)) = item.split_once(": ") {
@@ -652,14 +650,14 @@ impl App {
     /// when it is folded away (the view, the tree and the panels start under it)
     pub(crate) fn bar_h(&self) -> f64 {
         match self.ribbon_folded() {
-            true => self.set.n("layout.tabs_height"),
+            true => self.strip_h(),
             false => self.full_bar_h(),
         }
     }
 
-    /// the height of the ribbon with its buttons: the shown set may ask for its own
+    /// the height of the ribbon with its buttons (the set may ask for its own) and its rows of tabs
     pub(crate) fn full_bar_h(&self) -> f64 {
-        self.ribbon.look.height.unwrap_or_else(|| self.set.n("layout.ribbon_height"))
+        self.ribbon.look.height.unwrap_or_else(|| self.set.n("layout.ribbon_height")) + self.strip_h() - self.set.n("layout.tabs_height")
     }
 
     /// the height of the ribbon as it is drawn now: folded, only the tabs, unless a tab is
@@ -737,9 +735,9 @@ impl App {
 
     /// the window has this size now
     pub fn sized(&mut self, w: usize, h: usize) {
-        let tree = self.tree_w();
+        let (tree, bar) = (self.tree_w(), self.bar_h());
         self.size = (w, h);
-        self.view.shift[0] += (self.tree_w() - tree) / 2.0;
+        self.keep_view(bar, tree);
         if !self.fitted {
             self.fit();
         }

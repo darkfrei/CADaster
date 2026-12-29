@@ -24,7 +24,7 @@ impl App {
         let s = &show.scene;
         self.show_line(c, s);
         // (a press on something that is no button of the ribbon: a light over it)
-        if let Some((r, _)) = s.pressed.filter(|(r, _)| r[1] + r[3] > self.ribbon_drawn_h() || r[1] < self.set.n("layout.tabs_height")) {
+        if let Some((r, _)) = s.pressed.filter(|(r, _)| r[1] + r[3] > self.ribbon_drawn_h() || r[1] < self.strip_h()) {
             c.veil(r[0], r[1], r[2], r[3], self.col("highlight"), 0.45);
         }
         if let Some(w) = &s.words {

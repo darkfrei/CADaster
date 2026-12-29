@@ -355,10 +355,10 @@ mod tests {
             assert!(!a.run(&format!("files associate {word}")) && a.note.starts_with("! files associate is for Windows only"), "{}", a.note);
         }
         // the first line of the page Program of the settings window does the same
-        a.script("size 1100 700; key u+e010; click 300 407").unwrap();
+        a.script("size 1100 700; key u+e010; click 300 417").unwrap();
         assert_eq!(a.swin.page, crate::settings_window::Page::Program);
         a.note.clear();
-        a.script("click 500 242").unwrap();
+        a.script("click 500 252").unwrap();
         assert!(a.note.starts_with("! files associate is for Windows only"), "{}", a.note);
         assert!(!a.run("files associate") && a.note.contains("on|off"), "{}", a.note);
     }

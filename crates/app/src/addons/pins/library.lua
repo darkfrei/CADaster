@@ -104,8 +104,8 @@ ribbon = {
   },
   direct = {
     { tab = "Applications", group = "Pins", label = "Pins", run = "ui pins.panel", menu = {
-      { label = "Pin", icon = "std.stud.b", tip = "a parallel pin of the diameter and length of the settings (page Pins)", run = "pins.pin" },
-      { label = "Dowel", icon = "std.stud.b", tip = "a pin that cuts its own hole into the parts it reaches", run = "pins.dowel" },
+      { label = "Pin", icon = "way.pin", tip = "a parallel pin of the diameter and length of the settings (page Pins)", run = "pins.pin" },
+      { label = "Dowel", icon = "way.dowel", tip = "a pin that cuts its own hole into the parts it reaches", run = "pins.dowel" },
     } },
     { tab = "Applications", group = "Pins", label = "Sizes", icon = "std.size_table", tip = "the table of the pins: preferred and used rows, edit, insert, delete (command table pins)", run = "table pins open", height = "third" },
   },

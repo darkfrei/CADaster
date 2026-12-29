@@ -143,6 +143,7 @@ table! {
         corner = 12.0, "px", 8 .. 40, "the width of the small button in the corner of a group";
         strip_arrow = 14.0, "px", 8 .. 40, "the width of the arrows that scroll tabs that do not fit";
         scroll_step = 60.0, "px", 5 .. 600, "how far one notch of the wheel or one click of an arrow scrolls the tabs";
+        tab_rows_overlap = 4.0, "px", 0 .. 12, "rows of tabs stand layout.tabs_height less this apart";
     }
     show "a show: a .cdc that plays the window (space ui)" {
         cursor_height = 24.0, "px", 12 .. 96, "the height of the drawn cursor";

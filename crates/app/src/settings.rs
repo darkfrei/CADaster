@@ -172,7 +172,7 @@ const DEFAULTS: &[(&str, &str, &str)] = &[
     ("light.shadow_brightness", "0.30", "brightness of a face the light does not reach"),
     ("light.lit_brightness", "0.75", "added for a face that looks straight at the light"),
     ("layout.tabs_height", "27", "pixels"),
-    ("layout.ribbon_height", "114", "tabs and buttons together"),
+    ("layout.ribbon_height", "124", "tabs and buttons together, with one row of tabs (more rows of tabs make the ribbon higher); every ribbon set has this height unless its file says height = .."),
     ("layout.icon_large_most", "42", "a picture with its word under it is at most this large, in pixels"),
     ("layout.icon_small_most", "18", "a picture before its word, or one of three over each other, is at most this large, in pixels"),
     ("layout.tab_width", "96", ""),
@@ -218,6 +218,7 @@ const DEFAULTS: &[(&str, &str, &str)] = &[
     ("view.ribbon", "default", "the ribbon set that is shown: the name of a file in settings\\ribbons without .lua (default, direct or your own copy); the list at the right end of the tabs, or the command ribbon set <name>"),
     ("view.ribbon_less", "off", "on: the ribbon shows only the main tools of every tab (full-height buttons and rows with level = \"main\"); the button Less, or the command ribbon less on|off|switch"),
     ("view.ribbon_folded", "off", "on: the ribbon is folded away, only the tabs stay; a click on a tab shows its buttons over the view until a tool is chosen (the small button at the right end of the tabs, or the command ribbon fold on|off|switch)"),
+    ("view.ribbon_tab_rows", "follow", "tabs of the ribbon that do not fit into one row: follow = they stand in several rows and the row of the open tab comes down to the ribbon; fixed = several rows that stay where they are, the open tab is only marked; one row = one row that scrolls by two small arrows (set view.ribbon_tab_rows follow|fixed|one row, or the page Ribbon of Settings)"),
     ("view.tree_hidden", "off", "on: the tree at the left is hidden and the view takes its room (the command view tree on|off|switch; view full on = ribbon folded and tree hidden)"),
     ("addons.sheet", "on", "the sheet-metal add-on: on or off (off: no tab, button or menu line of it in any ribbon set, its typed commands are refused; projects that hold them still open). Command: set addons.sheet off"),
     ("view.mesh_lines", "off", "the net of triangles over the bodies: off; stl = the triangles that an STL file gets with the stl.* settings; screen = those of the picture, which change with the size on the screen (set view.mesh_lines off|stl|screen, button Mesh in View > Show)"),
@@ -542,6 +543,10 @@ fn old_default(key: &str, text: &str, group: &[(String, crate::luaml::Value)], f
     // (and its lower ribbon: the limits of the pictures came with the higher one)
     if matches!((key, text), ("layout.tabs_height", "24") | ("layout.ribbon_height", "104")) {
         return without("icon_large_most");
+    }
+    // the ribbon of up to 0.0.106 was lower in the set default (the setting of the rows of the tabs came with the one height)
+    if matches!((key, text), ("layout.ribbon_height", "114")) {
+        return !file.iter().any(|g| g.0 == "view" && matches!(&g.1, crate::luaml::Value::Table(t) if t.named.iter().any(|n| n.0 == "ribbon_tab_rows")));
     }
     if FLAT.iter().any(|f| f.0 == key && text.eq_ignore_ascii_case(f.1)) {
         return without("ribbon");
@@ -901,6 +906,25 @@ fn write_file(dir: &std::path::Path, name: &str, text: String) -> std::io::Resul
 #[cfg(test)]
 mod step_and_mouse_tests {
     use super::*;
+
+    #[test]
+    fn one_height_reaches_a_settings_file_of_before() {
+        // the starting value 114 of 0.0.100 to 0.0.106 is passed over; a file written since keeps it
+        let old = "layout = {\n  tabs_height = 27,\n  ribbon_height = 114,\n  icon_large_most = 42,\n}\n";
+        let mut s = Settings::defaults();
+        s.take(old, "settings.lua");
+        assert_eq!((s.problem.clone(), s.n("layout.ribbon_height")), (None, 124.0));
+        let mut s = Settings::defaults();
+        s.take(&format!("{old}view = {{\n  ribbon_tab_rows = \"follow\",\n}}\n"), "settings.lua");
+        assert_eq!(s.n("layout.ribbon_height"), 114.0);
+    }
+
+    #[test]
+    fn tab_rows_value_of_two_words_is_read_from_a_settings_file() {
+        let mut s = Settings::defaults();
+        s.take("view = {\n  ribbon_tab_rows = \"one row\",\n}\n", "settings.lua");
+        assert_eq!((s.problem.clone(), s.s("view.ribbon_tab_rows")), (None, "one row"));
+    }
 
     #[test]
     fn the_keys_that_are_gone_are_dropped_without_a_word_and_the_new_defaults_hold() {

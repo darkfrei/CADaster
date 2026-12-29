@@ -355,8 +355,8 @@ pub(crate) fn register(r: &mut Registry) {
 
 /// the corner menus of the default set: the same tool with other input, or the tools beside it
 pub(crate) fn default_menu(run: &str, tab: &str, group: &str) -> Vec<crate::ribbon::Entry> {
-    use crate::ribbon_direct::{line, ui_line};
-    let side = |label: &str, word: &str| line(label, "view.corner", &format!("the view from the {word}, the up axis of the project up (command view {word})"), &format!("view {word}"));
+    use crate::ribbon_direct::{line, ui_line, way_line};
+    let side = |label: &str, word: &str| line(label, &format!("way.view_{word}"), &format!("the view from the {word}, the up axis of the project up (command view {word})"), &format!("view {word}"));
     let lines = match run {
         "ui model.extrude" | "ui sketch.extrude" => vec![
             ui_line("Extrude", "model.extrude"),
@@ -367,28 +367,61 @@ pub(crate) fn default_menu(run: &str, tab: &str, group: &str) -> Vec<crate::ribb
             ui_line("Sweep along a path", "tool.sweep"),
         ],
         // (the default window is 1200 wide: a button more in the tab Model would push Undo out)
-        "ui model.chamfer" => vec![ui_line("On edges", "model.chamfer"), ui_line("By faces or a point", "tool.edges"), ui_line("Cone cut", "model.conecut")],
-        "ui model.fillet" => vec![ui_line("On edges", "model.fillet"), ui_line("By faces or a point", "tool.edges"), ui_line("Shell: make hollow", "tool.shell"), ui_line("Rod, tube, hole by points", "tool.along")],
+        "ui model.chamfer" => vec![ui_line("On edges", "model.chamfer"), way_line("By faces or a point", "tool.edges", "way.chamfer_faces"), ui_line("Cone cut", "model.conecut")],
+        "ui model.fillet" => vec![ui_line("On edges", "model.fillet"), way_line("By faces or a point", "tool.edges", "way.fillet_faces"), ui_line("Shell: make hollow", "tool.shell"), ui_line("Rod, tube, hole by points", "tool.along")],
         "ui sketch.new" => vec![ui_line("New sketch", "tool.new_sketch"), ui_line("On a plane by numbers", "tool.plane")],
-        "ui sketch.spline" => vec![ui_line("Spline through points", "sketch.spline"), ui_line("Ellipse, parabola, conic", "tool.curves"), ui_line("Offset, outline of a stroke", "tool.offset"), ui_line("Text", "tool.text")],
-        "ui tool.measure" => vec![ui_line("Measure", "tool.measure"), ui_line("Distances, box, compare", "tool.distance")],
-        "ui helper.parallel" => vec![ui_line("Parallel to a line", "helper.parallel"), ui_line("Level, upright, centre lines", "tool.helper")],
+        "ui sketch.spline" => vec![ui_line("Spline through points", "sketch.spline"), way_line("Ellipse, parabola, conic", "tool.curves", "way.conic"), ui_line("Offset, outline of a stroke", "tool.offset"), ui_line("Text", "tool.text")],
+        "ui tool.measure" => vec![ui_line("Measure", "tool.measure"), way_line("Distances, box, compare", "tool.distance", "way.distances")],
+        "ui helper.parallel" => vec![ui_line("Parallel to a line", "helper.parallel"), way_line("Level, upright, centre lines", "tool.helper", "way.helper_level")],
         "ui file.open" => vec![ui_line("Open", "file.open"), ui_line("Code (.cdc)", "code.panel"), ui_line("Run the code again", "code.again")],
         "ui tool.properties" => vec![ui_line("Properties", "tool.properties"), ui_line("Parameters", "tool.parameters")],
-        "ui file.open_step" => vec![ui_line("Open STEP", "file.open_step"), ui_line("With a name, one part or tree", "tool.step"), ui_line("Mesh for reference (STL)", "tool.mesh"), ui_line("Part from a closed mesh (STL)", "tool.recognise")],
+        "ui file.open_step" => vec![ui_line("Open STEP", "file.open_step"), way_line("With a name, one part or tree", "tool.step", "way.step_named"), ui_line("Mesh for reference (STL)", "tool.mesh"), way_line("Part from a closed mesh (STL)", "tool.recognise", "way.mesh_part")],
         "ui fasteners.panel" => vec![ui_line("Standard part", "fasteners.panel"), ui_line("Thread tag", "tool.thread")],
-        "ui vase.panel" => vec![ui_line("Vase", "vase.panel"), ui_line("Radius, from a sketch, list", "tool.vase")],
-        "ui gears.panel" => vec![ui_line("Gear", "gears.panel"), ui_line("Tooth shape, pair, list", "tool.gears")],
-        "ui profiles.panel" => vec![ui_line("Profile", "profiles.panel"), ui_line("Cut list, norms, on / off", "tool.profiles")],
-        "ui combine.fuse" => vec![ui_line("All ways, take back", "tool.combine"), ui_line("Fuse", "combine.fuse"), ui_line("Cut", "combine.cut"), ui_line("Common", "combine.common")],
+        "ui vase.panel" => vec![ui_line("Vase", "vase.panel"), way_line("Radius, from a sketch, list", "tool.vase", "way.vase_more")],
+        "ui gears.panel" => vec![ui_line("Gear", "gears.panel"), way_line("Tooth shape, pair, list", "tool.gears", "way.gear_pair")],
+        "ui profiles.panel" => vec![ui_line("Profile", "profiles.panel"), way_line("Cut list, norms, on / off", "tool.profiles", "std.size_table")],
+        "ui combine.fuse" => vec![way_line("All ways, take back", "tool.combine", "way.combine_all"), ui_line("Fuse", "combine.fuse"), ui_line("Cut", "combine.cut"), ui_line("Common", "combine.common")],
         "ui file.save_as" => vec![ui_line("Save as", "file.save_as"), ui_line("Full file (.cdg)", "file.save_full")],
         // (as a button of its own it pushed Undo out of a window of 1200)
         "ui combine.mirror" => vec![ui_line("Mirror", "combine.mirror"), line("Mirror copy", "combine.mirror_copy", crate::ribbon_direct::MIRROR_COPY, "macro mirror-copy")],
         "ui file.save_step" => vec![ui_line("Save STEP", "file.save_step"), ui_line("Save STL", "file.save_stl"), ui_line("All as STL", "file.save_stl_all"), ui_line("Save part", "file.save_part")],
         "ui view.fit" => vec![ui_line("Fit", "view.fit"), ui_line("At sketch", "view.at_sketch"), ui_line("Corner", "view.corner"),
             side("Front", "front"), side("Back", "back"), side("Left", "left"), side("Right", "right"), side("Top", "top"), side("Bottom", "bottom"),
-            line("Last", "undo", "back to the view before the last view command (command view last)", "view last"), line("Flip", "view.corner", "look from behind (command view flip)", "view flip")],
+            line("Last", "view.last", "back to the view before the last view command (command view last)", "view last"), line("Flip", "view.flip", "look from behind (command view flip)", "view flip")],
         _ => vec![],
     };
     lines.into_iter().map(|l| crate::ribbon::Entry { tab: tab.to_string(), group: group.to_string(), ..l }).collect()
+}
+
+/// lines of the menus of the set default that had the picture of another line up to 0.0.106: (the
+/// command of the button, the command of the line, the picture of before). A set file holds the
+/// pictures it was written with, so the new one has to be put in when the file is read
+const OLD_LINE_PICTURES: [(&str, &str, &str); 19] = [
+    ("ui model.chamfer", "ui tool.edges", "model.edge_fillet"),
+    ("ui model.fillet", "ui tool.edges", "model.edge_fillet"),
+    ("ui sketch.spline", "ui tool.curves", "draw.spline"),
+    ("ui tool.measure", "ui tool.distance", "inspect.measure"),
+    ("ui helper.parallel", "ui tool.helper", "helper.parallel"),
+    ("ui file.open_step", "ui tool.step", "file.import"),
+    ("ui file.open_step", "ui tool.recognise", "tree.mesh"),
+    ("ui vase.panel", "ui tool.vase", "std.vase"),
+    ("ui gears.panel", "ui tool.gears", "std.gear"),
+    ("ui profiles.panel", "ui tool.profiles", "std.profile"),
+    ("ui combine.fuse", "ui tool.combine", "combine.fuse"),
+    ("ui view.fit", "view front", "view.corner"),
+    ("ui view.fit", "view back", "view.corner"),
+    ("ui view.fit", "view left", "view.corner"),
+    ("ui view.fit", "view right", "view.corner"),
+    ("ui view.fit", "view top", "view.corner"),
+    ("ui view.fit", "view bottom", "view.corner"),
+    ("ui view.fit", "view last", "undo"),
+    ("ui view.fit", "view flip", "view.corner"),
+];
+
+/// a line of a menu of the button that runs `button`: an old picture gives way to the one of now
+pub(crate) fn renew_picture(button: &str, line: &mut crate::ribbon::Entry) {
+    let old = OLD_LINE_PICTURES.iter().any(|o| o.0 == button && o.1 == line.run && o.2 == line.icon);
+    if let Some(now) = old.then(|| default_menu(button, &line.tab, &line.group).into_iter().find(|m| m.run == line.run)).flatten() {
+        line.icon = now.icon;
+    }
 }

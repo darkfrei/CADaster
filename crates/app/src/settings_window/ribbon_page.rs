@@ -49,6 +49,8 @@ enum Btn {
     ShowLabel,
     Height,
     Addons,
+    /// the chooser "tabs that do not fit" (setting view.ribbon_tab_rows), in a line of its own
+    TabRows,
 }
 
 impl Btn {
@@ -71,6 +73,7 @@ impl Btn {
             Btn::ShowLabel => "Show label",
             Btn::Height => "Height",
             Btn::Addons => "Add-ons",
+            Btn::TabRows => "Tabs that do not fit:",
         }
     }
 }
@@ -198,6 +201,8 @@ fn buttons(g: &Geo, confirm: bool) -> Vec<(Btn, (f64, f64, f64, f64))> {
             x += w + 6.0;
         }
     }
+    let x = x0 + wide(Btn::TabRows.name(false)).ceil() + 8.0;
+    out.push((Btn::TabRows, (x, g.tool_y + 2.0 * (g.row + 4.0), gn!(window.ribbon_tabs), g.row)));
     out
 }
 
@@ -597,6 +602,10 @@ pub(super) fn press(app: &mut App, sx: f64, sy: f64) {
                 app.popup_open_w("addons", lines, Some(260.0));
                 say(app, String::from("a click on an add-on switches it on or off (setting addons.<name>; its tab, buttons and commands follow at once)"));
             }
+            Btn::TabRows => {
+                let words = crate::ribbon_rows::TAB_ROWS.iter().map(|w| w.to_string()).collect();
+                app.popup_open_under("tab_rows", words, Some(r.2), r.0, r.1 + r.3);
+            }
             Btn::Set => {
                 let names = crate::ribbon_sets::names(app);
                 app.popup_open_w("ribbon", names, Some(200.0));
@@ -672,7 +681,7 @@ pub(super) fn paint(app: &App, c: &mut Canvas, g: &Geo) {
         app.field(c, (bx - 2.0, g.tool_y - 1.0, box_w() + 4.0, g.row), typed, true, text);
     } else {
         let all = buttons(g, p.confirm);
-        for (b, r) in &all {
+        for (b, r) in all.iter().filter(|(b, _)| *b != Btn::TabRows) {
             let ask = *b == Btn::Reset && p.confirm;
             app.plate(c, *r, b.name(p.confirm), ask, true);
             if ask {
@@ -685,6 +694,11 @@ pub(super) fn paint(app: &App, c: &mut Canvas, g: &Geo) {
             let words = format!("set: {} ({})", app.ribbon.name, crate::ribbon_sets::file_name(&app.ribbon.name));
             c.letters(x as isize, r.1 as isize + 2, fit(&words, side(x)), dim);
         }
+    }
+    // how tabs that do not fit behave
+    for (_, r) in buttons(g, p.confirm).iter().filter(|(b, _)| *b == Btn::TabRows) {
+        c.letters(rx as isize, App::line_in(*r), Btn::TabRows.name(false), text);
+        app.chooser(c, *r, app.set.s("view.ribbon_tab_rows"), false);
     }
     // the tabs
     let deep = shown_rows(app, g) as f64 * g.row + 4.0;
@@ -729,5 +743,27 @@ pub(super) fn paint(app: &App, c: &mut Canvas, g: &Geo) {
     if total > shown_rows(app, g) {
         let seen = shown_rows(app, g) as f64;
         app.scroll_bar(c, (g.x + g.w - 13.0, g.area_y, 7.0, seen * g.row), seen / total as f64, p.top as f64 / total as f64);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::settings::Settings;
+
+    #[test]
+    fn tab_rows_are_chosen_on_the_page_ribbon_of_the_settings() {
+        let mut a = App::new(Settings::defaults());
+        a.script("size 1255 900; ui look.settings").unwrap();
+        a.swin.page = super::super::Page::Ribbon;
+        let g = super::super::geo(&a, &a.swin);
+        let r = buttons(&g, false).into_iter().find(|b| b.0 == Btn::TabRows).expect("the chooser").1;
+        assert!(r.1 + r.3 <= g.area_y, "over the lists");
+        a.script(&format!("click {} {}", r.0 + r.2 / 2.0, r.1 + r.3 / 2.0)).unwrap();
+        assert_eq!(a.popup.as_ref().map(|p| p.kind), Some("tab_rows"), "{}", a.note);
+        a.popup = None;
+        a.popup_do("tab_rows", "one row");
+        assert_eq!(a.set.s("view.ribbon_tab_rows"), "one row");
+        let _ = a.frame();
     }
 }

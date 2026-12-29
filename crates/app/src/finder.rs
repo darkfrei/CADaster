@@ -61,9 +61,7 @@ pub(crate) fn seek(app: &mut App, place: &Place, may: bool) -> Result<Seek, Stri
                 }
                 app.show_tab(k);
             }
-            let (x, tw) = app.tab_spans()[k];
-            let tall = app.set.n("layout.tabs_height");
-            let lit = [x, 0.0, tw, tall];
+            let lit = app.tab_rect(k);
             found(middle(lit), Some(lit))
         }
         Place::Button { tab, group, label } | Place::Arrow { tab, group, label } => {
@@ -80,7 +78,7 @@ pub(crate) fn seek(app: &mut App, place: &Place, may: bool) -> Result<Seek, Stri
                 let here: Vec<String> = app.ribbon.shown(app, of).iter().map(|r| r.label.clone()).filter(|l| !l.is_empty()).collect();
                 return Err(format!("there is no button {label}{}: on {} are {}", tab.as_ref().map_or(String::new(), |t| format!(" on the tab {t}")), if tab.is_some() { "it" } else { "the open tab" }, here.join(", ")));
             };
-            if on != now || app.ribbon_drawn_h() <= app.set.n("layout.tabs_height") {
+            if on != now || app.ribbon_drawn_h() <= app.strip_h() {
                 return Ok(Seek::OtherTab(app.ribbon.layout.tabs[on].clone()));
             }
             let k = button_on(app, on, group.as_deref(), label).unwrap_or(0);

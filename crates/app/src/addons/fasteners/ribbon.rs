@@ -84,7 +84,7 @@ fn direct() -> Vec<Entry> {
     run(o, tab, g, "Stud", "std.stud", &tip("a weld stud (ISO 13918 type PD)"), "fasteners.stud", Large);
     with_menu(
         o,
-        vec![line("Weld stud PD", "std.stud", &tip("a weld stud for drawn arc welding"), "fasteners.stud"), line("Weld stud PT", "std.stud", &tip("a weld stud with tip ignition (M3 to M8)"), "fasteners.stud pt")],
+        vec![line("Weld stud PD", "std.stud", &tip("a weld stud for drawn arc welding"), "fasteners.stud"), line("Weld stud PT", "way.stud_pt", &tip("a weld stud with tip ignition (M3 to M8)"), "fasteners.stud pt")],
     );
     let g = "Holes";
     ui_as(o, tab, g, "detail.holes", "Bolt holes", Row);

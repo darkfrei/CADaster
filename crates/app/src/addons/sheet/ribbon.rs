@@ -133,7 +133,7 @@ fn direct() -> Vec<crate::ribbon::Entry> {
         o,
         vec![
             line("Clashes 0.5 mm", "sheet.clashes", "pieces nearer than 0.5 mm", "sheet.clashes"),
-            line("Clashes 2 mm", "sheet.clashes", "pieces nearer than 2 mm", "sheet.clashes distance 2"),
+            line("Clashes 2 mm", "way.clash_wide", "pieces nearer than 2 mm", "sheet.clashes distance 2"),
             line("Measure", "inspect.measure", "distances, angles and the mass of the selected parts", "ui inspect.measure"),
         ],
     );

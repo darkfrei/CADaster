@@ -3,14 +3,17 @@
 // away (at the right end). Places, clicks, the wheel and the picture of the strip are here;
 // paint.rs draws the buttons under it.
 //
+// Tabs that do not fit before the set list stand in several rows (ribbon_rows.rs), or, with the
+// setting view.ribbon_tab_rows = "one row", in one row that scrolls.
 // From left to right: [<] tabs [>] ... version | set list | fold. A tab of the set default is at
 // least layout.tab_width wide (as before); in a compact set (captions in a strip: the set direct)
-// a tab is as wide as its name and a padding. When the tabs do not fit before the set list, an
+// a tab is as wide as its name and a padding. In the one row that scrolls, an
 // arrow at each end of their room scrolls them; the tab that is shown is scrolled into view when
 // it changes. The wheel over the strip goes from tab to tab.
 use crate::app::App;
 use crate::icons_paint::mix;
 use crate::letters::wide;
+use crate::ribbon_rows::{stretch, TabRows};
 use crate::plates::Plate;
 use crate::view::Canvas;
 
@@ -23,7 +26,7 @@ const STEP: f64 = crate::gui_numbers::default::ribbon::scroll_step;
 
 impl App {
     /// the width of a tab with this name
-    fn tab_w(&self, name: &str) -> f64 {
+    pub(crate) fn tab_w(&self, name: &str) -> f64 {
         let text = wide(name).ceil();
         match self.ribbon.look.compact() {
             true => text + 18.0,
@@ -50,15 +53,21 @@ impl App {
     /// the button that folds the ribbon away (and back): x, y, w, h at the right end
     pub(crate) fn fold_box(&self) -> (f64, f64, f64, f64) {
         let (w, tabs) = (self.size.0 as f64, self.set.n("layout.tabs_height"));
-        (w - 6.0 - 18.0, 3.0, 18.0, tabs - 5.0)
+        (w - 6.0 - 18.0, 3.0 + self.strip_h() - tabs, 18.0, tabs - 5.0)
     }
 
     /// the list of the ribbon sets at the right of the tab strip: its box, and where the
     /// version text stands (None: there is no room for it)
     pub(crate) fn set_box(&self) -> ((f64, f64, f64, f64), Option<f64>) {
+        let ((x, y, w, h), version) = self.set_box_across();
+        ((x, y + self.strip_h() - self.set.n("layout.tabs_height"), w, h), version)
+    }
+
+    /// the same as if the strip had one row (what stands from left to right does not depend on the rows)
+    pub(crate) fn set_box_across(&self) -> ((f64, f64, f64, f64), Option<f64>) {
         let tabs = self.set.n("layout.tabs_height");
         let bw = wide(&self.ribbon.name).ceil() + 28.0;
-        let (fx, ..) = self.fold_box();
+        let fx = self.size.0 as f64 - 6.0 - 18.0;
         let end = 6.0 + self.tab_widths().1;
         let vx = fx - 8.0 - wide(&self.version_text()).ceil() - 10.0;
         let bx = vx - 14.0 - bw;
@@ -70,7 +79,7 @@ impl App {
 
     /// the room of the tabs: from, to, and whether they must scroll (arrows at both ends)
     fn tab_room(&self) -> (f64, f64, bool) {
-        let ((bx, ..), _) = self.set_box();
+        let ((bx, ..), _) = self.set_box_across();
         let limit = (bx - 6.0).max(6.0);
         match 6.0 + self.tab_widths().1 <= limit {
             true => (6.0, limit, false),
@@ -81,6 +90,7 @@ impl App {
     /// the boxes of the two scroll arrows (when the tabs scroll): left and right
     pub(crate) fn strip_arrows(&self) -> Option<((f64, f64, f64, f64), (f64, f64, f64, f64))> {
         let (from, to, scrolls) = self.tab_room();
+        let scrolls = scrolls && self.tab_rows_mode() == TabRows::OneRow;
         let h = self.set.n("layout.tabs_height") - 5.0;
         scrolls.then_some(((from - gn!(ribbon.strip_arrow), 3.0, gn!(ribbon.strip_arrow) - 1.0, h), (to + 1.0, 3.0, gn!(ribbon.strip_arrow) - 1.0, h)))
     }
@@ -98,6 +108,12 @@ impl App {
 
     /// the tabs: left edge and width of each as they stand now (scrolled)
     pub(crate) fn tab_spans(&self) -> Vec<(f64, f64)> {
+        let rows = self.tab_row_list();
+        if rows.len() > 1 {
+            let widths = self.tab_widths().0;
+            let room = self.tab_rows_room();
+            return rows.iter().flat_map(|r| stretch(&r.iter().map(|&i| widths[i].1).collect::<Vec<_>>(), 6.0, room)).collect();
+        }
         let (from, ..) = self.tab_room();
         let off = self.tab_offset();
         self.tab_widths().0.into_iter().map(|(x, w)| (from + x - off, w)).collect()
@@ -105,6 +121,9 @@ impl App {
 
     /// is the whole tab inside the room of the tabs
     pub(crate) fn tab_in_view(&self, i: usize) -> bool {
+        if self.tab_rows_mode() != TabRows::OneRow {
+            return i < self.ribbon.layout.tabs.len();
+        }
         let (from, to, _) = self.tab_room();
         self.tab_spans().get(i).is_some_and(|(x, w)| *x >= from - 0.01 && x + w <= to + 0.01)
     }
@@ -133,7 +152,7 @@ impl App {
     /// to the right; the setting mouse.tab_wheel inverted turns only this round. A tab that did not fit is scrolled into
     /// view. true: used
     pub(crate) fn strip_wheel(&mut self, notches: f64) -> bool {
-        if self.mouse.1 >= self.set.n("layout.tabs_height") {
+        if self.mouse.1 >= self.strip_h() {
             return false;
         }
         let way = if self.set.s("mouse.tab_wheel") == "inverted" { 1.0 } else { -1.0 };
@@ -149,7 +168,7 @@ impl App {
         true
     }
 
-    /// a left click on the tab strip (y under the height of the tabs)
+    /// a left click on the tab strip (y under the height of the strip)
     pub(crate) fn strip_press(&mut self, sx: f64, sy: f64) {
         let inside = |(x, y, w, h): (f64, f64, f64, f64)| sx >= x && sx < x + w && sy >= y && sy < y + h;
         if inside(self.fold_box()) {
@@ -170,10 +189,10 @@ impl App {
             }
         }
         let (from, to, _) = self.tab_room();
-        if sx < from || sx >= to {
+        if self.tab_row_list().len() == 1 && (sx < from || sx >= to) {
             return;
         }
-        if let Some(i) = self.tab_spans().iter().position(|(x, w)| sx >= *x && sx < x + w) {
+        if let Some(i) = self.tab_at(sx, sy) {
             // folded: a click on a tab shows its buttons over the view (a second one hides them)
             if self.ribbon_folded() {
                 self.ribbon_pop = !(self.ribbon_pop && self.tab_now() == i);
@@ -185,28 +204,43 @@ impl App {
     /// the picture of the strip: tabs, arrows, set list, version, fold button
     pub(crate) fn strip_paint(&self, c: &mut Canvas) {
         let w = self.size.0 as f64;
-        let tabs = self.set.n("layout.tabs_height");
+        let high = self.strip_h();
         let (words, dim, strip) = (self.col("text"), self.col("text_dim"), self.col("tab_strip"));
         let below = self.ribbon_top();
-        c.rect(0.0, 0.0, w, tabs, strip);
+        c.rect(0.0, 0.0, w, high, strip);
         let (from, to, _) = self.tab_room();
         // the shown tab joins the ribbon; folded and not open it is only marked
         let joined = !self.ribbon_folded() || self.ribbon_pop;
         // the line the tabs stand on; the open one covers it
-        c.rect(0.0, tabs - 1.0, w, 1.0, mix(strip, 0, self.relief().line()));
-        for (i, (name, (x, tw))) in self.ribbon.layout.tabs.iter().zip(self.tab_spans()).enumerate() {
-            if x + tw <= from || x >= to {
-                continue;
+        c.rect(0.0, high - 1.0, w, 1.0, mix(strip, 0, self.relief().line()));
+        let rows = self.tab_rows_down();
+        let spans = self.tab_spans();
+        let one = rows.len() == 1;
+        // from the top down: a lower row lies over the foot of the one above it
+        for (k, row) in rows.iter().enumerate() {
+            for &i in row {
+                let (Some(name), Some(&(x, tw))) = (self.ribbon.layout.tabs.get(i), spans.get(i)) else { continue };
+                if one && (x + tw <= from || x >= to) {
+                    continue;
+                }
+                let open = i == self.tab_now();
+                let top = 2.0 + k as f64 * self.tab_pitch();
+                // only the lowest row touches the ribbon
+                let lowest = k + 1 == rows.len();
+                let h = match lowest {
+                    true => high - top - if open && joined { 0.0 } else { 1.0 },
+                    false => self.tab_pitch() + 1.0,
+                };
+                let b = (x, top, tw - 2.0, h);
+                self.tab_plate(c, b, open, strip, if open { below } else { self.col("ribbon") });
+                let y = (top + (self.set.n("layout.tabs_height") - 4.0) / 2.0) as isize - 7;
+                c.letters_mid(x + tw / 2.0 - 1.0, y, crate::letters::fit(name, tw - 4.0), if open || self.under_mouse(b) { words } else { mix(words, dim, 0.35) });
             }
-            let open = i == self.tab_now();
-            let b = (x, 2.0, tw - 2.0, tabs - if open && joined { 2.0 } else { 3.0 });
-            self.tab_plate(c, b, open, strip, if open { below } else { self.col("ribbon") });
-            c.letters_mid(x + tw / 2.0 - 1.0, (tabs / 2.0) as isize - 7, name, if open || self.under_mouse(b) { words } else { mix(words, dim, 0.35) });
         }
         // what runs past the room of the tabs is covered, then the arrows
         if let Some((left, right)) = self.strip_arrows() {
-            c.rect(0.0, 0.0, from, tabs - 1.0, strip);
-            c.rect(to, 0.0, w - to, tabs - 1.0, strip);
+            c.rect(0.0, 0.0, from, high - 1.0, strip);
+            c.rect(to, 0.0, w - to, high - 1.0, strip);
             for (b, toward) in [(left, '<'), (right, '>')] {
                 let at_end = if toward == '<' { self.tab_offset() <= 0.0 } else { self.tab_offset() >= self.most_scroll() };
                 self.plate_on(c, b, self.plate_of(b, false, !at_end), strip);

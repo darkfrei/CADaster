@@ -154,7 +154,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
 
 /// the measures of the ribbon of the shown set
     pub(crate) fn ribbon_geo(&self) -> crate::ribbon_layout::Geo {
-        crate::ribbon_layout::Geo { tabs: self.set.n("layout.tabs_height"), bar: self.full_bar_h(), captions: self.ribbon.look.captions, min_w: self.set.n("layout.button_min_width"), icons: [self.set.n("layout.icon_large_most"), self.set.n("layout.icon_small_most")], compact: self.ribbon.look.compact() }
+        crate::ribbon_layout::Geo { tabs: self.strip_h(), bar: self.full_bar_h(), captions: self.ribbon.look.captions, min_w: self.set.n("layout.button_min_width"), icons: [self.set.n("layout.icon_large_most"), self.set.n("layout.icon_small_most")], compact: self.ribbon.look.compact() }
     }
 
     /// the buttons of the open tab and its groups: they come from the ribbon set (ribbon.rs),
@@ -451,7 +451,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
     fn bar(&self, c: &mut Canvas) {
         use crate::ribbon::Captions;
         let w = self.size.0 as f64;
-        let (tabs, bar) = (self.set.n("layout.tabs_height"), self.ribbon_drawn_h());
+        let (tabs, bar) = (self.strip_h(), self.ribbon_drawn_h());
         let (ground, dim) = (self.col("ribbon"), self.col("text_dim"));
         let captions = self.ribbon.look.captions;
         self.strip_paint(c);
@@ -570,7 +570,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
     /// the button or the group corner of the ribbon under the mouse, as a place; None: neither
     pub(crate) fn tip_spot(&self) -> Option<(i64, i64)> {
         let (mx, my) = self.mouse;
-        if my < self.set.n("layout.tabs_height") || my >= self.ribbon_drawn_h() {
+        if my < self.strip_h() || my >= self.ribbon_drawn_h() {
             return None;
         }
         if self.corner_at(mx, my).is_some() {
@@ -587,7 +587,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
         }
         let y = self.ribbon_drawn_h().max(self.bar_h() + 68.0);
         let (mx, my) = self.mouse;
-        if my < self.set.n("layout.tabs_height") || my >= self.ribbon_drawn_h() {
+        if my < self.strip_h() || my >= self.ribbon_drawn_h() {
             return;
         }
         // the group corner under the mouse says so

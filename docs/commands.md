@@ -1271,3 +1271,12 @@ The same words in `make`. `extrude height 5 back 3` is `extrude shift -3 height 
 
 Settings: `view.glide_seconds` (0.3; 0: the view jumps). The program itself writes `pull.way` (along, against, two, whole, each), `pull.last_along_height`, `pull.last_against_height`, `pull.last_two_height`, `pull.last_two_back`, `pull.last_whole_height`, `pull.last_each_height`, `pull.last_shift`.
 
+## Added in 0.0.109 (the ribbon: tab rows)
+
+| Setting | Values | What it does |
+|---|---|---|
+| `view.ribbon_tab_rows` | `follow` (starting value), `fixed`, `one row` | tabs that do not fit in the width: several rows with the row of the open tab lowest; several rows that stay where they are; one row scrolled by two arrows |
+| `layout.ribbon_height` | pixels, starting value 124 (was 114) | the height of the ribbon in every built-in set; a set file may still give its own |
+
+No new command words and no new keys.
+

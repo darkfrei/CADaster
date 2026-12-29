@@ -123,8 +123,9 @@ impl App {
         }
     }
 
-    /// the room of the view changed (ribbon folded, tree hidden): the model keeps its place
-    fn keep_view(&mut self, bar: f64, tree: f64) {
+    /// the room of the view changed (ribbon folded, tree hidden, more rows of tabs): the model
+    /// stays in the middle of the view
+    pub(crate) fn keep_view(&mut self, bar: f64, tree: f64) {
         self.view.shift[1] += (self.bar_h() - bar) / 2.0;
         self.view.shift[0] += (self.tree_w() - tree) / 2.0;
     }
@@ -258,7 +259,7 @@ impl App {
 
     /// the name of the group whose corner box is under the point
     pub(crate) fn corner_at(&self, sx: f64, sy: f64) -> Option<String> {
-        if sy < self.set.n("layout.tabs_height") || sy >= self.ribbon_drawn_h() {
+        if sy < self.strip_h() || sy >= self.ribbon_drawn_h() {
             return None;
         }
         let (_, spans) = self.ribbon_now();
@@ -299,7 +300,7 @@ impl App {
     /// a left click in the ribbon (tab strip, buttons, corners). true: used. A click under the
     /// ribbon closes the buttons of a folded ribbon that were shown over the view (and is used)
     pub(crate) fn ribbon_press(&mut self, sx: f64, sy: f64) -> bool {
-        if sy < self.set.n("layout.tabs_height") {
+        if sy < self.strip_h() {
             self.strip_press(sx, sy);
             return true;
         }

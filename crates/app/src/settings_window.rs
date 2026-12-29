@@ -187,7 +187,8 @@ fn geo(app: &App, s: &SWin) -> Geo {
     let y = s.y.clamp(app.bar_h().min(sh * 0.5) + 2.0, (sh - h).max(app.bar_h() + 2.0));
     let row = app.row_h();
     let tool_y = y + TITLE + 4.0;
-    let area_y = tool_y + row * 2.0 + 6.0;
+    // (the page Ribbon has a third line over its lists: how tabs that do not fit behave)
+    let area_y = tool_y + row * 2.0 + 6.0 + if s.page == Page::Ribbon { row + 4.0 } else { 0.0 };
     let rows = (((y + h - 22.0 - area_y) / row).floor().max(1.0)) as usize;
     Geo { x, y, w, h, pane: gn!(window.settings_pages), row, tool_y, area_y, rows }
 }
@@ -463,6 +464,7 @@ pub(crate) fn check_value(key: &str, default: &str, typed: &str) -> Result<Strin
         "view.show_axes" | "view.show_sizes" | "view.show_sketches" | "view.show_aux" => one_of(&["on", "off"]),
         "mouse.tab_wheel" => one_of(&["normal", "inverted"]),
         "view.right_menu" => one_of(&["tools", "list"]),
+        "view.ribbon_tab_rows" => one_of(&crate::ribbon_rows::TAB_ROWS),
         "view.active_and_selected" => one_of(&["both", "selected", "active"]),
         "sketch.through" | "sketch.origin_lines" | "delete.takes_whole_band" | "model.keep_tool" | "negative.follow" => one_of(&["on", "off"]),
         "sketch.after_pull" => one_of(&["close", "stay"]),

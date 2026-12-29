@@ -25,13 +25,13 @@ pub(crate) fn rows(set: &str) -> Vec<Entry> {
     }
     let (mut v, tab, g) = (vec![], place(set).tab, "Bearings");
     ui_as(&mut v, tab, g, "bearings.panel", "Bearings", Large);
-    let ball = |label: &str, what: &str, run: &str| line(label, "std.bearing", &format!("a deep groove ball bearing of the size in the settings (page Bearings), {what}"), run);
+    let ball = |label: &str, icon: &str, what: &str, run: &str| line(label, icon, &format!("a deep groove ball bearing of the size in the settings (page Bearings), {what}"), run);
     with_menu(
         &mut v,
         vec![
-            ball("Ball bearing, open", "open", "bearings.ball suffix open"),
-            ball("Ball bearing, 2Z", "with shields", "bearings.ball suffix 2Z"),
-            ball("Ball bearing, 2RS", "with seals", "bearings.ball suffix 2RS"),
+            ball("Ball bearing, open", "way.bearing_open", "open", "bearings.ball suffix open"),
+            ball("Ball bearing, 2Z", "way.bearing_2z", "with shields", "bearings.ball suffix 2Z"),
+            ball("Ball bearing, 2RS", "way.bearing_2rs", "with seals", "bearings.ball suffix 2RS"),
             ui_line("Other sizes: the panel", "bearings.panel"),
         ],
     );

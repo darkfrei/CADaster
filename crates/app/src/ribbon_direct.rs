@@ -36,7 +36,7 @@ pub(crate) fn look() -> SetLook {
         .into_iter()
         .map(|g| GroupList { menu: g.menu.iter().map(|m| Entry { tab: g.tab.clone(), group: g.group.clone(), ..m.clone() }).collect(), ..g })
         .collect();
-    SetLook { captions: Captions::Strip, height: Some(124.0), corners: true, groups }
+    SetLook { captions: Captions::Strip, height: None, corners: true, groups }
 }
 
 /// a row that runs one built-in action, with the label of the action
@@ -88,6 +88,11 @@ pub(crate) fn line(label: &str, icon: &str, tip: &str, run: &str) -> Entry {
     Entry { label: label.into(), icon: icon.into(), tip: tip.into(), run: run.into(), size: Size::Row, ..Default::default() }
 }
 
+/// a line of a corner menu that runs one built-in action, with the picture of its own way
+pub(crate) fn way_line(label: &str, id: &str, icon: &str) -> Entry {
+    Entry { icon: icon.into(), ..ui_line(label, id) }
+}
+
 /// a line of a corner menu that runs one built-in action (its icon and tip)
 pub(crate) fn ui_line(label: &str, id: &str) -> Entry {
     let a = registry().action(id);
@@ -121,23 +126,23 @@ pub(crate) const MIRROR_COPY: &str = "a copy of the selected part, mirrored in t
 pub(crate) fn utilities(o: &mut Vec<Entry>, t: &str) {
     use Size::Icon;
     let g = "Utilities";
-    ui_icon(o, t, g, "inspect.measure", "Measure distance", ic("util.distance", "inspect.measure"), Icon);
+    ui_as(o, t, g, "inspect.measure", "Measure distance", Icon);
     main(o);
-    with_menu(o, vec![ui_line("Distance: an edge to a face", "inspect.measure"), soon_line("Length of an edge", ic("util.distance", "sketch.length"), "the length of the edge that is clicked"), ui_line("Parts, faces, points, box", "tool.distance")]);
-    ui_icon(o, t, g, "inspect.angle", "Measure angle", ic("util.angle", "helper.angle"), Icon);
-    with_menu(o, vec![ui_line("An edge, two things, corners", "inspect.angle"), line("Edge faces of a sheet", ic("util.angle", "helper.angle"), "every edge face of the active sheet part with its angle to the main surface; those that are not exactly 90 degrees (command measure edgefaces)", "measure edgefaces")]);
+    with_menu(o, vec![ui_line("Distance: an edge to a face", "inspect.measure"), soon_line("Length of an edge", ic("util.distance", "sketch.length"), "the length of the edge that is clicked"), way_line("Parts, faces, points, box", "tool.distance", "way.distances")]);
+    ui_as(o, t, g, "inspect.angle", "Measure angle", Icon);
+    with_menu(o, vec![ui_line("An edge, two things, corners", "inspect.angle"), line("Edge faces of a sheet", "way.angle_faces", "every edge face of the active sheet part with its angle to the main surface; those that are not exactly 90 degrees (command measure edgefaces)", "measure edgefaces")]);
     run(o, t, g, "Measure size", ic("util.size", "sketch.dimension"), "the box round the active part: from where to where it reaches, size along x, y and z (command measure box)", "measure box", Icon);
     with_menu(
         o,
         vec![
             soon_line("Radius", ic("util.size", "sketch.radius"), "the radius of a round face or edge"),
             soon_line("Area", ic("util.size", "sketch.dimension"), "the area of a face"),
-            line("Volume", ic("util.size", "sketch.dimension"), "every row with its volume and history (command list)", "list"),
-            line("Mass", ic("util.size", "model.material"), "the parts list with the mass of every part from its material (command parts)", "parts"),
+            line("Volume", "way.volume", "every row with its volume and history (command list)", "list"),
+            line("Mass", "way.mass", "the parts list with the mass of every part from its material (command parts)", "parts"),
         ],
     );
-    ui_icon(o, t, g, "sketch.select", "Select", ic("util.select", "sketch.select"), Icon);
-    ui_icon(o, t, g, "edit.undo", "Undo", ic("util.undo", "edit.undo"), Icon);
+    ui_as(o, t, g, "sketch.select", "Select", Icon);
+    ui_as(o, t, g, "edit.undo", "Undo", Icon);
     main(o);
     soon(o, t, g, "Redo", ic("util.redo", "edit.redo"), "take the last Undo back", Icon);
     ui_icon(o, t, g, "edit.delete", "Delete", ic("util.delete", "tree.error_row"), Icon);
@@ -146,7 +151,7 @@ pub(crate) fn utilities(o: &mut Vec<Entry>, t: &str) {
     ui_icon(o, t, g, "view.fit", "Fit", "view.fit", Icon);
     main(o);
     ui_icon(o, t, g, "sys.command_line", "Command line", ic("util.command", "sys.command"), Icon);
-    ui_icon(o, t, g, "look.settings", "Settings", ic("util.settings", "look.settings"), Icon);
+    ui_as(o, t, g, "look.settings", "Settings", Icon);
 }
 
 /// the rows of the set
@@ -159,7 +164,7 @@ pub(crate) fn rows() -> Vec<Entry> {
     ui(o, t, "Project", "file.new", Large);
     ui(o, t, "Project", "file.open", Large);
     ui(o, t, "Project", "file.open_step", Large);
-    with_menu(o, vec![ui_line("Open STEP", "file.open_step"), ui_line("Mesh for reference (STL)", "tool.mesh"), ui_line("Part from a closed mesh (STL)", "tool.recognise")]);
+    with_menu(o, vec![ui_line("Open STEP", "file.open_step"), ui_line("Mesh for reference (STL)", "tool.mesh"), way_line("Part from a closed mesh (STL)", "tool.recognise", "way.mesh_part")]);
     ui(o, t, "Project", "file.save_as", Large);
     with_menu(o, vec![ui_line("Save as", "file.save_as"), ui_line("Save part", "file.save_part"), ui_line("Save STEP", "file.save_step"), ui_line("Save STL", "file.save_stl")]);
     ui(o, t, "Part", "file.save_part", Row);
@@ -205,7 +210,7 @@ pub(crate) fn rows() -> Vec<Entry> {
     // Analysis
     let t = "Analysis";
     ui(o, t, "Inspect", "inspect.measure", Large);
-    with_menu(o, vec![ui_line("An edge to a face", "inspect.measure"), ui_line("Parts, faces, points, box", "tool.distance")]);
+    with_menu(o, vec![ui_line("An edge to a face", "inspect.measure"), way_line("Parts, faces, points, box", "tool.distance", "way.distances")]);
     ui(o, t, "Inspect", "inspect.angle", Large);
     ui(o, t, "Inspect", "view.section", Large);
     ui(o, t, "Detail", "detail.holes", Row);

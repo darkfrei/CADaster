@@ -928,7 +928,7 @@ draw.rect s# s# s+ a^
 draw.rect.a s# s+ a# a^
 draw.circle s# s+ a#
 draw.circle.a s# s+ a#
-draw.arc s# s# d d a^ a^ a^ a#
+draw.arc s a a a+ a+ a+
 draw.arc.a s# d d a^ a^ a#
 draw.spline s# s# s# a^
 draw.spline.a d d d s# a^
@@ -992,7 +992,7 @@ model.imprint b+ b^ b+ s# s+ a#
 model.imprint.a b+ b^ b+ s# s^ a#
 model.thicken b^ a#
 model.thicken.a b+ b^ b^ b+ a#
-model.position b+ b+ b^ b^ b+ b+ a#
+model.position b+ b^ b+ a a a a a a
 model.position.a b+ b^ b+ d# d# d# d# d# d# d# a#
 model.split_plane b+ b^ b+ p+ b+ b^ b+
 model.split_plane.a b+ b^ b^ b+ b+ p^ r#
@@ -1034,7 +1034,7 @@ struct.unshare b+ b^ b^ b+ b+ b^ b+ a# a^ a# a^ r#
 struct.unshare.a b+ b^ b+ b+ b^ b+ b+ b^ b+ d# r#
 struct.mirror b+ b^ b+ b+ b^ b+ p# p# p# p# p# p# a+ a^ a+ a+ a^ a+
 struct.mirror.a b+ b^ b+ p+ a+
-struct.position b+ b^ b+ b+ b+ b^ b+ a#
+struct.position b+ b^ b+ b+ b^ b+ a a a a
 struct.position.a b+ b^ b+ b+ b^ b+ a#
 struct.selective b+ b^ b+ b+ b^ b+ a+ a#
 struct.selective.a b+ b^ b+ a+ a#
@@ -1142,7 +1142,7 @@ util.distance s# s# a# l#
 util.distance.a b+ b^ b+ b+ b^ b+ a#
 util.angle s# s# a#
 util.angle.a b+ b^ b+ b+ a#
-util.size s# s+ a# a# a+ a
+util.size s+ a a a a a a a a l l
 util.size.a b+ b^ b+ l^ a#
 util.select l^
 util.select.a l^ a#
@@ -1224,3 +1224,42 @@ vase.lean p b+ p a
 vase.measure_lean p p b a
 file.save_full l+ l b+ b
 edit.scissors r+ r+ r r
+# the pictures of icons_ways.txt
+way.rect_centre s+ s a+ a+
+way.rect_turned s+ a+ a+ a+
+way.circle_2 s+ s a+ a+
+way.circle_3 s+ a+ a+ a+
+way.arc_on s s a+ a+ a+
+way.arc3 s a+ a+ a+
+way.line_angle d d d d d s a a+ a+
+way.conic s+ s a+ a+ a+
+way.helper_level p p p p p p p p p p a+
+way.step_named l^ b+ l l a+ b+
+way.mesh_part l l l a a b+ b^ b+
+way.fillet_faces b+ b^ b+ b+ a+ a#
+way.chamfer_faces b+ b^ b+ b+ a+ a#
+way.combine_all b+ b^ b+ a+ a^ a+ l l l
+way.distances b+ b^ b+ a+ a a a a d d d s+ a
+way.angle_faces m+ m^ a
+way.volume a+ a^ a+
+way.mass m+ a a
+way.clash_wide m+ m+ r r r r r r
+way.stud_pt m+ m+ m# m# m# m# m^ a+
+way.bearing_open m+ m+ m+
+way.bearing_2z m+ m+ m+ a a
+way.bearing_2rs m+ m+ m+ a# a#
+way.pin m+ m m
+way.dowel b+ m+ r r
+way.gear_pair m+ l^ m+ l^
+way.vase_more b+ l l a a a
+way.hole_6 b+ a a a a a a
+way.asm_instances b+ b^ b+ b+ b^ b+ b+ b^ b+ b+ b^ b+ a a
+way.asm_copies b+ b^ b+ b+ b^ b+ a+ a^ a+ a+ a^ a+ a a
+way.properties l^ b+ l a+ l s+ l
+way.lists a# l a# l a# l
+way.view_front a+ b b b b b b b b b d d d d d d d d d a
+way.view_back a+ b b b b b b b b b d d d d d d d d d a a a a a a a a a a a a
+way.view_left a+ b b b b b b b b b d d d d d d d d d a a a a a a a a a a a a
+way.view_right a+ b b b b b b b b b d d d d d d d d d a
+way.view_top a+ b b b b b b b b b d d d d d d d d d a
+way.view_bottom a+ b b b b b b b b b d d d d d d d d d a a a a a a a a a a a a

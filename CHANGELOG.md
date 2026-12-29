@@ -2,6 +2,22 @@
 
 All notable changes to CADaster, newest version first. Russian version: [CHANGELOG.ru.md](CHANGELOG.ru.md).
 
+## 0.0.109
+
+The ribbon, first part of the owner's comments on it.
+
+### Changed
+- The ribbon has one height in every built-in set (124; the set direct no longer has a height of its own), so switching sets does not move
+  the view. A settings file that still holds the old starting value 114 follows.
+- Tabs that do not fit stand in several rows, every tab whole, each row filled to the full width. The row of the open tab is the lowest; a
+  click on a tab of an upper row brings its row down. The version text is left out while there are several rows.
+- A tool that means the same in the sets default and direct has the same picture in both.
+
+### Added
+- Setting `view.ribbon_tab_rows`: `follow` (the starting value), `fixed` (the rows stay, the open tab is only marked), `one row` (one row
+  scrolled by two arrows, as before). In the settings window: page Ribbon, "Tabs that do not fit".
+- Every line of a corner list has a picture of its own way (38 new pictures).
+
 ## 0.0.108
 
 Inside only: the shared geometry library of the kernel, first part.

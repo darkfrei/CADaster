@@ -1,4 +1,4 @@
-CADaster 0.0.108   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.109   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
@@ -39,6 +39,16 @@ I WANT TO ...                          -> READ
   write a project as code, parameters  -> New in 0.0.99 (CADaster Code)
   watch a lesson, record a video      -> New in 0.0.105 (a show)
   pictures of parts, an atlas          -> guides\pictures.md ; New in 0.0.96 (pictures)
+
+New in 0.0.109: the ribbon: one height, tabs in several rows, the same pictures in both sets
+  Height     The ribbon is as high in the set direct as in the set default: switching sets no longer moves the view.
+  Tab rows   In a narrow window the tabs stand in two or more rows, every tab whole, each row filled to the full
+             width. The row of the open tab is the lowest: click a tab of an upper row and its row comes down.
+             Settings, page Ribbon, "Tabs that do not fit": follow (as described), fixed (the rows stay where they
+             are, the open tab is only marked), one row (one row with two arrows, as before).
+             By command: set view.ribbon_tab_rows follow | fixed | one row
+  Pictures   A tool that is the same in both sets has the same picture in both. Every line of a corner list has a
+             picture of its own way (Two corners, Centre and corner; Centre and radius, Two points, Three points ...).
 
 New in 0.0.108: nothing to see: inside the kernel the small geometry helpers that every file had written again for itself
   are now one shared library in two parts, plane and space; 76 copies are gone, no result changed.

@@ -217,6 +217,10 @@ impl App {
     /// project.cadaster goes to project-old.cadaster; an error: it could not be kept, so nothing
     /// may take its place
     pub(crate) fn keep_old(&self) -> Result<(), String> {
+        // (another project takes the place of the one a code made: the form of its parameters goes with it)
+        if !self.code_untouched() {
+            crate::code::held(&self.code).left = None;
+        }
         // (a script that is run again: the project before it is its own, and the one that is kept stays)
         if crate::code::held(&self.code).again.is_some() {
             return Ok(());
@@ -228,6 +232,13 @@ impl App {
             Err(e) => Err(said(e)),
             Ok(text) => write(path.with_file_name("project-old.cadaster"), text).map_err(said),
         }
+    }
+
+    /// the same when an empty project comes (File > New): no code made that one
+    pub(crate) fn keep_old_for_new(&self) -> Result<(), String> {
+        self.keep_old()?;
+        crate::code::held(&self.code).left = None;
+        Ok(())
     }
 
     /// what is said of the refused lines of the project after it was read

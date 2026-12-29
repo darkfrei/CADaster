@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 /// so often the file is looked at while the panel is open
 const LOOK: Duration = Duration::from_millis(400);
 
-fn sum_of(log: &[String]) -> (usize, u64) {
+pub(crate) fn sum_of(log: &[String]) -> (usize, u64) {
     let mut h = 0xcbf2_9ce4_8422_2325u64;
     for b in log.iter().flat_map(|l| l.bytes().chain([b'\n'])) {
         h = (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3);
@@ -48,10 +48,15 @@ impl App {
         {
             let mut c = held(&shared);
             (c.path, c.text, c.stamp) = (path, job.text, stamp);
-            (c.params, c.prints, c.error, c.commands, c.took, c.made) = (ran.params, ran.prints, ran.error.clone(), ran.commands, since.elapsed(), ran.made);
+            // (a run that is not kept leaves the table of the project that stays as it was)
             if keeps {
                 c.left = Some(sum_of(self.project.recipe()));
+                (c.params, c.used) = (ran.params, job.given);
+                c.answer = ran.prints.last().cloned().unwrap_or_default();
+            } else if c.form.rerun {
+                c.given = c.used.clone();
             }
+            (c.prints, c.error, c.commands, c.took, c.made) = (ran.prints, ran.error.clone(), ran.commands, since.elapsed(), ran.made);
             let wrong = c.error.as_ref().map(|e| e.0);
             c.ui.seen(wrong);
         }
@@ -89,11 +94,8 @@ impl App {
 
     /// the words behind the opening of a script. The panel opens with it, and the view of a script that is run again stays
     pub(crate) fn code_opened(&mut self, ok: bool) {
-        let again = {
-            let mut c = held(&self.code);
-            c.ui.open = true;
-            c.again.take()
-        };
+        let again = held(&self.code).again.take();
+        self.code_shows(ok);
         if !ok {
             return;
         }
@@ -130,10 +132,12 @@ impl App {
             self.note = format!("! the open project is not (or not only) what {name} made. Run it once more to put its result in the place of the project; that one is kept as project-old.cadaster");
             return false;
         }
+        let form = self.params_shown();
         crate::panels::leave_bodies(self);
         self.project.cancel_preview();
         {
             let mut c = held(&self.code);
+            (c.form.rerun, c.form.back) = (true, form);
             c.ui.sure = false;
             c.again = own.then(|| self.view.clone());
         }
@@ -142,11 +146,12 @@ impl App {
 
     /// other values for the parameters of the script that made the project. None: no script made it
     pub(crate) fn code_params(&mut self, changes: &[(String, Node)]) -> Option<bool> {
-        if held(&self.code).params.is_empty() || !self.project.hands.params.all.is_empty() || !self.code_untouched() {
+        // (after work by hand a line of --run is refused as it was: a script of the window asks no question)
+        if self.code_form().is_none() || (self.scripts_stop && !self.code_untouched()) {
             return None;
         }
-        let was = {
-            let mut c = held(&self.code);
+        let given = {
+            let c = held(&self.code);
             for (k, _) in changes {
                 if !c.params.iter().any(|p| p.name == *k) {
                     let known: Vec<String> = c.params.iter().map(|p| p.name.clone()).collect();
@@ -156,24 +161,14 @@ impl App {
                     return Some(false);
                 }
             }
-            let was = c.given.clone();
+            let mut given = c.given.clone();
             for (k, n) in changes {
-                c.given.retain(|g| g.0 != *k);
-                c.given.push((k.clone(), n.clone()));
+                given.retain(|g| g.0 != *k);
+                given.push((k.clone(), n.clone()));
             }
-            was
+            given
         };
-        let ok = self.code_again();
-        // (built beside the window its end is not known here: then the value stays in the table, and the error says it)
-        if self.building.is_none() && held(&self.code).error.is_some() {
-            held(&self.code).given = was;
-        }
-        Some(ok && !self.note.starts_with('!'))
-    }
-
-    /// (name, value, result) of the parameters of the script, for the table of the panel
-    pub(crate) fn code_table(&self) -> Option<Vec<[String; 3]>> {
-        (self.project.hands.params.all.is_empty() && self.code_untouched()).then(|| held(&self.code).params.iter().map(|p| [p.name.clone(), p.value.clone(), p.start.clone()]).collect())
+        Some(self.code_rerun_with(&crate::params_form::said(changes), given))
     }
 
     /// `--open x.cdc` of the command line: true to its end, or the error
@@ -188,7 +183,7 @@ impl App {
         }
         let done = self.code_read(&code::as_text(file, &text));
         held(&self.code).aloud = false;
-        held(&self.code).ui.open = true;
+        self.code_shows(done.is_ok());
         if done.is_ok() {
             self.code_look();
         }
@@ -284,7 +279,7 @@ impl App {
 pub(crate) fn wake(app: &mut App, now: Instant) -> (bool, Option<Instant>) {
     let (path, stamp) = {
         let c = held(&app.code);
-        if !c.ui.open || c.path.as_os_str().is_empty() {
+        if !(c.ui.open || app.params_shown()) || c.path.as_os_str().is_empty() {
             return (false, None);
         }
         (c.path.clone(), c.stamp)

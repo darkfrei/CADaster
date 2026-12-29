@@ -1296,3 +1296,13 @@ Code form: `array:along { row = "Pair.1", wall = true, piece = 1, of = "Pot.1", 
 
 Example (run): `part name Pot; sketch xz; poly points 0 0 30 0 40 60 0 60; revolve; activate root; assembly name Pair; part name Half; sketch xy; poly points 1 0 9 0 4 3; extrude height 4; place row Half dz -1.5; mirror plane xz row Half copy; array row Pair along wall of Pot count 4 from 0.1 to 0.8; array row Array.1 around axis z count 8; fuse row Pot with Array.2; list`
 
+
+## Added in 0.0.112 (the parameters of a code as a form)
+
+| Form | What it does |
+|---|---|
+| `param reset [<name>]` | the value of the code counts again for one parameter of a code; without a name: for all. The code runs again |
+| `param:set { name = value }` | after work by hand on a project that a code made: in the window the first time it asks, the same line once more runs the code; in a `--run` script it is refused as before |
+| `set code.open_shows parameters\|code\|both` | which panel opens with a `.cdc`: the form of its parameters (default), the text of the code, or both |
+
+Code form: `param:reset { parameter = "wall" }`, `param:reset {}`.

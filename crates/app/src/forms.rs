@@ -125,12 +125,13 @@ pub(crate) static PANEL: Panel = Panel {
     leave: App::form_end,
     key: App::form_key,
     press: App::form_press,
+    wheel: App::params_wheel,
     moved: |app, sx, sy| {
         let on = panels::over(app, sx, sy);
         if on {
             (app.hover, app.hover_edge, app.hover_sel) = (None, None, Sel::None);
         }
-        on
+        on || app.params_tip_left()
     },
     paint: App::form_paint,
     ..Panel::NONE
@@ -299,6 +300,10 @@ impl App {
     }
 
     fn form_ok(&mut self) {
+        if self.params_of_code() {
+            self.params_enter();
+            return;
+        }
         let Some((tool, mode)) = self.filling().map(|f| (f.tool, f.mode)) else { return };
         let m = &tool.modes[mode];
         let cmd = match self.form_command() {
@@ -326,6 +331,9 @@ impl App {
 
     /// is a text typed into the marked field: then every letter goes there
     pub(crate) fn form_types(&self) -> bool {
+        if self.params_of_code() {
+            return crate::code::held(&self.code).form.edit.is_some();
+        }
         self.filling().and_then(|f| f.tool.modes[f.mode].fields.get(f.now)).is_some_and(|d| matches!(d.kind, Kind::Text(_) | Kind::Letters | Kind::Raw(_) | Kind::Row(_) | Kind::OwnFace))
     }
 
@@ -357,10 +365,17 @@ impl App {
 
     /// is the marked field one for letters of every script
     pub(crate) fn form_letters(&self) -> bool {
+        // (a text of a code may have letters of every script)
+        if self.params_of_code() {
+            return true;
+        }
         self.filling().and_then(|f| f.tool.modes[f.mode].fields.get(f.now)).is_some_and(|d| matches!(d.kind, Kind::Letters))
     }
 
     fn form_put(&mut self, c: char) {
+        if self.params_of_code() {
+            return self.params_put(c);
+        }
         let Some(f) = self.panel.get_mut::<Filling>() else { return };
         let Some(v) = f.values[f.mode].get_mut(f.now) else { return };
         if std::mem::take(&mut f.fresh) {
@@ -379,6 +394,10 @@ impl App {
     }
 
     fn form_key(&mut self, c: char) -> bool {
+        // (the form of the parameters of a code has rows of its own: params_form.rs)
+        if let Some(used) = self.params_form_key(c) {
+            return used;
+        }
         let types = self.form_types();
         let back = self.shift;
         let Some(f) = self.panel.get_mut::<Filling>() else { return false };
@@ -426,6 +445,9 @@ impl App {
 
     /// these texts into the fields of the open mode, and the last of them is the marked one
     pub(crate) fn form_fill(&mut self, v: &[String]) {
+        if self.params_of_code() {
+            return self.params_fill(v);
+        }
         if let Some(f) = self.panel.get_mut::<Filling>() {
             for (k, v) in v.iter().enumerate().take(f.values[f.mode].len()) {
                 f.values[f.mode][k] = v.clone();
@@ -439,6 +461,9 @@ impl App {
     }
 
     fn form_tall(&self) -> f64 {
+        if let Some(tall) = self.params_form_tall() {
+            return tall;
+        }
         let n = self.filling().map_or(0, |f| f.tool.modes[f.mode].fields.len());
         self.form_top() + n as f64 * gn!(panel.field_row) + self.form_about().len() as f64 * 16.0 + 12.0 + self.params_tall()
     }
@@ -450,6 +475,9 @@ impl App {
     }
 
     fn form_press(&mut self, sx: f64, sy: f64) -> bool {
+        if let Some(used) = self.params_form_press(sx, sy) {
+            return used;
+        }
         let (x, y) = panels::corner(self);
         if !panels::over(self, sx, sy) {
             return self.form_click(sx, sy);
@@ -597,6 +625,12 @@ impl App {
     }
 
     fn form_paint(&self, c: &mut Canvas) {
+        if let Some((title, tall)) = self.params_form_head() {
+            let (x, y) = panels::corner(self);
+            self.panel_box(c, x, y, tall);
+            self.head_paint(c, x, y, gn!(panel.width) - 2.0, &title);
+            return self.params_form_paint(c);
+        }
         let Some(f) = self.filling() else { return };
         let (x, y) = panels::corner(self);
         let tall = self.form_tall();

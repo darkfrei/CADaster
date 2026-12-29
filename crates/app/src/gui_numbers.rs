@@ -107,6 +107,8 @@ table! {
         code_width = 620.0, "px", 300 .. 1600, "the width of the panel with the code of a .cdc file";
         list_row = 18.0, "px", 16 .. 60, "the height of a line of the lists of edges and of array members";
         field_row = 24.0, "px", 22 .. 60, "the height of a line of fields";
+        param_name_width = 112.0, "px", 70 .. 200, "where the fields of the parameters of a code begin: the room of their names";
+        param_tip_width = 340.0, "px", 160 .. 900, "how wide the words beside the form of the parameters are";
         pull_row = 20.0, "px", 16 .. 60, "the height of a line of the lists in the panel of a pull";
         leans_shown = 5, "count", 1 .. 30, "how many leaning sides the panel of a pull lists";
         array_rows = 12, "count", 2 .. 60, "the most members the array panel lists at once";

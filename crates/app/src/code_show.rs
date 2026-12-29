@@ -182,7 +182,7 @@ impl Played {
             answer(lua, Ok(format!("there is no parameter {k}: {list}")))
         })?;
         let (raw, open, ui): (Function, Function, Table) = lua.load(GLUE).set_name(PRELUDE_NAME).call(here)?;
-        let (main, handle): (Function, Table) = lua.load(PRELUDE).set_name(PRELUDE_NAME).call((raw, told, open, close, param, name_of, place, verbs::spaces(), verbs_of, taken))?;
+        let (main, handle): (Function, Table) = lua.load(PRELUDE).set_name(PRELUDE_NAME).call((raw, told, open, close, param, name_of, place, super::code_spaces(), verbs_of, taken))?;
         lua.set_named_registry_value("handle", handle)?;
         let (text, chunk) = (job.text.clone(), name.clone());
         let compile = lua.create_function(move |lua, env: Table| {

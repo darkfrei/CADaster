@@ -1025,6 +1025,7 @@ pub(crate) const VERBS: &[Verb] = &[
     verb!("view":"section", "section", [], &[may("row", Row, Old::As("row"), "a sketch: its plane; the open one when left out"), must("state", Word(&[("on", "on"), ("off", "off"), ("switch", "switch"), ("flip", "flip")]), Old::Itself, "flip: the other half")], NONE, &[], "the bodies cut open", "view:section { row = \"Sketch.1\", state = \"on\" }"),
     verb!("view":"unfolded", "sheet.unfold_view", [], &[may("state", Word(&[("on", "on"), ("off", "off")]), Old::Itself, "left out: the other of the two"), ONE_ROW], NONE, &[], "a sheet part is shown flat", "view:unfolded { row = \"Part.1\", state = \"on\" }"),
     verb!("view":"bend", "sheet.bend_anim", [], &[ONE_ROW], NONE, &[], "plays the unfolding and the folding", "view:bend { row = \"Part.1\" }"),
+    verb!("param":"reset", "param reset $parameter", [], &[may("parameter", Text, Old::Here, "one parameter of the code; left out: all")], NONE, &[], "the values of the code (.cdc) count again", "param:reset { parameter = \"wall\" }"),
     verb!("window":"press", "ui $action", [], &[must("action", Text, Old::Here, "the id of a button")], NONE, &[], "does what a button does", "window:press { action = \"model.extrude\" }"),
     verb!("window":"actions", "ui", [], &[], NONE, &[], "a question: the buttons with their ids", "window:actions {}"),
     verb!("window":"macro", "macro $name", [], &[must("name", Text, Old::Here, "a file of the folder macros")], NONE, &[], "runs a macro", "window:macro { name = \"mirror-copy\" }"),

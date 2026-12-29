@@ -1020,7 +1020,7 @@ impl App {
 
     // an empty project; the file of the old one is kept beside it with -old in its name
     fn new_project(&mut self) {
-        if let Err(e) = self.keep_old() {
+        if let Err(e) = self.keep_old_for_new() {
             self.note = format!("! no new project: {e}");
             return;
         }

@@ -45,7 +45,7 @@ fn within(b: Box4, x: f64, y: f64) -> bool {
 }
 
 // tabs as places, nothing that is no letter
-fn shown(s: &str, most: usize) -> String {
+pub(crate) fn shown(s: &str, most: usize) -> String {
     s.replace('\t', "    ").chars().map(|c| if c.is_control() { '?' } else { c }).take(most).collect()
 }
 
@@ -66,7 +66,8 @@ impl App {
         let Some((middle, reach)) = self.shown_reach() else { return };
         let (w, h) = self.size;
         let from = self.tree_w();
-        let free = self.code_box().map_or(w as f64, |b| b.0) - from;
+        let right = self.code_box().map(|b| b.0).or_else(|| crate::panels::shown(self).then(|| crate::panels::corner(self).0));
+        let free = right.unwrap_or(w as f64) - from;
         // (the reach is fitted into the smaller side of the window)
         let part = self.set.n("view.fit_part_of_window") * (free / w.min(h) as f64).min(1.0);
         self.view.fit(middle, reach, part, self.limits());

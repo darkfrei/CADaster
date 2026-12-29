@@ -485,6 +485,7 @@ pub(crate) fn check_value(key: &str, default: &str, typed: &str) -> Result<Strin
         "sketch.direction_axes" => one_of(&["nearest", "horizontal"]),
         "run.refused" => one_of(&["fail", "ignore", "stop"]),
         "code.keep_on_error" | "code.write_anywhere" | "code.reload" => one_of(&["on", "off"]),
+        "code.open_shows" => one_of(&["parameters", "code", "both"]),
         "offset.corners" => one_of(&["round", "sharp"]),
         "shell.side" => one_of(&["in", "out"]),
         "mesh.path" => one_of(&["relative", "full", "name"]),

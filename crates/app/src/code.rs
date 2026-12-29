@@ -47,11 +47,14 @@ const PRINTS: usize = 2000;
 const DEEP: usize = 16;
 
 /// a parameter as the script declares it
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct Shown {
     pub name: String,
     pub start: String,
     pub value: String,
+    /// the comment of the line that declares it, and the default of that line when it is a formula (params_form.rs)
+    pub about: String,
+    pub formula: String,
 }
 
 /// the code the window knows: what was run last, and how it went. The thread that builds a project beside the window has the same one
@@ -63,6 +66,12 @@ pub(crate) struct Code {
     pub given: Vec<(String, Node)>,
     pub params: Vec<Shown>,
     pub prints: Vec<String>,
+    /// what the code printed last in the run that made the project
+    pub answer: String,
+    /// the form of the panel Parameters (params_form.rs)
+    pub form: crate::params_form::State,
+    /// what was said from outside in that run
+    pub used: Vec<(String, Node)>,
     /// the line of the error in the script itself (0: none), and its words
     pub error: Option<(usize, String)>,
     pub commands: usize,
@@ -354,12 +363,18 @@ fn is_set(text: &str, word: &str) -> bool {
     })
 }
 
+/// the spaces a code finds. Not `param`: what a code sets is `params`, and `param` stays a free name for it
+pub(crate) fn code_spaces() -> Vec<&'static str> {
+    verbs::spaces().into_iter().filter(|s| *s != "param").collect()
+}
+
 /// commands that are no matter of a script, and why
 fn not_here(space: &str, verb: &str) -> Option<&'static str> {
     Some(match (space, verb) {
         ("old", _) => "the lines of the old form have no place in a script: every command is there as space:verb { ... }",
         ("window" | "ribbon", _) => "a script builds a project and does not work the window",
         ("script", _) => "that is for tests of the window (--run); a script builds a project",
+        ("param", _) => "a script declares its parameters (params.wall = 2) and does not set them",
         ("table", "tables" | "list" | "fields") => return None,
         ("table", _) => "the tables of standard sizes belong to the program: they are changed in the window",
         ("setting", "set") => "the settings belong to the program, and a script does not change them",
@@ -568,8 +583,9 @@ impl Engine<'_> {
     }
 
     fn param(&self, name: &str, start: &Value, given: &Value) -> Said<Value> {
-        let (value, shown) = declared(name, start, given)?;
+        let (value, mut shown) = declared(name, start, given)?;
         if let Some(f) = self.frames.borrow_mut().last_mut() {
+            (shown.about, shown.formula) = crate::params_form::described(&f.text, name);
             f.params.push(shown);
         }
         Ok(value)
@@ -597,7 +613,7 @@ fn declared(name: &str, start: &Value, given: &Value) -> Said<(Value, Shown)> {
         Value::Integer(_) | Value::Number(_) if kind(start) == "a text" => return Err(format!("the parameter {name} is a text (here \"{}\"), and it was given a number: write it in quotes", text_of(start))),
         g => return Err(format!("the parameter {name} is {} (here {}), and it was given {}", kind(start), text_of(start), if kind(g).is_empty() { "something else" } else { kind(g) })),
     };
-    let shown = Shown { name: name.to_string(), start: text_of(start), value: text_of(&value) };
+    let shown = Shown { name: name.to_string(), start: text_of(start), value: text_of(&value), ..Default::default() };
     Ok((value, shown))
 }
 
@@ -775,7 +791,7 @@ impl App {
                     let list = if known.is_empty() { format!("none is declared; one is declared before it is used: params.{k} = 5") } else { format!("there are: {}", known.join(", ")) };
                     answer(lua, Ok(format!("there is no parameter {k}{near}{} {list}", if near.is_empty() { ":" } else { "" })))
                 })?;
-                let (main, handle): (Function, Table) = lua.load(PRELUDE).set_name(PRELUDE_NAME).call((raw, told, open, close, param, name_of, place, verbs::spaces(), verbs_of, taken))?;
+                let (main, handle): (Function, Table) = lua.load(PRELUDE).set_name(PRELUDE_NAME).call((raw, told, open, close, param, name_of, place, code_spaces(), verbs_of, taken))?;
                 lua.set_named_registry_value("handle", handle)?;
                 let compile = s.create_function(move |lua, env: Table| answer(lua, e.compiled(lua, env)))?;
                 lua.set_hook(HookTriggers::new().every_nth_instruction(LOOK), look)?;

@@ -227,12 +227,13 @@ fn a_file_is_opened_run_again_and_stays_whole() {
     a.open_any(&file);
     assert!(a.note.contains("plate.cdc: 2 commands") && a.note.contains("made Bar.1") && a.note.contains("length = 60"), "{}", a.note);
     assert!(a.project.list().contains("3000.000") && a.project.list() != before);
-    assert!(held(&a.code).ui.open);
+    // (a code with parameters shows their form and not the panel Code: setting code.open_shows)
+    assert!(a.params_of_code() && !held(&a.code).ui.open);
     let _ = a.frame();
     // other values from the window: the parameters of the script
     assert!(a.run("param:set { length = 80 }"), "{}", a.note);
     assert!(a.project.list().contains("4000.000"));
-    assert!(a.run("ui tool.parameters"));
+    assert!(a.params_of_code());
     assert_eq!(a.params_table(), [["length", "80", "60"].map(String::from)]);
     a.form_fill(&[String::from("length"), String::from("100")]);
     a.key('\n');

@@ -47,3 +47,7 @@ The same for every work. The brief (BRIEF.md) holds only the task; this file hol
 14. **The real window.** `--run` never writes settings and has no real keyboard. What must be proven in a real
     window (a setting remembered after a restart, a key) is driven under Xvfb with python-xlib XTest; give the
     window the input focus first. Say in the report what you drove that way and what you only tested.
+15. **Facts that cost earlier workers a run each.** A file that draws the head of a panel must own a `static PANEL` (a test of the
+    panels looks for it). There is no command `project:new`; opening a `.cdf` onto a project that is not empty ADDS it. `cargo test`
+    takes ONE filter word before `--` (more words go after `--`). For the real window there is a ready driver:
+    `tools/work/xdrive.py` (its head says how).

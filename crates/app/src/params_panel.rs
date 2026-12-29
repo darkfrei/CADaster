@@ -18,8 +18,8 @@ impl App {
 
     /// (name, value or formula, result)
     pub(crate) fn params_table(&self) -> Vec<[String; 3]> {
-        if let Some(t) = self.code_table() {
-            return t;
+        if let Some(t) = self.code_form() {
+            return t.into_iter().map(|p| [p.name, p.value, p.start]).collect();
         }
         self.project.hands.params.all.iter().map(|p| [p.name.clone(), p.set.as_ref().unwrap_or(&p.start).to_string(), p.value.node(Default::default()).to_string()]).collect()
     }
@@ -37,13 +37,13 @@ impl App {
         let at = [0.0, 0.32, 0.78].map(|p| x + 10.0 + p * wide);
         let room = [0.30, 0.44, 0.22].map(|p| p * wide);
         let table = self.params_table();
-        let of_code = self.code_table().is_some_and(|t| !t.is_empty());
         let mut put = |k: usize, cells: [&str; 3], color: &str| {
             for i in 0..3 {
                 c.letters(at[i] as isize, (y + k as f64 * LINE) as isize, &crate::letters::fit_dots(cells[i], room[i]), self.col(color));
             }
         };
-        put(0, if of_code { ["name", "value", "in the code"] } else { ["name", "value, formula", "is"] }, "text_dim");
+        // (the parameters of a code have a form of their own: params_form.rs)
+        put(0, ["name", "value, formula", "is"], "text_dim");
         if table.is_empty() {
             put(1, ["none yet", "", ""], "text_dim");
         }
@@ -78,7 +78,7 @@ pub(crate) fn set(app: &mut App, _: &str) -> bool {
         _ if reads(&value) || value.contains(['{', '}', '"']) => value,
         _ => crate::luaml::quote(&value),
     };
-    let in_code = app.code_table().is_some_and(|t| !t.is_empty());
+    let in_code = app.code_form().is_some();
     match in_code || app.project.hands.params.find(&name).is_some() {
         true => app.run(&format!("param:set {{ {name} = {value} }}")),
         false => app.run(&format!("params.{name} = {value}")),

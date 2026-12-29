@@ -2,6 +2,26 @@
 
 All notable changes to CADaster, newest version first. Russian version: [CHANGELOG.ru.md](CHANGELOG.ru.md).
 
+## 0.0.112
+
+The parameters of a code as a form.
+
+### Added
+- Opening or dropping a `.cdc` that declares parameters shows the panel Parameters as a form beside the model: one row per parameter
+  with its name, a field and, under it, the comment of its line in the code (cut to the width, whole in the tip). A calculated default
+  shows its formula. `true` / `false` is a switch: one click changes it and runs the code.
+- A value that is not the one of the code is marked (a bar at the left, a bold name) and has a button that puts the value of the code
+  back; one button below for all. By command: `param:reset { parameter = "wall" }`, `param:reset {}`.
+- Under the rows: what the code printed last (three lines at most), or why the last run failed. The title names the file.
+- Setting `code.open_shows parameters|code|both` (default `parameters`): which panel opens with a code.
+
+### Changed
+- After work by hand on a project that a code made, the form still lists the parameters. A new value asks once; the same once more runs
+  the code. `param:set` in the window behaves the same; in a `--run` script it is refused as before.
+- A run that fails no longer leaves its values in the table of the panel.
+- The file of a code is watched while the panel Code or the form is open (before: the panel Code only).
+- A code without parameters, and a code that ends with an error, show the panel Code as before.
+
 ## 0.0.111
 
 A relief from elements: what stood in the way of the owner's way to it.

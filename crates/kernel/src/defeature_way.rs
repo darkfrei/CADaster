@@ -9,6 +9,7 @@ use crate::local::Stop;
 use crate::model::*;
 use crate::spline::level;
 use std::f64::consts::TAU;
+use crate::space;
 
 /// nearer than this is the same place (mm)
 #[allow(dead_code)] pub(crate) const SPOT: f64 = crate::numbers::DEFAULT.length.same_point.defeature_spot;
@@ -202,7 +203,7 @@ impl Way {
             Form::Free { p, s, on } => {
                 let i = s.partition_point(|v| *v <= t).clamp(1, s.len() - 1);
                 let k = ((t - s[i - 1]) / (s[i] - s[i - 1])).clamp(0.0, 1.0);
-                let q = std::array::from_fn(|c| p[i - 1][c] + k * (p[i][c] - p[i - 1][c]));
+                let q = space::mix(p[i - 1], p[i], k);
                 settle([&on[0], &on[1]], q).map_or(q, |x| x.0)
             }
         }

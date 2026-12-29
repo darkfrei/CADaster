@@ -12,6 +12,7 @@ use crate::refusal::{trace, Refusal};
 use crate::spline_surface::{Patch, SplineSurface};
 use std::cell::Cell;
 use std::rc::Rc;
+use crate::space::angle;
 
 /// a direction or a normal may turn by this much (radians) in one step
 #[allow(dead_code)] const TURN: f64 = crate::numbers::DEFAULT.angle.limit.fillet_turn;
@@ -207,11 +208,6 @@ pub(crate) struct Pair<'a> {
     pub on: [Carrier<'a>; 2],
     pub r: f64,
     pub convex: bool,
-}
-
-// the arc of the turn between two unit vectors
-fn angle(a: Vec3, b: Vec3) -> f64 {
-    len3(cross3(a, b)).atan2(dot3(a, b))
 }
 
 // length of a smooth arc over its chord when its direction turns by `a`

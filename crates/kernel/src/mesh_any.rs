@@ -13,6 +13,7 @@ use crate::model::*;
 use crate::refusal::Refusal;
 use std::collections::HashMap;
 use std::f64::consts::{PI, TAU};
+use crate::{plane, space};
 
 fn wrap(a: f64) -> f64 {
     let mut x = a % TAU;
@@ -47,19 +48,19 @@ fn chart_radius(c: &Chart, s: f64) -> f64 {
 
 // do two segments of the parameter plane cross or touch
 fn touches(a: [f64; 2], b: [f64; 2], c: [f64; 2], d: [f64; 2]) -> bool {
-    let o = |p: [f64; 2], q: [f64; 2], r: [f64; 2]| (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
+    let o = |p: [f64; 2], q: [f64; 2], r: [f64; 2]| plane::orient(p, q, r);
     o(a, b, c) * o(a, b, d) <= 0.0 && o(c, d, a) * o(c, d, b) <= 0.0
 }
 
 // do the segments a-b and c-d lie on one line (up to rounding) and overlap
 fn along(a: [f64; 2], b: [f64; 2], c: [f64; 2], d: [f64; 2]) -> bool {
     let (u, v) = ([b[0] - a[0], b[1] - a[1]], [d[0] - c[0], d[1] - c[1]]);
-    let (l, m) = (u[0] * u[0] + u[1] * u[1], v[0] * v[0] + v[1] * v[1]);
-    if (u[0] * v[1] - u[1] * v[0]).abs() > num!(angle.parallel.model) * (l * m).sqrt() {
+    let (l, m) = (plane::dot(u, u), plane::dot(v, v));
+    if (plane::cross(u, v)).abs() > num!(angle.parallel.model) * (l * m).sqrt() {
         return false;
     }
-    let at = |p: [f64; 2]| ((p[0] - a[0]) * u[0] + (p[1] - a[1]) * u[1]) / l;
-    let off = |p: [f64; 2]| ((p[0] - a[0]) * u[1] - (p[1] - a[1]) * u[0]).abs() / l.sqrt();
+    let at = |p: [f64; 2]| (plane::dot(plane::sub(p, a), u)) / l;
+    let off = |p: [f64; 2]| (plane::cross(plane::sub(p, a), u)).abs() / l.sqrt();
     let (s, t) = (at(c).min(at(d)), at(c).max(at(d)));
     off(c).max(off(d)) <= num!(angle.parallel.model) * l.sqrt().max(num!(length.lies_on.chamfer)) && s < 1.0 - num!(param.range_end.solids) && t > num!(param.range_end.solids)
 }
@@ -69,7 +70,7 @@ fn inside(poly: &[Corner], q: [f64; 2]) -> bool {
     let n = poly.len();
     for i in 0..n {
         let (a, b) = (poly[i].prm, poly[(i + 1) % n].prm);
-        if (a[1] > q[1]) != (b[1] > q[1]) && q[0] < a[0] + (q[1] - a[1]) * (b[0] - a[0]) / (b[1] - a[1]) {
+        if crate::plane::crosses_ray(a, b, q) {
             c = !c;
         }
     }
@@ -95,8 +96,8 @@ fn opened(flat: &[Vec<P2>], part: f64) -> Vec<Vec<P2>> {
             (0..n)
                 .map(|k| {
                     let (a, b, c) = (l[(k + n - 1) % n], l[k], l[(k + 1) % n]);
-                    let (d, e, g) = ([c[0] - a[0], c[1] - a[1]], (b[0] - a[0]).hypot(b[1] - a[1]), (c[0] - b[0]).hypot(c[1] - b[1]));
-                    let l = d[0].hypot(d[1]);
+                    let (d, e, g) = ([c[0] - a[0], c[1] - a[1]], plane::len(plane::sub(b, a)), plane::len(plane::sub(c, b)));
+                    let l = plane::len(d);
                     if l < num!(march.step.mesh_opened) * (e + g) || l == 0.0 {
                         return b;
                     }
@@ -137,7 +138,7 @@ fn snipped(ids: &[Vec<u32>], flat: &[Vec<P2>]) -> (Vec<Vec<u32>>, Vec<Vec<P2>>, 
                 if k == 1 {
                     // turning back on itself
                     let (u, v) = ([b[0] - a[0], b[1] - a[1]], [d[0] - b[0], d[1] - b[1]]);
-                    let (x, y) = (u[0] * v[1] - u[1] * v[0], u[0] * v[0] + u[1] * v[1]);
+                    let (x, y) = (plane::cross(u, v), plane::dot(u, v));
                     return y < 0.0 && x.abs() < num!(angle.parallel.boolean) * y.abs();
                 }
                 crate::geom::seg_seg_dist(a, b, c, d) == 0.0
@@ -166,8 +167,8 @@ pub(crate) fn least_area(ids: &[u32], points: &[Vec3]) -> Option<Vec<[u32; 3]>> 
     }
     let p: Vec<Vec3> = ids.iter().map(|&i| points[i as usize]).collect();
     let area = |i: usize, j: usize, k: usize| {
-        let c = cross3(sub3(p[j], p[i]), sub3(p[k], p[i]));
-        dot3(c, c).sqrt()
+        let c = space::tri_normal(p[i], p[j], p[k]);
+        space::len(c)
     };
     // cost[i][j]: the piece of the polygon from i to j closed by the straight line back
     let mut cost = vec![vec![0.0f64; n]; n];
@@ -1049,17 +1050,17 @@ impl Body {
                             .map(|k| {
                                 let q = cdt.pts[k];
                                 let d = [pb[0] - pa[0], pb[1] - pa[1]];
-                                let ll = d[0] * d[0] + d[1] * d[1];
-                                let t = (((q[0] - pa[0]) * d[0] + (q[1] - pa[1]) * d[1]) / ll).clamp(0.0, 1.0);
+                                let ll = plane::dot(d, d);
+                                let t = ((plane::dot(plane::sub(q, pa), d)) / ll).clamp(0.0, 1.0);
                                 (k, ((q[0] - pa[0] - t * d[0]).powi(2) + (q[1] - pa[1] - t * d[1]).powi(2)).sqrt())
                             })
-                            .filter(|x| x.1 < num!(length.margin.mesh_fill_once) * ((pb[0] - pa[0]).powi(2) + (pb[1] - pa[1]).powi(2)).sqrt().max(num!(length.zero_edge.solids_way)))
+                            .filter(|x| x.1 < num!(length.margin.mesh_fill_once) * plane::dist(pb, pa).max(num!(length.zero_edge.solids_way)))
                             .collect();
                         if let Some(path) = std::env::var_os("CADASTER_DUMP_FACE") {
                             let text: Vec<String> = flat.iter().map(|l| format!("[{}]", l.iter().map(|q| format!("[{:?},{:?}]", q[0], q[1])).collect::<Vec<_>>().join(","))).collect();
                             let _ = std::fs::write(path, format!("[{}]", text.join(",")));
                         }
-                        eprintln!("constrain failed: {:?} {:?} -> {:?} {:?}, len {:e}, points on it: {:?}, surface {:.60}", a, b, pa, pb, ((pb[0] - pa[0]).powi(2) + (pb[1] - pa[1]).powi(2)).sqrt(), near, format!("{:?}", f.surface));
+                        eprintln!("constrain failed: {:?} {:?} -> {:?} {:?}, len {:e}, points on it: {:?}, surface {:.60}", a, b, pa, pb, plane::dist(pb, pa), near, format!("{:?}", f.surface));
                     }
                     if std::env::var_os("CADASTER_TRACE").is_some() {
                         let id = |k: usize| id_of.get(k).copied().unwrap_or(u32::MAX);
@@ -1200,7 +1201,7 @@ impl Body {
                 return bad!();
             }
             let (a, b, c) = (points[ids[0] as usize], points[ids[1] as usize], points[ids[2] as usize]);
-            let n = cross3(sub3(b, a), sub3(c, a));
+            let n = space::tri_normal(a, b, c);
             let g: Vec3 = std::array::from_fn(|i| (a[i] + b[i] + c[i]) / 3.0);
             agree += if chart.faces_up() { side } else { side * dot3(n, chart.normal(g)) };
             out.push(ids);

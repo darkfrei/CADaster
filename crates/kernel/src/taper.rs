@@ -6,6 +6,8 @@ use crate::outline::Outline;
 use crate::prism::prism;
 use crate::refusal::Refusal;
 use crate::validate::{check_path, validate};
+pub(crate) use crate::model::plane_face;
+use crate::plane;
 
 /// the draft test shared by all tapered functions: finite, below 89 degrees
 pub(crate) fn check_draft(draft_deg: f64) -> Result<(), Refusal> {
@@ -80,7 +82,7 @@ pub(crate) fn offset_ccw(pts: &[[f64; 2]], delta: f64) -> Result<Vec<[f64; 2]>, 
     }
     for i in 0..n {
         let j = (i + 1) % n;
-        let along = (q[j][0] - q[i][0]) * dirs[i][0] + (q[j][1] - q[i][1]) * dirs[i][1];
+        let along = plane::dot(plane::sub(q[j], q[i]), dirs[i]);
         if along <= num!(length.zero_edge.geom_tol) {
             return Err(Refusal::TooSteep);
         }
@@ -126,10 +128,6 @@ pub fn tapered(outline: &Outline, height: f64, draft_deg: f64) -> Result<Body, R
     Ok(b)
 }
 
-pub(crate) fn plane_face(origin: Vec3, normal: Vec3) -> Face {
-    Face { surface: Surface::Plane { origin, normal }, outward: true, outer: Vec::new(), inner: Vec::new() }
-}
-
 /// one flat leaning wall per side between the path `p` at height z.0 and the path `q` at
 /// height z.1 (same point order, both counter-clockwise about the normal sign `s`). Wall
 /// normals point out of a boss (`add`) and into a pocket. Returns the loop of the far path
@@ -154,7 +152,7 @@ pub(crate) fn leaning_walls(
     for i in 0..n {
         let j = (i + 1) % n;
         let d = [p[j][0] - p[i][0], p[j][1] - p[i][1]];
-        let len = (d[0] * d[0] + d[1] * d[1]).sqrt();
+        let len = plane::dot(d, d).sqrt();
         let flat = [k * d[1] / len, -k * d[0] / len, 0.0];
         let normal = if p == q {
             flat

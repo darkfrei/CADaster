@@ -16,6 +16,7 @@ use crate::refusal::{trace, Refusal};
 use crate::spline::SplineCurve;
 use crate::spline_surface::Patch;
 use std::collections::HashMap;
+use crate::fillet::insert_use;
 
 /// largest angle (radians) allowed between the fillet and a face along their touch curve (0.05 degrees)
 #[allow(dead_code)] const KINK: f64 = crate::numbers::DEFAULT.angle.same_direction.fillet_kink;
@@ -122,18 +123,6 @@ fn moved(edge: &mut Edge, old: VertexId, new: VertexId, t: f64) {
         }
         Edge::Circle { .. } | Edge::Ellipse { .. } => {}
     }
-}
-
-// puts a use behind the use of `after` in the loop that has it, where `next` follows
-fn insert_use(f: &mut Face, after: EdgeId, next: EdgeId, new: (EdgeId, bool)) -> Result<(), Refusal> {
-    for l in std::iter::once(&mut f.outer).chain(f.inner.iter_mut()) {
-        let n = l.len();
-        if let Some(i) = (0..n).find(|&i| l[i].0 == after && l[(i + 1) % n].0 == next) {
-            l.insert(i + 1, new);
-            return Ok(());
-        }
-    }
-    Err(Refusal::BrokenModel)
 }
 
 /// where the fillet ends at an end face: the length of the path there (for lines and rings), the

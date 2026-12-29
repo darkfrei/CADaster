@@ -91,6 +91,7 @@ pub fn surface_normals(body: &Body, mesh: &Mesh) -> Vec<Option<[Vec3; 3]>> {
     out
 }
 
+// unlike space::unit: None unless the length is over guard.direction.solids (finiteness is not asked).
 fn unit(v: Vec3) -> Option<Vec3> {
     let l = dot3(v, v).sqrt();
     (l > num!(guard.direction.solids)).then(|| v.map(|x| x / l))

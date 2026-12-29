@@ -12,6 +12,7 @@
 
 use crate::geom::{cross3, dot3, sub3};
 use crate::model::*;
+use crate::{plane, space};
 
 
 #[derive(Clone, Copy, Debug)]
@@ -53,7 +54,7 @@ impl TorusFlat {
         [r * a.cos(), r * a.sin()]
     }
     fn back(&self, f: [f64; 2]) -> [f64; 2] {
-        let (a, r) = (f[1].atan2(f[0]), f[0].hypot(f[1]));
+        let (a, r) = (f[1].atan2(f[0]), plane::len(f));
         match *self {
             TorusFlat::Net { a, b } => [f[0] / a, f[1] / b],
             TorusFlat::Ring { about, k, mid } => {
@@ -114,11 +115,11 @@ impl Chart {
             }
             Chart::Cone { apex, x, y, .. } => {
                 let d = sub3(p, apex);
-                [dot3(d, y).atan2(dot3(d, x)), dot3(d, d).sqrt()]
+                [dot3(d, y).atan2(dot3(d, x)), space::len(d)]
             }
             Chart::Sphere { o, x, y, z, r } => {
                 let d = sub3(p, o);
-                let l = dot3(d, d).sqrt();
+                let l = space::len(d);
                 let q = 2.0 * r / (l - dot3(d, z));
                 // y turned over: a loop counter-clockwise seen from outside stays so
                 [q * dot3(d, x), -q * dot3(d, y)]
@@ -161,7 +162,7 @@ impl Chart {
             Chart::Cone { apex, x, y, z, sin_a, cos_a, phi0, band } => {
                 let (s, t) = match band {
                     Some((rho, k)) => (f[1] / k, f[0] / rho),
-                    None => ((f[0] * f[0] + f[1] * f[1]).sqrt(), (f[1].atan2(f[0]) + phi0) / sin_a),
+                    None => (plane::dot(f, f).sqrt(), (f[1].atan2(f[0]) + phi0) / sin_a),
                 };
                 let (sn, cs) = t.sin_cos();
                 std::array::from_fn(|i| apex[i] + s * (cos_a * z[i] + sin_a * (cs * x[i] + sn * y[i])))
@@ -199,7 +200,7 @@ impl Chart {
             }
             Chart::Sphere { o, r, .. } => {
                 let d = sub3(p, o);
-                (dot3(d, d).sqrt() - r).abs()
+                (space::len(d) - r).abs()
             }
             Chart::Torus { o, z, major, minor, .. } => crate::sphere_torus::torus_level(o, z, major, minor, p).map_or(minor, |x| x.0.abs()),
         }
@@ -214,7 +215,7 @@ impl Chart {
             Chart::Cylinder { r, .. } => (a[0] - b[0]).abs() / r,
             Chart::Cone { band: Some((rho, _)), .. } => (a[0] - b[0]).abs() / rho,
             Chart::Cone { sin_a, .. } => {
-                let l = (a[0].hypot(a[1])) * (b[0].hypot(b[1]));
+                let l = (plane::len(a)) * (plane::len(b));
                 if l == 0.0 {
                     0.0
                 } else {
@@ -258,7 +259,7 @@ impl Chart {
                 let d = sub3(p, apex);
                 let h = dot3(d, z);
                 let r = [d[0] - h * z[0], d[1] - h * z[1], d[2] - h * z[2]];
-                let l = dot3(r, r).sqrt();
+                let l = space::len(r);
                 if l == 0.0 {
                     return [-z[0], -z[1], -z[2]];
                 }

@@ -25,6 +25,7 @@ use crate::refusal::Refusal;
 use crate::spline::level;
 use std::collections::BTreeSet;
 use std::f64::consts::PI;
+use crate::{plane, space};
 
 /// the body with the moved faces. Faces, edges and vertices keep their numbers
 #[derive(Clone, Debug, PartialEq)]
@@ -130,14 +131,6 @@ impl<'a> Work<'a> {
         Ok(Work { at, b, by, moves, size: len3(sub3(whole.1, whole.0)).max(num!(length.smallest_size.sheet_app)) + len3(by), now })
     }
 
-    // the faces at a vertex
-    fn round(&self, v: usize) -> Vec<usize> {
-        let mut f: Vec<usize> = self.at.at[v].iter().flat_map(|e| self.at.uses[e.0 as usize]).flatten().map(|f| f.0 as usize).collect();
-        f.sort_unstable();
-        f.dedup();
-        f
-    }
-
     // the surface of a face after the part k of the way
     fn surface(&self, f: usize, k: f64) -> Surface {
         if !self.moves[f] || k == 0.0 {
@@ -148,7 +141,7 @@ impl<'a> Work<'a> {
 
     fn corner(&self, v: usize) -> Result<Vec3, Stop> {
         let p = self.b.vertices[v];
-        let round = self.round(v);
+        let round = self.at.faces_at(v);
         let (go, rest): (Vec<usize>, Vec<usize>) = round.iter().partition(|f| self.moves[**f]);
         if go.is_empty() || go.iter().all(|f| slides(&self.b.faces[*f].surface, self.by)) {
             return Ok(p);
@@ -449,7 +442,7 @@ impl<'a> Work<'a> {
         for (t, f) in flat.triangles.iter().zip(&flat.face_of) {
             let c = own(*f);
             let [p, q, s] = t.map(|i| sub3(flat.points[i as usize], c));
-            let x = cross3(sub3(q, p), sub3(s, p));
+            let x = space::tri_normal(p, q, s);
             let e: &mut (f64, f64) = &mut flux[*f as usize];
             *e = (e.0 + dot3(p, x) / 6.0, e.1 + 0.5 * len3(x));
         }
@@ -514,12 +507,12 @@ impl<'a> Work<'a> {
             }
             ps
         }).collect();
-        let side = |a: [f64; 2], b: [f64; 2], c: [f64; 2]| (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+        let side = |a: [f64; 2], b: [f64; 2], c: [f64; 2]| plane::orient(a, b, c);
         let cross = |a: [f64; 2], b: [f64; 2], c: [f64; 2], d: [f64; 2]| {
             if (0..2).any(|k| a[k].max(b[k]) < c[k].min(d[k]) || c[k].max(d[k]) < a[k].min(b[k])) {
                 return false;
             }
-            let hair = num!(relative.factor_on_tolerance.defeature_hits) * ((b[0] - a[0]).hypot(b[1] - a[1]) * (d[0] - c[0]).hypot(d[1] - c[1]));
+            let hair = num!(relative.factor_on_tolerance.defeature_hits) * (plane::len(plane::sub(b, a)) * plane::len(plane::sub(d, c)));
             let (p, q, s, t) = (side(a, b, c), side(a, b, d), side(c, d, a), side(c, d, b));
             p.abs().min(q.abs()).min(s.abs()).min(t.abs()) > hair && (p > 0.0) != (q > 0.0) && (s > 0.0) != (t > 0.0)
         };

@@ -11,6 +11,7 @@ use crate::step_build::build_solid;
 use crate::step_check::Where;
 use crate::step_place::{Graph, Xf};
 use std::fmt;
+use crate::space;
 
 /// how far the reader goes (see PASSPORT-step-read.md): 1 planes and lines, 2 cylinders
 /// and circles, 3 cones (and cone tips as vertex loops), 4 ellipses, hyperbolas, parabolas
@@ -355,8 +356,9 @@ pub(crate) fn as_list(v: &Val) -> Option<&Vec<Val>> {
     }
 }
 
+// unlike space::unit: None unless the length is over guard.direction.solids and finite.
 fn unit3(v: Vec3) -> Option<Vec3> {
-    let l = dot3(v, v).sqrt();
+    let l = space::len(v);
     if l > num!(guard.direction.solids) && l.is_finite() {
         Some([v[0] / l, v[1] / l, v[2] / l])
     } else {

@@ -6,6 +6,7 @@ use crate::geom::{cross3, dot3, sub3};
 use crate::refusal::Refusal;
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
+use crate::plane;
 
 pub struct Piece {
     /// outer loop counter-clockwise about the face normal first, then holes clockwise
@@ -58,8 +59,8 @@ pub fn cross_points(pool: &mut Pool, f: &PFace, segs: &[(u32, u32)]) -> Result<(
                 continue;
             }
             let rxs = cross2(r, s);
-            let lr = (r[0] * r[0] + r[1] * r[1]).sqrt();
-            let ls = (s[0] * s[0] + s[1] * s[1]).sqrt();
+            let lr = plane::dot(r, r).sqrt();
+            let ls = plane::dot(s, s).sqrt();
             if rxs.abs() < num!(angle.parallel.boolean) * lr * ls {
                 return Err(Refusal::Touching);
             }
@@ -128,24 +129,14 @@ fn area2(poly: &[[f64; 2]]) -> f64 {
     0.5 * s
 }
 
-pub(crate) fn in_poly(poly: &[[f64; 2]], q: [f64; 2]) -> bool {
-    let n = poly.len();
-    let mut inside = false;
-    for i in 0..n {
-        let (a, b) = (poly[i], poly[(i + 1) % n]);
-        if (a[1] > q[1]) != (b[1] > q[1]) && q[0] < a[0] + (q[1] - a[1]) * (b[0] - a[0]) / (b[1] - a[1]) {
-            inside = !inside;
-        }
-    }
-    inside
-}
+pub(crate) use crate::plane::point_in_poly as in_poly;
 
 fn dist2seg(p: [f64; 2], a: [f64; 2], b: [f64; 2]) -> f64 {
     let d = [b[0] - a[0], b[1] - a[1]];
-    let l2 = d[0] * d[0] + d[1] * d[1];
-    let t = if l2 > 0.0 { (((p[0] - a[0]) * d[0] + (p[1] - a[1]) * d[1]) / l2).clamp(0.0, 1.0) } else { 0.0 };
-    let q = [a[0] + t * d[0], a[1] + t * d[1]];
-    ((p[0] - q[0]).powi(2) + (p[1] - q[1]).powi(2)).sqrt()
+    let l2 = plane::dot(d, d);
+    let t = if l2 > 0.0 { ((plane::dot(plane::sub(p, a), d)) / l2).clamp(0.0, 1.0) } else { 0.0 };
+    let q = plane::along(a, d, t);
+    plane::dist(p, q)
 }
 
 /// a point inside the polygon with holes (the first loop is the outer one), with a clearance
@@ -230,8 +221,8 @@ pub fn arrange(f: &PFace, pts: &[V3], edges: &[(u32, u32)]) -> Result<Vec<Piece>
         let n = l.len();
         for i in 0..n {
             let (da, db) = (dir(l[i]), dir(l[(i + 1) % n]));
-            let (la, lb) = ((da[0] * da[0] + da[1] * da[1]).sqrt(), (db[0] * db[0] + db[1] * db[1]).sqrt());
-            if n > 1 && cross2(da, db).abs() < num!(angle.parallel.model) * la * lb && da[0] * db[0] + da[1] * db[1] > 0.0 {
+            let (la, lb) = (plane::dot(da, da).sqrt(), plane::dot(db, db).sqrt());
+            if n > 1 && cross2(da, db).abs() < num!(angle.parallel.model) * la * lb && plane::dot(da, db) > 0.0 {
                 return Err(Refusal::Touching);
             }
         }

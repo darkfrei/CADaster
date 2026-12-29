@@ -24,6 +24,7 @@ use crate::geom::{cross3, dot3, sub3};
 use crate::model::*;
 use crate::net::Net;
 use std::collections::HashMap;
+use crate::{plane, space};
 
 /// no side, no region, no triangle
 const NONE: u32 = u32::MAX;
@@ -344,7 +345,7 @@ pub fn open_lines(n: &Net, open: &[u32]) -> Vec<NetHole> {
 // ---------------------------------------------------------------- stage 3: triangles without a height
 
 fn height(p: [Vec3; 3]) -> f64 {
-    let c = cross3(sub3(p[1], p[0]), sub3(p[2], p[0]));
+    let c = space::tri_normal(p[0], p[1], p[2]);
     let long = (0..3).map(|k| len(sub3(p[(k + 1) % 3], p[k]))).fold(0.0, f64::max);
     if long > 0.0 { len(c) / long } else { 0.0 }
 }
@@ -542,7 +543,7 @@ pub struct NetRegions {
 }
 
 fn area_vector([a, b, c]: [Vec3; 3]) -> Vec3 {
-    cross3(sub3(b, a), sub3(c, a)).map(|v| v / 2.0)
+    space::tri_normal(a, b, c).map(|v| v / 2.0)
 }
 
 /// the plane that fits triangles best: its direction is that of all their areas together, it goes through their middle. Where all points have
@@ -727,7 +728,7 @@ fn plane_of_walks(points: &[Vec3], walks: &[Vec<u32>]) -> Option<FlatPlane> {
     let mut s = [0.0; 3];
     for w in walks {
         for k in 0..w.len() {
-            let c = cross3(sub3(points[w[k] as usize], o), sub3(points[w[(k + 1) % w.len()] as usize], o));
+            let c = space::tri_normal(o, points[w[k] as usize], points[w[(k + 1) % w.len()] as usize]);
             (0..3).for_each(|i| s[i] += c[i]);
         }
     }
@@ -1014,7 +1015,7 @@ pub type FlatFace = (FlatPlane, Vec<Vec<u32>>);
 
 fn walk_area(points: &[Vec3], w: &[u32], normal: Vec3) -> f64 {
     let o = points[w[0] as usize];
-    (0..w.len()).map(|k| dot3(cross3(sub3(points[w[k] as usize], o), sub3(points[w[(k + 1) % w.len()] as usize], o)), normal)).sum::<f64>() / 2.0
+    (0..w.len()).map(|k| dot3(space::tri_normal(o, points[w[k] as usize], points[w[(k + 1) % w.len()] as usize]), normal)).sum::<f64>() / 2.0
 }
 
 /// faces that cannot be made, and why
@@ -1127,7 +1128,7 @@ pub fn flat_triangles(points: &[Vec3], faces: &[FlatFace]) -> Result<(Vec<[u32; 
             // the triangles fill the outline once, or they do not belong to it
             let sum: f64 = made.iter().map(|t| {
                 let [a, b, c] = t.map(|j| flat[j as usize]);
-                ((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])).abs() / 2.0
+                (plane::orient(a, b, c)).abs() / 2.0
             }).sum();
             ((sum - want).abs() <= num!(relative.result_check.recognise_area) * want).then_some(made)
         });
@@ -1185,7 +1186,7 @@ fn rooms(points: &[Vec3], tris: &[[u32; 3]], room: f64) -> (Vec<Room>, Vec<u32>)
 
 // where the piece p q meets the triangle (a place, within `near`)
 fn meets_triangle(t: [Vec3; 3], p: Vec3, q: Vec3, near: f64) -> Option<Vec3> {
-    let n = cross3(sub3(t[1], t[0]), sub3(t[2], t[0]));
+    let n = space::tri_normal(t[0], t[1], t[2]);
     let l = len(n);
     if !(l > 0.0) {
         return None;
@@ -1231,7 +1232,7 @@ pub fn net_crossings(points: &[Vec3], tris: &[[u32; 3]], of: &[u32], near: f64, 
     let at = |v: u32| points[v as usize];
     let planes: Vec<FlatPlane> = tris.iter().map(|t| {
         let [a, b, c] = t.map(at);
-        let n = cross3(sub3(b, a), sub3(c, a));
+        let n = space::tri_normal(a, b, c);
         let normal = n.map(|v| v / len(n).max(num!(guard.division.mesh)));
         FlatPlane { normal, d: dot3(normal, a) }
     }).collect();

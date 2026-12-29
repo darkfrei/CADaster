@@ -10,6 +10,7 @@ use crate::refusal::Refusal;
 use crate::span::Span;
 use crate::spline::{gauss, SplineCurve};
 use std::sync::Arc;
+use crate::plane;
 
 type P2 = [f64; 2];
 
@@ -88,8 +89,8 @@ impl Curve {
 
     fn here(&self, u: f64) -> Here {
         let [p, d, e] = self.jet_in(self.piece(u).0, u);
-        let s = d[0].hypot(d[1]).max(num!(guard.division.solids_at));
-        Here { p, t: [d[0] / s, d[1] / s], s, g: (d[0] * e[1] - d[1] * e[0]) / (s * s) }
+        let s = plane::len(d).max(num!(guard.division.solids_at));
+        Here { p, t: [d[0] / s, d[1] / s], s, g: (plane::cross(d, e)) / (s * s) }
     }
 
     // the length up to u
@@ -180,7 +181,7 @@ impl Bend {
         for _ in 0..int!(steps.retries.solids_nearest) {
             let h = self.c.here(u);
             let d = [q[0] - h.p[0], q[1] - h.p[1]];
-            let along = d[0] * h.t[0] + d[1] * h.t[1];
+            let along = plane::dot(d, h.t);
             let slope = h.s - h.g * (d[1] * h.t[0] - d[0] * h.t[1]);
             let to = (u + if slope > num!(march.step.solids_nearest) * h.s { along / slope } else { along / h.s }).clamp(self.r[0], self.r[1]);
             let gone = (to - u).abs();
@@ -210,7 +211,7 @@ impl Bend {
     pub fn sums(&self) -> [f64; 3] {
         let (p, q) = (self.walk(self.r[0]).0, self.walk(self.r[1]).0);
         let area = self.integral(&|u| { let (p, v) = self.walk(u); 0.5 * (p[0] * v[1] - v[0] * p[1]) });
-        [area - 0.5 * (p[0] * q[1] - q[0] * p[1]), self.integral(&|u| { let v = self.walk(u).1; v[0].hypot(v[1]) }), self.integral(&|u| self.c.here(u).g)]
+        [area - 0.5 * (p[0] * q[1] - q[0] * p[1]), self.integral(&|u| { let v = self.walk(u).1; plane::len(v) }), self.integral(&|u| self.c.here(u).g)]
     }
 
     /// can it move `d` further to its left without folding: the distance is less than its smallest radius on that side
@@ -241,12 +242,12 @@ impl Bend {
             let e = num!(param.difference_step.solids_followed) * (c.knots[i + 1] - c.knots[i]);
             let (x, y) = (c.jet_in(i, u - e)[2], c.jet_in(i, u + e)[2]);
             let j = [(y[0] - x[0]) / (2.0 * e), (y[1] - x[1]) / (2.0 * e)];
-            let s2 = v[0] * v[0] + v[1] * v[1];
+            let s2 = plane::dot(v, v);
             let s = s2.sqrt();
             let t = [v[0] / s, v[1] / s];
-            let cross = |a: P2, b: P2| a[0] * b[1] - a[1] * b[0];
+            let cross = |a: P2, b: P2| plane::cross(a, b);
             let g = cross(v, a) / s2;
-            let g1 = cross(v, j) / s2 - 2.0 * g * (v[0] * a[0] + v[1] * a[1]) / s2;
+            let g1 = cross(v, j) / s2 - 2.0 * g * (plane::dot(v, a)) / s2;
             let n = [-t[1], t[0]];
             [[p[0], p[1], n[0], n[1]], [v[0], v[1], -g * t[0], -g * t[1]], [a[0], a[1], -g1 * t[0] - g * g * n[0], -g1 * t[1] - g * g * n[1]]]
         };

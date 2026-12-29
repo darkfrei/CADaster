@@ -12,6 +12,7 @@ use crate::model::*;
 use crate::outline::Outline;
 use crate::refusal::Refusal;
 use std::collections::HashMap;
+use crate::space;
 
 /// how far a sampled edge may lie off its curve in the plan view
 #[allow(dead_code)] const SAG: f64 = crate::numbers::DEFAULT.mesh.chord.solids_sag;
@@ -168,7 +169,7 @@ fn clip(p: &[Vec3], g: impl Fn(&Vec3) -> f64) -> Vec<Vec3> {
         }
         if (x > 0.0 && y < 0.0) || (x < 0.0 && y > 0.0) {
             let k = x / (x - y);
-            out.push(std::array::from_fn(|i| a[i] + k * (b[i] - a[i])));
+            out.push(space::mix(a, b, k));
         }
     }
     out

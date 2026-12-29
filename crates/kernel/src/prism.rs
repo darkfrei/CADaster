@@ -6,6 +6,7 @@ use crate::model::*;
 use crate::outline::Outline;
 use crate::refusal::Refusal;
 use crate::validate::validate;
+use crate::plane;
 
 // loops a wall contributes to the top and bottom plane
 struct Rim {
@@ -31,10 +32,6 @@ pub fn prism(outer: &Outline, holes: &[Outline], height: f64) -> Result<Body, Re
     }
     b.caps.push((top, bot));
     Ok(b)
-}
-
-fn plane_face(origin: Vec3, normal: Vec3) -> Face {
-    Face { surface: Surface::Plane { origin, normal }, outward: true, outer: Vec::new(), inner: Vec::new() }
 }
 
 fn add_wall(b: &mut Body, o: &Outline, h: f64, hole: bool) -> Rim {
@@ -73,7 +70,7 @@ fn add_path_wall(b: &mut Body, p: &[[f64; 2]], h: f64, hole: bool) -> Rim {
     for i in 0..n {
         let j = (i + 1) % n;
         let (d, o) = ([pts[j][0] - pts[i][0], pts[j][1] - pts[i][1]], pts[i]);
-        let len = (d[0] * d[0] + d[1] * d[1]).sqrt();
+        let len = plane::dot(d, d).sqrt();
         let normal = [d[1] / len, -d[0] / len, 0.0];
         let mut f = plane_face([o[0], o[1], 0.0], normal);
         f.outer = vec![(eb[i], false), (ev[j], false), (et[i], true), (ev[i], true)];

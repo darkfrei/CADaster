@@ -5,6 +5,7 @@
 // pairs vertex-face and edge-edge, which is the exact distance of two disjoint convex polytopes.
 
 use crate::folded::{add, cross, dot, len, mul, sub, unit, V3};
+use crate::space;
 
 #[allow(dead_code)] pub(crate) const PEN: f64 = crate::numbers::DEFAULT.length.contact.folded_pen;
 
@@ -29,7 +30,7 @@ impl Cv {
         }
         let mut nb = [0.0; 3];
         for i in 0..n {
-            let c = cross(sub(base[i], base[0]), sub(base[(i + 1) % n], base[0]));
+            let c = space::tri_normal(base[0], base[i], base[(i + 1) % n]);
             nb = add(nb, c);
         }
         // Newell's sum is independent of the origin only for closed loops, which these are
@@ -188,7 +189,7 @@ fn in_face(c: &Cv, fi: usize, p: V3, tol: f64) -> bool {
     let (mut pos, mut neg) = (false, false);
     for k in 0..f.len() {
         let (a, b) = (c.v[f[k]], c.v[f[(k + 1) % f.len()]]);
-        let s = dot(cross(sub(b, a), sub(p, a)), n);
+        let s = dot(space::tri_normal(a, b, p), n);
         let e = len(sub(b, a));
         let s = if e > 0.0 { s / e } else { 0.0 };
         if s > tol {

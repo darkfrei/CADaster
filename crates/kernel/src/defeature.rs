@@ -27,6 +27,8 @@ use crate::refusal::Refusal;
 use crate::spline::level;
 use std::collections::{BTreeSet, HashMap};
 use std::rc::Rc;
+pub(crate) use crate::model::loops_of;
+use crate::space;
 
 #[path = "defeature_ledge.rs"]
 mod ledge;
@@ -169,10 +171,6 @@ fn after(first: &Change, then: Change) -> Change {
     };
     let (faces, edges, vertices) = (back(&first.faces, &then.faces), back(&first.edges, &then.edges), back(&first.vertices, &then.vertices));
     Change { body: then.body, faces, edges, vertices }
-}
-
-pub(crate) fn loops_of(f: &Face) -> impl Iterator<Item = &Loop> {
-    std::iter::once(&f.outer).chain(f.inner.iter())
 }
 
 /// the body's normal of a face at a point of its surface
@@ -1368,7 +1366,7 @@ impl<'a> Gap<'a> {
         for (t, f) in flat.triangles.iter().zip(&flat.face_of) {
             let c = own(*f);
             let [p, q, s] = t.map(|i| sub3(flat.points[i as usize], c));
-            let x = cross3(sub3(q, p), sub3(s, p));
+            let x = space::tri_normal(p, q, s);
             let e = flux.entry(*f).or_default();
             *e = (e.0 + dot3(p, x) / 6.0, e.1 + 0.5 * len3(x));
         }
@@ -1568,7 +1566,7 @@ pub(crate) fn crossing(at: &Around, news: &[FaceId], room: &crate::boxes::Box3, 
 
 // where the segment p-q goes through the triangle, both properly
 fn through(p: Vec3, q: Vec3, t: &[Vec3; 3]) -> Option<Vec3> {
-    let n = cross3(sub3(t[1], t[0]), sub3(t[2], t[0]));
+    let n = space::tri_normal(t[0], t[1], t[2]);
     let l = len3(n);
     if l < num!(length.zero_edge.defeature_through) {
         return None;
@@ -1578,5 +1576,5 @@ fn through(p: Vec3, q: Vec3, t: &[Vec3; 3]) -> Option<Vec3> {
         return None;
     }
     let x = add3(p, scale3(sub3(q, p), a / (a - b)));
-    (0..3).all(|k| dot3(cross3(sub3(t[(k + 1) % 3], t[k]), sub3(x, t[k])), n) >= 0.0).then_some(x)
+    (0..3).all(|k| dot3(space::tri_normal(t[k], t[(k + 1) % 3], x), n) >= 0.0).then_some(x)
 }

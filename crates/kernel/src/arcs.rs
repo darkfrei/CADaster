@@ -2,6 +2,7 @@
 
 use crate::geom::*;
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
+use crate::plane;
 
 /// an arc normalised to run counter-clockwise (seen from +z) from `p0` to `p1`: it starts at
 /// angle `th0` and sweeps `dth` (0 < dth <= 2 pi; a full circle has p0 == p1)
@@ -141,7 +142,7 @@ pub(crate) fn prim_crossed(p: &Prim, q: [f64; 2]) -> bool {
 fn seg_arc_hits(a: [f64; 2], b: [f64; 2], x: &Arc2) -> Vec<[f64; 2]> {
     let d = [b[0] - a[0], b[1] - a[1]];
     let f = [a[0] - x.c[0], a[1] - x.c[1]];
-    let (qa, qb, qc) = (d[0] * d[0] + d[1] * d[1], 2.0 * (f[0] * d[0] + f[1] * d[1]), f[0] * f[0] + f[1] * f[1] - x.r * x.r);
+    let (qa, qb, qc) = (plane::dot(d, d), 2.0 * (plane::dot(f, d)), plane::dot(f, f) - x.r * x.r);
     let disc = qb * qb - 4.0 * qa * qc;
     let mut out = Vec::new();
     if disc < 0.0 || qa <= 0.0 {
@@ -150,7 +151,7 @@ fn seg_arc_hits(a: [f64; 2], b: [f64; 2], x: &Arc2) -> Vec<[f64; 2]> {
     let sq = disc.sqrt();
     for t in [(-qb - sq) / (2.0 * qa), (-qb + sq) / (2.0 * qa)] {
         if (-num!(param.range_end.boolean)..=1.0 + num!(param.range_end.boolean)).contains(&t) {
-            let p = [a[0] + t * d[0], a[1] + t * d[1]];
+            let p = plane::along(a, d, t);
             if x.on(ang(x.c, p)) {
                 out.push(p);
             }
@@ -168,10 +169,10 @@ pub(crate) fn seg_arc_gap(a: [f64; 2], b: [f64; 2], x: &Arc2) -> f64 {
     // circle centre (the foot of the centre on the segment)
     let mut best = x.point_dist(a).min(x.point_dist(b)).min(seg_point_dist(a, b, x.p0)).min(seg_point_dist(a, b, x.p1));
     let d = [b[0] - a[0], b[1] - a[1]];
-    let l2 = d[0] * d[0] + d[1] * d[1];
+    let l2 = plane::dot(d, d);
     if l2 > 0.0 {
-        let t = (((x.c[0] - a[0]) * d[0] + (x.c[1] - a[1]) * d[1]) / l2).clamp(0.0, 1.0);
-        let q = [a[0] + t * d[0], a[1] + t * d[1]];
+        let t = ((plane::dot(plane::sub(x.c, a), d)) / l2).clamp(0.0, 1.0);
+        let q = plane::along(a, d, t);
         let dq = dist(q, x.c);
         if dq > num!(length.zero_edge.solids_way) && x.on(ang(x.c, q)) {
             best = best.min((dq - x.r).abs());

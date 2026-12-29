@@ -15,6 +15,7 @@ use crate::geom::{cross3, dot3, sub3};
 use crate::model::*;
 use crate::refusal::Refusal;
 use std::f64::consts::{PI, TAU};
+use crate::{plane, space};
 
 type P2 = [f64; 2];
 
@@ -69,7 +70,7 @@ impl Side {
             None => add(c, self.m, -dot(sub(c, self.p), self.m)),
             Some((o, r, _)) => {
                 let d = sub(c, o);
-                add(o, d, r / d[0].hypot(d[1]))
+                add(o, d, r / plane::len(d))
             }
         }
     }
@@ -202,7 +203,7 @@ fn side_of(b: &Body, face: FaceId, center: Vec3, n: Vec3, p: P2, ccw: bool) -> O
         None => m,
         Some((c, r, k)) => {
             let d = sub(p, c);
-            let l = d[0].hypot(d[1]);
+            let l = plane::len(d);
             ((l - r).abs() < num!(march.nudge.fillet_off)).then_some([k * d[0] / l, k * d[1] / l])?
         }
     };
@@ -235,7 +236,7 @@ impl Ring {
                     Some((c2, q2, k2)) => {
                         let q2 = q2 + k2 * s;
                         let w = sub(c2, c);
-                        let l = w[0].hypot(w[1]);
+                        let l = plane::len(w);
                         if q2 < num!(length.smallest_size.fillet_gap) || l < num!(length.zero_edge.solids) {
                             return None;
                         }
@@ -251,7 +252,7 @@ impl Ring {
         };
         let near = |c: &P2| {
             let d = sub(*c, self.sides[0].p);
-            d[0].hypot(d[1])
+            plane::len(d)
         };
         let c = found.into_iter().min_by(|x, y| near(x).total_cmp(&near(y)))?;
         let touch = [self.sides[0].touch(c), self.sides[1].touch(c)];
@@ -353,6 +354,6 @@ impl Ring {
         let square = |v: Vec3| sub3(v, scale3(self.n, dot3(v, self.n)));
         let (d, w) = (square(sub3(b, a)), square(sub3(a, self.center)));
         let t = -dot3(w, d) / dot3(d, d);
-        (t > 0.0 && t < 1.0).then(|| std::array::from_fn(|i| a[i] + t * (b[i] - a[i])))
+        (t > 0.0 && t < 1.0).then(|| space::mix(a, b, t))
     }
 }

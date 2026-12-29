@@ -27,6 +27,7 @@ use std::f64::consts::{PI, TAU};
 
 pub(crate) use crate::space::unit;
 use crate::space::len;
+use crate::space;
 
 pub(crate) fn frame(z: Vec3) -> (Vec3, Vec3) {
     let t = if z[0].abs() < 0.9 { [1.0, 0.0, 0.0] } else { [0.0, 1.0, 0.0] };
@@ -153,7 +154,7 @@ impl Body {
             Edge::Line { from, to } => {
                 let (a, b) = (self.pos(*from), self.pos(*to));
                 let d = sub3(b, a);
-                EdgeCurve { cuts: vec![0.0, 1.0], at: Box::new(move |t| (std::array::from_fn(|i| a[i] + t * d[i]), d)) }
+                EdgeCurve { cuts: vec![0.0, 1.0], at: Box::new(move |t| (space::along(a, d, t), d)) }
             }
             Edge::Circle { center, axis, vertex, .. } => {
                 let u = sub3(self.pos(*vertex), *center);

@@ -4,6 +4,8 @@
 // algorithms: incremental insertion with Lawson flips, constraint recovery by flipping the
 // edges a segment crosses (Sloan), region by parity across constrained edges.
 
+use crate::plane;
+
 const NONE: usize = usize::MAX;
 
 pub(crate) type P2 = [f64; 2];
@@ -592,10 +594,10 @@ impl Cdt {
         let v = self.tri[t];
         for i in 0..3 {
             let (a, b, c) = (self.p(v[i]), self.p(v[(i + 1) % 3]), self.p(v[(i + 2) % 3]));
-            if (a[0] - q[0]).hypot(a[1] - q[1]) < room {
+            if plane::len(plane::sub(a, q)) < room {
                 return None;
             }
-            if self.cons[t][i] && orient(b, c, q) <= num!(relative.factor_on_tolerance.mesh_insert_inside) * room * (b[0] - c[0]).hypot(b[1] - c[1]) {
+            if self.cons[t][i] && orient(b, c, q) <= num!(relative.factor_on_tolerance.mesh_insert_inside) * room * plane::len(plane::sub(b, c)) {
                 return None;
             }
         }

@@ -6,6 +6,7 @@ use crate::geom::{cross3, dot3};
 use crate::model::*;
 use crate::refusal::Refusal;
 use std::collections::{HashMap, HashSet};
+use crate::plane;
 
 #[derive(Clone, Debug)]
 pub struct RFace {
@@ -108,7 +109,7 @@ pub fn merge_coplanar(pts: &[V3], faces: Vec<RFace>) -> Result<Vec<RFace>, Refus
             .iter()
             .map(|p| {
                 let n = p.len();
-                (0..n).map(|i| p[i][0] * p[(i + 1) % n][1] - p[i][1] * p[(i + 1) % n][0]).sum::<f64>() * 0.5
+                (0..n).map(|i| plane::cross(p[i], p[(i + 1) % n])).sum::<f64>() * 0.5
             })
             .collect();
         if areas.iter().any(|a| a.abs() < num!(area.zero.boolean)) {
@@ -194,13 +195,7 @@ pub fn drop_straight(pts: &[V3], faces: &mut [RFace]) {
 /// faces grouped into shells (connected through shared edges)
 pub fn shells_of(faces: &[RFace]) -> Vec<Vec<usize>> {
     let mut parent: Vec<usize> = (0..faces.len()).collect();
-    fn find(p: &mut Vec<usize>, mut x: usize) -> usize {
-        while p[x] != x {
-            p[x] = p[p[x]];
-            x = p[x];
-        }
-        x
-    }
+    use crate::union_find::root_halving as find;
     let mut owner: HashMap<(u32, u32), usize> = HashMap::new();
     for (i, f) in faces.iter().enumerate() {
         for e in dir_edges(f) {
@@ -291,13 +286,7 @@ impl Body {
     pub(crate) fn shell_groups(&self) -> Vec<Vec<usize>> {
         let n = self.faces.len();
         let mut parent: Vec<usize> = (0..n).collect();
-        fn find(p: &mut Vec<usize>, mut x: usize) -> usize {
-            while p[x] != x {
-                p[x] = p[p[x]];
-                x = p[x];
-            }
-            x
-        }
+        use crate::union_find::root_halving as find;
         let mut owner: HashMap<u32, usize> = HashMap::new();
         for (i, f) in self.faces.iter().enumerate() {
             for l in std::iter::once(&f.outer).chain(f.inner.iter()) {

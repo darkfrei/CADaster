@@ -35,6 +35,7 @@ use crate::model::*;
 use crate::refusal::Refusal;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
+use crate::{plane, space};
 
 /// how much of a result is looked at before it is given out
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -131,7 +132,7 @@ pub(crate) fn prove(q: &Asked, made: &Change, how: Proof) -> Result<(), Stop> {
         for t in own {
             let [x, y, z] = t.map(|p| sub3(p, c));
             flux += dot3(x, cross3(y, z)) / 2.0;
-            area += len3(cross3(sub3(y, x), sub3(z, x))) / 2.0;
+            area += len3(space::tri_normal(x, y, z)) / 2.0;
         }
         // (a strip along the bent edges, and a layer over the whole face)
         let (slits, _) = r.slits_of(&[face], c);
@@ -208,7 +209,7 @@ pub fn proved_whole(r: &Body) -> Result<f64, Stop> {
     if !closed(&coarse) || !closed(&m) {
         return Err(unproven("its mesh is open".into()));
     }
-    let area: f64 = m.triangles.iter().map(|t| { let [p, q, s] = t.map(|i| m.points[i as usize]); 0.5 * len3(cross3(sub3(q, p), sub3(s, p))) }).sum();
+    let area: f64 = m.triangles.iter().map(|t| { let [p, q, s] = t.map(|i| m.points[i as usize]); 0.5 * len3(space::tri_normal(p, q, s)) }).sum();
     if (mesh_volume(&m) - value).abs() > chord * area + num!(relative.result_check.boolean_prove_2) * value {
         return Err(unproven(format!("its mesh holds {:.6}, its faces {value:.6}", mesh_volume(&m))));
     }
@@ -290,7 +291,7 @@ fn through(q: &Asked, (lo, hi): &Box3, of: &[usize], kept: &[Option<usize>], new
         }
     }
     let list: Vec<(u32, Tri)> = lots.iter().flat_map(|(tag, l)| l.triangles().map(move |t| (*tag, *t))).filter(|(_, t)| away(&box3_of(t)) < 2).collect();
-    let skin: f64 = list.iter().filter(|(tag, t)| *tag != 1 && away(&box3_of(t)) == 0).map(|(_, t)| 0.5 * len3(cross3(sub3(t[1], t[0]), sub3(t[2], t[0])))).sum();
+    let skin: f64 = list.iter().filter(|(tag, t)| *tag != 1 && away(&box3_of(t)) == 0).map(|(_, t)| 0.5 * len3(space::tri_normal(t[0], t[1], t[2]))).sum();
     let (mut went, mut strips) = (0.0, 0.0);
     let mut clear: Vec<Vec3> = Vec::new();
     for axis in 0..3 {
@@ -318,7 +319,7 @@ fn through(q: &Asked, (lo, hi): &Box3, of: &[usize], kept: &[Option<usize>], new
                     let side = |a: P2, b: P2| {
                         let turn = a > b;
                         let (a, b) = if turn { (b, a) } else { (a, b) };
-                        let s = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+                        let s = plane::orient(a, b, c);
                         if turn { -s } else { s }
                     };
                     let (u, v, w) = (side(q[1], q[2]), side(q[2], q[0]), side(q[0], q[1]));

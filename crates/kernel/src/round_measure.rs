@@ -9,6 +9,7 @@ use crate::triangulate::triangulate;
 use std::f64::consts::TAU;
 
 use crate::space::unit;
+use crate::{plane, space};
 
 impl Body {
     /// the angle (0, 2 pi) that an `Arc` edge turns about its own axis
@@ -69,7 +70,7 @@ impl Body {
                 };
                 let (pm, pn) = (perp(*major), perp(*minor));
                 let ok = |x: f64, y: f64| (x - y).abs() <= num!(relative.result_check.round_h_dphi) * y.max(num!(relative.result_check.round_h_dphi_2));
-                let (lm, ln) = (dot3(pm, pm).sqrt(), dot3(pn, pn).sqrt());
+                let (lm, ln) = (space::len(pm), space::len(pn));
                 if !(ok(lm, r) && ok(ln, r) && dot3(pm, pn).abs() <= num!(relative.result_check.round_h_dphi) * r * r) {
                     return None;
                 }
@@ -173,7 +174,7 @@ impl Body {
         for t in raw_tris.iter() {
             let (a, b, c) = (t[0] as usize, t[1] as usize, t[2] as usize);
             let (pa, pb, pc) = (local[a], local[b], local[c]);
-            let o = (pb[0] - pa[0]) * (pc[1] - pa[1]) - (pb[1] - pa[1]) * (pc[0] - pa[0]);
+            let o = plane::orient(pa, pb, pc);
             let big = [(pb[0] - pa[0]).abs(), (pb[1] - pa[1]).abs(), (pc[0] - pa[0]).abs(), (pc[1] - pa[1]).abs()].iter().fold(0.0f64, |m, v| m.max(*v));
             if o.abs() > num!(area.zero.sheet_app) * big * big {
                 tris_loc.push(if o > 0.0 { [a, b, c] } else { [a, c, b] });
@@ -190,7 +191,7 @@ impl Body {
                 continue;
             }
             let (p, q, s) = (points[tri[0] as usize], points[tri[1] as usize], points[tri[2] as usize]);
-            let nt = cross3(sub3(q, p), sub3(s, p));
+            let nt = space::tri_normal(p, q, s);
             let g: Vec3 = std::array::from_fn(|i| (p[i] + q[i] + s[i]) / 3.0 - o[i]);
             let along = dot3(g, a);
             let rad: Vec3 = std::array::from_fn(|i| g[i] - along * a[i]);
@@ -298,10 +299,10 @@ impl Body {
             let clear = |pts: &Vec<[f64; 2]>, n1: usize, hole_pts: &Vec<Vec<[f64; 2]>>| -> bool {
                 let n = pts.len();
                 let bridges = [(n1 - 1, n1), (n - 1, 0)];
-                let orient = |a: [f64; 2], b: [f64; 2], c: [f64; 2]| (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+                let orient = |a: [f64; 2], b: [f64; 2], c: [f64; 2]| plane::orient(a, b, c);
                 let crosses = |a: [f64; 2], b: [f64; 2], c: [f64; 2], d: [f64; 2]| -> bool {
-                    let blen = ((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2)).sqrt();
-                    let clen = ((d[0] - c[0]).powi(2) + (d[1] - c[1]).powi(2)).sqrt();
+                    let blen = plane::dist(b, a);
+                    let clen = plane::dist(d, c);
                     let t = num!(relative.factor_on_tolerance.round_mesh_cyl_general) * blen * clen.max(blen);
                     let (o1, o2, o3, o4) = (orient(a, b, c), orient(a, b, d), orient(c, d, a), orient(c, d, b));
                     let sep = |x: f64, y: f64| (x > t && y > t) || (x < -t && y < -t);
@@ -309,7 +310,7 @@ impl Body {
                 };
                 for &(i0, i1) in &bridges {
                     let (a, b) = (pts[i0], pts[i1]);
-                    let blen = ((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2)).sqrt();
+                    let blen = plane::dist(b, a);
                     if blen == 0.0 {
                         return false;
                     }
@@ -323,9 +324,9 @@ impl Body {
                             // an edge sharing an end with the bridge: only a doubling back is bad
                             let shared = if e == i0 || e1 == i0 { a } else { b };
                             let other = if c == shared { d } else { c };
-                            let ol = ((other[0] - shared[0]).powi(2) + (other[1] - shared[1]).powi(2)).sqrt();
+                            let ol = plane::dist(other, shared);
                             if ol > 0.0 && orient(a, b, other).abs() < num!(relative.factor_on_tolerance.round_mesh_cyl_general) * blen * ol {
-                                let dot = (b[0] - a[0]) * (other[0] - shared[0]) + (b[1] - a[1]) * (other[1] - shared[1]);
+                                let dot = plane::dot(plane::sub(b, a), plane::sub(other, shared));
                                 if (shared == a && dot > 0.0) || (shared == b && dot < 0.0) {
                                     return false;
                                 }
@@ -497,7 +498,7 @@ fn robust_triangulate(local: &[[f64; 2]], starts: &[usize], accept: &dyn Fn(&[[u
             let mut bad = false;
             for tr in &t {
                 let (a, b, c) = (pts[tr[0] as usize], pts[tr[1] as usize], pts[tr[2] as usize]);
-                let o = 0.5 * ((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]));
+                let o = 0.5 * (plane::orient(a, b, c));
                 if o < -num!(relative.result_check.round_robust_triangulate) * scale * scale {
                     bad = true;
                     break;

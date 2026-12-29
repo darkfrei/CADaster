@@ -12,7 +12,10 @@
 //! | `dist`       | distance of two points                                      |
 //! | `unit`       | the direction with length one                               |
 //! | `along`      | point plus `t` times a direction                            |
-//! | `mix`        | the point at share `t` of the way from a to b               |
+//! | `mix`        | the point at share `t` of the way from a to b (any count)   |
+//! | `angle`      | the angle between two directions                            |
+//! | `lift`       | a point of the plane at a height                            |
+//! | `boxes_apart`| is there more than a margin between two boxes               |
 //! | `tri_normal` | the normal of a triangle, as long as twice its area         |
 
 /// The sum a + b. Nothing is degenerate.
@@ -122,8 +125,9 @@ pub fn along(p: [f64; 3], d: [f64; 3], t: f64) -> [f64; 3] {
 /// use cadaster_kernel::space::mix;
 /// assert_eq!(mix([0.0, 0.0, 0.0], [4.0, 2.0, 6.0], 0.5), [2.0, 1.0, 3.0]);
 /// ```
+/// The count of numbers is free: with `[f64; 4]` it mixes control points that carry their weight.
 #[inline]
-pub fn mix(a: [f64; 3], b: [f64; 3], t: f64) -> [f64; 3] {
+pub fn mix<const N: usize>(a: [f64; N], b: [f64; N], t: f64) -> [f64; N] {
     std::array::from_fn(|i| a[i] + t * (b[i] - a[i]))
 }
 
@@ -137,4 +141,40 @@ pub fn mix(a: [f64; 3], b: [f64; 3], t: f64) -> [f64; 3] {
 #[inline]
 pub fn tri_normal(a: [f64; 3], b: [f64; 3], c: [f64; 3]) -> [f64; 3] {
     cross(sub(b, a), sub(c, a))
+}
+
+/// The angle between two directions, 0 to pi, whatever their lengths. With a zero direction it is 0 or pi by the
+/// signs of the zeros: ask before.
+///
+/// ```
+/// use cadaster_kernel::space::angle;
+/// assert_eq!(angle([1.0, 0.0, 0.0], [0.0, 2.0, 0.0]), std::f64::consts::FRAC_PI_2);
+/// ```
+#[inline]
+pub fn angle(a: [f64; 3], b: [f64; 3]) -> f64 {
+    len(cross(a, b)).atan2(dot(a, b))
+}
+
+/// The point p of the plane at the height z. Nothing is degenerate.
+///
+/// ```
+/// use cadaster_kernel::space::lift;
+/// assert_eq!(lift([1.0, 2.0], 3.0), [1.0, 2.0, 3.0]);
+/// ```
+#[inline]
+pub fn lift(p: [f64; 2], z: f64) -> [f64; 3] {
+    [p[0], p[1], z]
+}
+
+/// Is there more than m between two boxes, each given by its lowest and its highest corner, along one of the axes.
+/// False for boxes that touch (m = 0) or overlap; an empty box (lowest +inf, highest -inf) is apart from every finite box.
+///
+/// ```
+/// use cadaster_kernel::space::boxes_apart;
+/// let (a, b, c) = ([0.0; 3], [1.0; 3], [3.0; 3]);
+/// assert!(boxes_apart((&a, &b), (&c, &c), 1.0) && !boxes_apart((&a, &b), (&c, &c), 2.0));
+/// ```
+#[inline]
+pub fn boxes_apart(a: (&[f64; 3], &[f64; 3]), b: (&[f64; 3], &[f64; 3]), m: f64) -> bool {
+    (0..3).any(|k| a.0[k] > b.1[k] + m || b.0[k] > a.1[k] + m)
 }

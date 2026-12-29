@@ -16,6 +16,7 @@ use crate::span::{meets, Span};
 use crate::spline::{gauss, SplineCurve};
 use crate::step_conic::{conic_of_piece, Conic};
 use std::f64::consts::{PI, TAU};
+use crate::plane;
 
 type P2 = [f64; 2];
 
@@ -138,8 +139,8 @@ pub(crate) fn checked(o: &Outline) -> Result<Vec<Vec<Span>>, Refusal> {
     for i in 0..n {
         // a side that turns straight back on the one before
         let (a, b) = (flat[i].way(true), flat[(i + 1) % n].way(false));
-        let l = (a[0].hypot(a[1]) * b[0].hypot(b[1])).max(num!(guard.division.mesh));
-        if (a[0] * b[1] - a[1] * b[0]).abs() < num!(angle.parallel.model) * l && a[0] * b[0] + a[1] * b[1] < 0.0 {
+        let l = (plane::len(a) * plane::len(b)).max(num!(guard.division.mesh));
+        if (plane::cross(a, b)).abs() < num!(angle.parallel.model) * l && plane::dot(a, b) < 0.0 {
             return Err(Refusal::SelfCrossing);
         }
         for j in i + 1..n {
@@ -266,7 +267,7 @@ impl Strand {
             return false;
         }
         let ([_, d0, e0], [_, d1, e1]) = (a.jet(1.0), c.jet(0.0));
-        let (l0, l1) = (d0[0].hypot(d0[1]), d1[0].hypot(d1[1]));
+        let (l0, l1) = (plane::len(d0), plane::len(d1));
         if l0 <= num!(length.zero_edge.solids) * size || l1 <= num!(length.zero_edge.solids) * size {
             return false;
         }
@@ -312,9 +313,9 @@ impl Strand {
                 _ => {
                     let (a, b) = (first.way(false), last.way(true));
                     let (p, q) = (first.start(), last.end());
-                    let s = ((q[0] - p[0]) * b[1] - (q[1] - p[1]) * b[0]) / (a[0] * b[1] - a[1] * b[0]);
+                    let s = (plane::cross(plane::sub(q, p), b)) / (plane::cross(a, b));
                     let w = if matches!(k, Conic::Hyperbola { .. }) { ((t1 - t0) / 2.0).cosh() } else { 1.0 };
-                    vec![Span::conic(p, [p[0] + s * a[0], p[1] + s * a[1]], q, w)]
+                    vec![Span::conic(p, plane::along(p, a, s), q, w)]
                 }
             };
             let n = spans.len();
@@ -519,7 +520,7 @@ pub(crate) fn turned(outline: &Outline) -> Result<Body, Refusal> {
     }
     for s in &g {
         // running out along the axis: the wall would end in a needle or in a hollow point
-        let along = |d: P2| d[0].abs() <= num!(angle.parallel.solids_turned) * d[0].hypot(d[1]);
+        let along = |d: P2| d[0].abs() <= num!(angle.parallel.solids_turned) * plane::len(d);
         let (a, z) = (s.from[0] == 0.0, s.to[0] == 0.0);
         let bad = match &s.kind {
             Kind::Curve(c) => a && along(c.spans[0].way(false)) || z && along(c.spans[c.spans.len() - 1].way(true)),
@@ -541,7 +542,7 @@ pub(crate) fn turned(outline: &Outline) -> Result<Body, Refusal> {
         match (&a.kind, &b.kind) {
             (Kind::Line, Kind::Line) => {
                 let (d, e) = ([a.to[0] - a.from[0], a.to[1] - a.from[1]], [b.to[0] - b.from[0], b.to[1] - b.from[1]]);
-                if (d[0] * e[1] - d[1] * e[0]).abs() <= num!(angle.parallel.solids) * d[0].hypot(d[1]) * e[0].hypot(e[1]) {
+                if (plane::cross(d, e)).abs() <= num!(angle.parallel.solids) * plane::len(d) * plane::len(e) {
                     return Err(Refusal::Unsupported);
                 }
             }

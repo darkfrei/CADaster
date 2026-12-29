@@ -6,6 +6,7 @@ use crate::outline::Outline;
 use crate::refusal::Refusal;
 use crate::region::flat_of;
 use std::f64::consts::FRAC_PI_2;
+use crate::{plane, space};
 
 // a vertex of the outer loop of the chamfered face and how far the cone cuts it down
 struct Corner {
@@ -189,7 +190,7 @@ impl Body {
     // nothing but the faces we change may lie in the removed zone above the cone
     #[allow(clippy::too_many_arguments)]
     fn check_zone_free(&self, fi: usize, outer: &Loop, c: [f64; 2], r0: f64, tan_a: f64, z0: f64, s: f64, plan: &[Corner]) -> Result<(), Refusal> {
-        let inside = |p: [f64; 2]| self.loop_contains(outer, p) || self.loop_dist_xy(outer, p) <= num!(length.lies_on.geom_tol);
+        let inside = |p: [f64; 2]| self.loop_contains(outer, p) || self.loop_dist(outer, p) <= num!(length.lies_on.geom_tol);
         let in_zone = |depth: f64, rho: f64| depth >= -num!(length.lies_on.geom_tol) && rho > r0 && depth < (rho - r0) * tan_a + num!(length.lies_on.geom_tol);
         for (i, p) in self.vertices.iter().enumerate() {
             if plan.iter().any(|k| k.vertex.0 as usize == i) {
@@ -270,8 +271,8 @@ impl Body {
         let (a, b) = (self.xy(from), self.xy(to));
         let len = dist(a, b);
         let t = [(b[0] - a[0]) / len, (b[1] - a[1]) / len];
-        let along = (c[0] - a[0]) * t[0] + (c[1] - a[1]) * t[1];
-        let foot = [a[0] + along * t[0], a[1] + along * t[1]];
+        let along = plane::dot(plane::sub(c, a), t);
+        let foot = plane::along(a, t, along);
         let d = dist(foot, c);
         // apex of the cone on the axis; the real axis of the hyperbola runs along z, away
         // from the apex into the body
@@ -286,31 +287,14 @@ impl Body {
             b: d,
         };
     }
-
-    fn loop_dist_xy(&self, l: &Loop, q: [f64; 2]) -> f64 {
-        let mut best = f64::MAX;
-        for &(e, _) in l {
-            let d = match &self.edges[e.0 as usize] {
-                _ if self.bends_in_plan(e) => self.plan_gap(e, &|a, b| seg_point_dist(a, b, q)),
-                Edge::Line { from, to } | Edge::Hyperbola { from, to, .. } | Edge::Parabola { from, to, .. } | Edge::Spline { from, to, .. } => seg_point_dist(self.xy(*from), self.xy(*to), q),
-                Edge::Helix { from, .. } => dist(self.xy(*from), q),
-                Edge::Ellipse { center, major, minor, .. } => crate::drill::plan_ellipse_dist(*center, *major, *minor, q),
-                Edge::Circle { center, radius, .. } => (dist([center[0], center[1]], q) - radius).abs(),
-                Edge::Arc { .. } => self.arc_of(e).map_or(f64::MAX, |a| a.point_dist(q)),
-                Edge::EllipseArc { .. } => self.plan_poly(e).windows(2).map(|w| seg_point_dist(w[0], w[1], q)).fold(f64::MAX, f64::min),
-            };
-            best = best.min(d);
-        }
-        best
-    }
 }
 
 // distance from p to the infinite line through a and b
 fn segment_line_dist(a: [f64; 2], b: [f64; 2], p: [f64; 2]) -> f64 {
     let d = [b[0] - a[0], b[1] - a[1]];
-    ((p[0] - a[0]) * d[1] - (p[1] - a[1]) * d[0]).abs() / (d[0] * d[0] + d[1] * d[1]).sqrt()
+    (plane::cross(plane::sub(p, a), d)).abs() / plane::dot(d, d).sqrt()
 }
 
 fn dot3_(v: &[f64; 3]) -> f64 {
-    v[0] * v[0] + v[1] * v[1] + v[2] * v[2]
+    space::dot(*v, *v)
 }

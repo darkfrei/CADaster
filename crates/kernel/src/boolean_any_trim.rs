@@ -13,6 +13,8 @@ use crate::sphere_torus::{frame, spread, EdgeCurve};
 use crate::spline::SplineCurve;
 use crate::spline_surface::Patch;
 use std::f64::consts::TAU;
+pub(crate) use crate::space::angle as between;
+use crate::plane;
 
 // ---------------------------------------------------------------------------------------
 // a face with its surface, laid flat
@@ -439,9 +441,9 @@ impl<'a> Skin<'a> {
         }
         for s in copies.iter().step_by(1 + copies.len() / 7) {
             let d = [0.5 * (s.a[0] + s.b[0]) - uv[0], 0.5 * (s.a[1] + s.b[1]) - uv[1]];
-            let l = d[0].hypot(d[1]).max(num!(guard.division.mesh));
+            let l = plane::len(d).max(num!(guard.division.mesh));
             // turned so that d points up
-            let turn = |p: P2| -> P2 { let p = [p[0] - uv[0], p[1] - uv[1]]; [(p[0] * d[1] - p[1] * d[0]) / l, (p[0] * d[0] + p[1] * d[1]) / l] };
+            let turn = |p: P2| -> P2 { let p = [p[0] - uv[0], p[1] - uv[1]]; [(plane::cross(p, d)) / l, (plane::dot(p, d)) / l] };
             let seen: Vec<Step> = copies.iter().map(|s| Step { a: turn(s.a), b: turn(s.b), of: 0 }).collect();
             if let Some((_, _, down)) = look_up(&seen, [0.0; 2], [0.0; 2], 0) {
                 return Ok(if down { Loc::In } else { Loc::Out });
@@ -756,10 +758,6 @@ pub(crate) struct Cut {
 pub(crate) fn arc_over_chord(a: Vec3, b: Vec3) -> f64 {
     let h = 0.5 * len3(cross3(a, b)).atan2(dot3(a, b));
     if h < num!(param.inside.boolean_arc_over_chord) { 1.0 + h * h / 6.0 } else { h / h.sin() }
-}
-
-pub(crate) fn between(a: Vec3, b: Vec3) -> f64 {
-    len3(cross3(a, b)).atan2(dot3(a, b))
 }
 
 // follows the curve from `start` along its direction until it comes to one of the points `goals`; `size`: how far a

@@ -33,6 +33,7 @@ use crate::spline::{gauss, SplineCurve};
 use crate::spline_surface::{Patch, SplineSurface};
 use std::collections::{HashMap, HashSet};
 use std::f64::consts::PI;
+use crate::space;
 
 // ---------------------------------------------------------------- 1 what is asked for
 
@@ -154,7 +155,7 @@ impl Section {
     }
 
     fn on(&self, x: f64) -> Vec3 {
-        std::array::from_fn(|i| self.p[0][i] + x * (self.p[1][i] - self.p[0][i]))
+        space::mix(self.p[0], self.p[1], x)
     }
 
     /// unit, square to the chamfer in the section, towards the old edge
@@ -718,7 +719,7 @@ impl Piece<'_, '_> {
     fn face_point(&self, s: f64, x: f64) -> Result<Vec3, Refusal> {
         if let Shape::Ruled(r) = &self.shape {
             let (p, q) = (r.touch[0].point(s), r.touch[1].point(s));
-            return Ok(std::array::from_fn(|i| p[i] + x * (q[i] - p[i])));
+            return Ok(space::mix(p, q, x));
         }
         Ok(self.rim.at(s)?.on(x))
     }

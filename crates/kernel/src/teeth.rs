@@ -22,6 +22,7 @@ use crate::outline::{Outline, Side};
 use crate::refusal::Refusal;
 use crate::spline::SplineCurve;
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
+use crate::plane;
 
 /// the form of the sides of the teeth
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -200,7 +201,7 @@ fn angle_of(p: P2) -> f64 {
 fn arc_from(p: P2, t: P2, q: P2) -> Option<P2> {
     // the centre of the circle through p with the tangent t there, and through q; None: a straight line
     let (n, v) = ([-t[1], t[0]], [q[0] - p[0], q[1] - p[1]]);
-    let (k, l) = (v[0] * n[0] + v[1] * n[1], v[0] * v[0] + v[1] * v[1]);
+    let (k, l) = (plane::dot(v, n), plane::dot(v, v));
     // the height of the arc over its chord is about |k| / 4
     (k.abs() > num!(guard.division.solids)).then(|| [p[0] + 0.5 * l / k * n[0], p[1] + 0.5 * l / k * n[1]])
 }
@@ -208,14 +209,14 @@ fn arc_from(p: P2, t: P2, q: P2) -> Option<P2> {
 // two arcs that leave p along t, meet smoothly and arrive in q along u
 fn two_arcs(p: P2, t: P2, q: P2, u: P2) -> [Seg; 2] {
     let v = [q[0] - p[0], q[1] - p[1]];
-    let dot = |a: P2, b: P2| a[0] * b[0] + a[1] * b[1];
+    let dot = |a: P2, b: P2| plane::dot(a, b);
     let sum = [t[0] + u[0], t[1] + u[1]];
     let c = 2.0 * (1.0 - dot(t, u));
     let vs = dot(v, sum);
     // d: how far the arcs' corner points stand from the ends (the same for both). Written without the difference of two large numbers
     let d = dot(v, v) / (vs + (vs * vs + c * dot(v, v)).sqrt());
     let j = [0, 1].map(|i| 0.5 * (p[i] + q[i] + d * (t[i] - u[i])));
-    let turn = |t: P2, v: P2| t[0] * v[1] - t[1] * v[0] > 0.0;
+    let turn = |t: P2, v: P2| plane::cross(t, v) > 0.0;
     let a = Seg { from: p, to: j, arc: arc_from(p, t, j).map(|c| (c, turn(t, [j[0] - p[0], j[1] - p[1]]))) };
     let back = [-u[0], -u[1]];
     let b = Seg { from: j, to: q, arc: arc_from(q, back, j).map(|c| (c, !turn(back, [j[0] - q[0], j[1] - q[1]]))) };
@@ -705,7 +706,7 @@ fn cone_cut(s: &Seg, z: &dyn Fn(f64) -> [f64; 2], (z0, rise, turn): (f64, f64, f
         };
         let rho = len2(p);
         let [h, slope] = z(rho);
-        let dh = slope * (p[0] * d[0] + p[1] * d[1]) / rho;
+        let dh = slope * (plane::dot(p, d)) / rho;
         let (a, da) = (turn * (h - z0) / rise, turn * dh / rise);
         let (q, v) = (turned(p, a), turned([d[0] - da * p[1], d[1] + da * p[0]], a));
         ([q[0], q[1], h], [v[0], v[1], dh])

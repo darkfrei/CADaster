@@ -5,6 +5,7 @@
 use crate::geom::{cross3, dot3, sub3};
 use crate::model::*;
 use std::f64::consts::PI;
+use crate::{plane, space};
 
 /// polynomial degree of the pieces of a helix in the STEP file
 pub(crate) const DEG: usize = 5;
@@ -36,7 +37,7 @@ impl Generator {
     /// the point at u in [0, 1]
     pub(crate) fn at(&self, u: f64) -> Vec3 {
         match self {
-            Generator::Line { from, to } => std::array::from_fn(|i| from[i] + u * (to[i] - from[i])),
+            Generator::Line { from, to } => space::mix(*from, *to, u),
             Generator::Arc { center, z, radius, start, sweep } => {
                 let (s, c) = (start + sweep * u).sin_cos();
                 [center[0] + radius * c, center[1] + radius * s, *z]
@@ -59,7 +60,7 @@ impl Generator {
     pub(crate) fn rmax(&self) -> f64 {
         match self {
             Generator::Line { from, to } => from[0].hypot(from[1]).max(to[0].hypot(to[1])),
-            Generator::Arc { center, radius, .. } => center[0].hypot(center[1]) + radius,
+            Generator::Arc { center, radius, .. } => plane::len(*center) + radius,
         }
     }
 
@@ -94,7 +95,7 @@ pub(crate) fn normal_element(gen: &Generator, angle: f64, rise: f64, u: f64) -> 
 pub(crate) fn screw_area(gen: &Generator, angle: f64, rise: f64) -> f64 {
     integrate(0.0, 1.0, gen.panels() * 2, &|u| {
         let n = normal_element(gen, angle, rise, u);
-        dot3(n, n).sqrt()
+        space::len(n)
     })
 }
 

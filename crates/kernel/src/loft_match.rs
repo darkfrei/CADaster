@@ -11,6 +11,7 @@ use crate::outline::{Outline, Side};
 use crate::refusal::Refusal;
 use crate::span::Span;
 use crate::spline::gauss;
+use crate::{plane, space};
 
 type P2 = [f64; 2];
 
@@ -71,14 +72,15 @@ pub(crate) struct Here {
     pub k: f64,
 }
 
+// unlike plane::unit: the length (hypot) is taken as at least guard.division.solids_at, so zero gives zero.
 fn unit2(v: P2) -> P2 {
-    let l = v[0].hypot(v[1]).max(num!(guard.division.solids_at));
+    let l = plane::len(v).max(num!(guard.division.solids_at));
     [v[0] / l, v[1] / l]
 }
 
 fn speed(s: &Span, t: f64) -> f64 {
     let d = s.jet(t)[1];
-    d[0].hypot(d[1])
+    plane::len(d)
 }
 
 fn stretch(s: &Span, a: f64, b: f64, rule: &[(f64, f64)]) -> f64 {
@@ -123,6 +125,19 @@ impl Meter {
     }
 }
 
+/// a side as spans
+pub(crate) fn spans_of(p: &Part) -> Vec<Span> {
+    match &p.kind {
+        Kind::Line => vec![Span::line(p.from, p.to)],
+        Kind::Curve(s) => s.spans.clone(),
+        Kind::Arc(c, ccw) => {
+            let (s, r) = sweep_of(p, *c, *ccw);
+            let t = (p.from[1] - c[1]).atan2(p.from[0] - c[0]);
+            if *ccw { Span::ellipse(*c, [r, 0.0], [0.0, r], t, t + s) } else { Span::ellipse(*c, [r, 0.0], [0.0, -r], -t, -t + s) }
+        }
+    }
+}
+
 /// the sweep of an arc, above 0, and its radius
 pub(crate) fn sweep_of(p: &Part, c: P2, ccw: bool) -> (f64, f64) {
     (crate::arcs::Arc2::new(p.from, p.to, c, ccw).dth.abs(), 0.5 * (dist(c, p.from) + dist(c, p.to)))
@@ -152,7 +167,7 @@ fn way_at(s: &Span, t: f64) -> P2 {
 
 fn here(p: &Part, m: &Option<Meter>, f: f64, rule: &[(f64, f64)]) -> Here {
     match &p.kind {
-        Kind::Line => Here { p: std::array::from_fn(|i| p.from[i] + f * (p.to[i] - p.from[i])), t: unit2([p.to[0] - p.from[0], p.to[1] - p.from[1]]), k: 0.0 },
+        Kind::Line => Here { p: plane::mix(p.from, p.to, f), t: unit2([p.to[0] - p.from[0], p.to[1] - p.from[1]]), k: 0.0 },
         Kind::Arc(c, ccw) => {
             let (s, r) = sweep_of(p, *c, *ccw);
             let sign = if *ccw { 1.0 } else { -1.0 };
@@ -243,7 +258,7 @@ impl Ring {
         for i in 0..n {
             let (a, b) = (&parts[(i + n - 1) % n], &parts[i]);
             let (s, t) = (here(a, &meters[(i + n - 1) % n], 1.0, &rule).t, here(b, &meters[i], 0.0, &rule).t);
-            let turn = (s[0] * t[1] - s[1] * t[0]).atan2(s[0] * t[0] + s[1] * t[1]);
+            let turn = (plane::cross(s, t)).atan2(plane::dot(s, t));
             let one = turn.abs() <= num!(angle.same_direction.solids_smooth)
                 && match (&a.kind, &b.kind) {
                     (Kind::Line, Kind::Line) => true,
@@ -382,7 +397,7 @@ pub(crate) fn boxes(r: &mut [Ring]) {
         // (the axis before, laid into this plane; where it stands square to it, the axis of the plane)
         let d = dot3(e, s.n);
         let v: Vec3 = std::array::from_fn(|i| e[i] - d * s.n[i]);
-        let l = dot3(v, v).sqrt();
+        let l = space::len(v);
         e = if l > num!(guard.direction.solids_boxes) { v.map(|x| x / l) } else { s.x };
         s.e = [e, cross3(s.n, e)];
         let n = 24 * s.parts.len().max(int!(samples.grid.solids_least));

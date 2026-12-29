@@ -23,7 +23,7 @@ kernel/fillet_general_fit.rs 0.1 0.25 0.3  # places
 kernel/local_curve.rs 0.25  # quarters
 kernel/local_trace.rs 0.25 0.37  # places
 kernel/loft_match.rs 0.382  # golden section
-kernel/round_arr.rs 0.371*2  # a place
+kernel/round_arr.rs 0.371  # a place
 kernel/span.rs 0.25  # quarters
 kernel/spline.rs 0.25  # quarters
 kernel/spline_face.rs 0.25*2  # quarters

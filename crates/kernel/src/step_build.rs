@@ -8,6 +8,7 @@ use crate::model::*;
 use crate::p21::Val;
 use crate::step_read::{Rd, StepRefusal};
 use std::collections::{HashMap, HashSet};
+use crate::space;
 
 /// a solid read from the file, before it is placed
 pub(crate) struct Built {
@@ -185,7 +186,7 @@ fn attach_meets(body: &mut Body, tol: f64) {
                 let p = at(t).0;
                 ready.near(p).is_some_and(|q| {
                     let d = sub3(q, p);
-                    dot3(d, d).sqrt() <= tol
+                    space::len(d) <= tol
                 })
             });
             if holds {
@@ -200,7 +201,7 @@ fn attach_meets(body: &mut Body, tol: f64) {
 fn line_gap(p: Vec3, o: Vec3, d: Vec3) -> f64 {
     let v = sub3(p, o);
     let c = cross3(v, d);
-    dot3(c, c).sqrt()
+    space::len(c)
 }
 
 // distance of p from the circle of centre c, unit axis a, radius r
@@ -370,7 +371,7 @@ impl<'a, 'b> Build<'a, 'b> {
         let at = c.ready();
         let off = |t: f64, p: Vec3| {
             let d = sub3(at(t).0, p);
-            dot3(d, d).sqrt()
+            space::len(d)
         };
         let (a, b) = (self.body.pos(v.0), self.body.pos(v.1));
         let pick = |t: f64, p: Vec3| if off(t, p) <= self.tol { (t, off(t, p)) } else { c.nearest(p) };
@@ -500,7 +501,7 @@ impl<'a, 'b> Build<'a, 'b> {
                 };
                 let apex = crate::measure::cone_apex(*origin, *axis, *radius, *half_angle);
                 let d = sub3(pt, apex);
-                self.tip_gap = self.tip_gap.max(dot3(d, d).sqrt());
+                self.tip_gap = self.tip_gap.max(space::len(d));
                 continue;
             }
             loops.push(l);
@@ -612,12 +613,12 @@ impl<'a, 'b> Build<'a, 'b> {
         let at = |v: f64| -> Vec3 { std::array::from_fn(|i| o[i] + (major + minor * v.cos()) * x[i] + minor * v.sin() * z[i]) };
         // turning about it leads from x to z
         let round = cross3(x, z);
-        let center = std::array::from_fn(|i| o[i] + major * x[i]);
+        let center = space::along(o, x, major);
         let mut edges = Vec::new();
         if let Some(v) = crate::sphere_torus::tip_angle(major, minor) {
             // tip to tip; exactly on the axis
             let h = minor * v.sin();
-            let (a, b) = (std::array::from_fn(|i| o[i] - h * z[i]), std::array::from_fn(|i| o[i] + h * z[i]));
+            let (a, b) = (std::array::from_fn(|i| o[i] - h * z[i]), space::along(o, z, h));
             let (from, to) = (self.body.push_vertex(a), self.body.push_vertex(b));
             edges.push(Edge::Arc { from, to, center, axis: round, radius: minor });
         } else {

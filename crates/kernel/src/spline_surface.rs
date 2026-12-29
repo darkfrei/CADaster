@@ -6,6 +6,7 @@
 use crate::geom::{cross3, dot3, sub3};
 use crate::model::Vec3;
 use std::cell::Cell;
+use crate::plane;
 
 /// a B-spline surface: `points[i * nv + j]` is the control point i along u, j along v; knots and
 /// multiplicities as in `SplineCurve`, one set each way; `weights` (all > 0, in the order of the
@@ -558,7 +559,7 @@ impl<'a> Patch<'a> {
                 let n = self.jet(t);
                 let d = dot3(sub3(n.p, p), sub3(n.p, p));
                 if d <= best {
-                    let small = moved[0] * self.size[0] + moved[1] * self.size[1] < num!(iterate.residual.fillet) * (self.size[0] + self.size[1]);
+                    let small = plane::dot(moved, self.size) < num!(iterate.residual.fillet) * (self.size[0] + self.size[1]);
                     q = t;
                     j = n;
                     done = small || (best - d <= num!(square.zero.folded) && moved[0].max(moved[1]) < num!(iterate.param_still.spline));

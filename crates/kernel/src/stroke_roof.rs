@@ -13,12 +13,10 @@ use crate::outline_offset::Piece;
 use crate::ridge::Ridged;
 use crate::stroke_net::{cross, dot, len, strokes_of, sub, Net, Wall};
 use std::f64::consts::{FRAC_PI_4, PI, TAU};
+use crate::space::lift as up;
+use crate::space;
 
 type P2 = [f64; 2];
-
-fn up(p: P2, z: f64) -> Vec3 {
-    [p[0], p[1], z]
-}
 
 /// an edge as the face of a wall walks along it: the way it takes at its beginning and at its end, seen from above
 #[derive(Clone, Copy)]
@@ -71,7 +69,7 @@ fn section(net: &Net, walls: &[Wall], rho: f64) -> Option<Vec<Ring>> {
             from = u;
             // nothing drawn is nearer than the pen reaches; and no other wall lies on this one
             let m = q.at(0.5);
-            if net.off(m) >= rho - num!(length.contact.offset) && !kept.iter().any(|k| len(sub(k.1.at(0.5), m)) <= near && k.1.way(0.5)[0] * q.way(0.5)[0] + k.1.way(0.5)[1] * q.way(0.5)[1] > 0.0) {
+            if net.off(m) >= rho - num!(length.contact.offset) && !kept.iter().any(|k| len(sub(k.1.at(0.5), m)) <= near && dot(k.1.way(0.5), q.way(0.5)) > 0.0) {
                 kept.push((*id, q));
             }
         }
@@ -404,7 +402,7 @@ impl Roof<'_> {
             (None, Some((e, t, u))) => {
                 let (r0, t0) = (r + s * whole, t + u * whole);
                 let n = [2.0 * (e[0] - c[0]), 2.0 * (e[1] - c[1]), 2.0 * k * (r0 * s - t0 * u)];
-                let l = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
+                let l = space::len(n);
                 if l <= num!(length.zero_edge.boolean) { return None }
                 (ends[0], n.map(|v| v / l))
             }

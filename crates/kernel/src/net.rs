@@ -2,6 +2,7 @@
 //! What is computed is exact for the triangles; how near they are to what they were made of is not known here.
 use crate::model::Vec3;
 use std::collections::HashMap;
+use crate::space;
 
 /// triangles over common points; the corners run counter-clockwise seen from outside
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -58,7 +59,7 @@ impl Net {
     }
 
     pub fn area(&self) -> f64 {
-        (0..self.triangles.len()).map(|t| self.corners(t)).map(|[a, b, c]| { let n = cross(sub(b, a), sub(c, a)); dot(n, n).sqrt() / 2.0 }).sum()
+        (0..self.triangles.len()).map(|t| self.corners(t)).map(|[a, b, c]| { let n = space::tri_normal(a, b, c); space::len(n) / 2.0 }).sum()
     }
 
     /// the volume the triangles go round; it means something only for a closed net (`open_sides` 0)

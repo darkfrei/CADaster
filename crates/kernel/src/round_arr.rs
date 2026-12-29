@@ -10,6 +10,7 @@ use crate::refusal::Refusal;
 use crate::round_geo::*;
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
+use crate::plane;
 
 pub struct Piece {
     pub loops: Vec<Vec<Use>>,
@@ -249,7 +250,7 @@ pub(crate) fn has_sample(polys: &[&Poly], period: Option<f64>) -> bool {
 fn probe(p: &Poly, i: usize) -> [f64; 2] {
     let n = p.pts.len();
     let (a, b) = (p.pts[i % n], p.pts[(i + 1) % n]);
-    [a[0] + 0.371 * (b[0] - a[0]), a[1] + 0.371 * (b[1] - a[1])]
+    plane::mix(a, b, 0.371)
 }
 
 struct Region {
@@ -393,7 +394,7 @@ fn bend(geo: &Geo, surf: &Surf, (s, back): (Seg, bool)) -> Option<f64> {
         Curve::Conic { c, .. } => {
             let (p, t) = if back { (geo.p(s.b), geo.tan_end(s)) } else { (geo.p(s.a), geo.tan_start(s)) };
             let (d, w) = (surf.dir(p, t), surf.dir(p, sub3(*c, p)));
-            let l = (d[0] * d[0] + d[1] * d[1]).sqrt();
+            let l = plane::dot(d, d).sqrt();
             let k = cross2(d, w) / (l * l * l);
             Some(if back { -k } else { k })
         }
@@ -455,12 +456,12 @@ pub fn arrange(geo: &Geo, f: &RFace, segs: &[Seg]) -> Result<Vec<Piece>, Refusal
             }
             let j = (i + 1) % n;
             let (da, db) = (dir(&l[i]), dir(&l[j]));
-            let (la, lb) = ((da[0] * da[0] + da[1] * da[1]).sqrt(), (db[0] * db[0] + db[1] * db[1]).sqrt());
+            let (la, lb) = (plane::dot(da, da).sqrt(), plane::dot(db, db).sqrt());
             if la < num!(length.zero_edge.solids_way) || lb < num!(length.zero_edge.solids_way) {
                 return Err(crate::refusal::trace(Refusal::Touching, file!(), line!()));
             }
             // (with two segments only, a cusp of the outline: no order to decide)
-            let same = cross2(da, db).abs() < num!(angle.parallel.fillet) * la * lb && da[0] * db[0] + da[1] * db[1] > 0.0;
+            let same = cross2(da, db).abs() < num!(angle.parallel.fillet) * la * lb && plane::dot(da, db) > 0.0;
             if same && (n > 2 || !f.eased) {
                 // two that leave the vertex the same way (a cut along the touch line of a round): the
                 // one that turns more to the left comes later. Three such are not put in order

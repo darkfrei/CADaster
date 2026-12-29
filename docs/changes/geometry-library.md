@@ -259,3 +259,136 @@ longer has its own `frame` (it uses the one of sphere_torus, whose entry stays).
   `pub use geom::{cross3, dot3, sub3};` in lib.rs works unchanged. If another work edited geom.rs, its additions have
   to go into plane.rs / space.rs.
 - tools/work/RULES.md has the new rule 11; `tools/work/changed.sh` does not list it (it leaves out every RULES.md).
+
+# Second part: the rest inside the kernel (work "geo2")
+
+No result of the kernel changes. Nothing outside `crates/kernel` changed (except these notes).
+
+## New names
+| name | what it is | replaces |
+|---|---|---|
+| `space::angle(a, b)` | the angle between two directions | boolean_any_trim `between` (still passes it on under that name), fillet_general_path `angle` |
+| `space::lift(p, z)` | a point of the plane at a height | lean, ridge, stroke_roof `up` |
+| `space::boxes_apart(a, b, m)` | more than m between two boxes, corners by reference | boolean_any `boxes_apart` (passes it on); boxes `apart` (`Box3`) is now a one-line adapter to it |
+| `space::mix` | now `mix<const N: usize>`: any count of numbers | boxes `mixed` (four numbers) |
+| `union_find::root_halving` | root in a parent list, shortens the way (crate only, new file) | 6 copies: boolean_any, boolean_asm x2, boolean_touch, folded_build, mesh |
+| `union_find::root_walk` | the same, list left as it is (crate only) | 2 copies: boolean_any, boolean_touch |
+| `model::loops_of(f)` | outer loop, then inner loops of a face (crate only) | boolean_many `loops`, defeature (passes it on), regular_mesh |
+| `model::plane_face(origin, normal)` | an empty plane face turned outwards (crate only) | feature, prism, taper (passes it on), twist |
+| `Around::faces_at(v)` (fillet_chain.rs) | the faces at a vertex | the method `round` of defeature_move and offset_body |
+| `loft_match::spans_of(p)` | a side of an outline as spans (beside `sweep_of`) | loft, sweep |
+
+Choices:
+- `boxes_apart` / `apart`: ONE body in `space`; `apart` stays as the adapter because its callers hold `Box3`.
+- `mixed` / `mix`: one generic form, plainly simpler.
+- Homes of the rest: union-find belongs to no one file (boolean engine, sheets, mesh), so a small file of its own;
+  loops and plane face are about `Face`, so model.rs; faces at a vertex is a question to `Around`.
+- Existing homes that stayed: `locate::loop_dist` (chamfer's `loop_dist_xy` is gone), `step::real` (step_many uses
+  it), `fillet::insert_use` (fillet_general_lay uses it).
+- boolean_arr `in_poly` became the same as `plane::point_in_poly` after point 3 and now passes that on.
+
+## The guarded forms of `unit` (left: no two are the same)
+| file, function | zero length gives | threshold | arithmetic |
+|---|---|---|---|
+| folded `unit` | the vector itself | not `l > 0` | times 1/l |
+| boolean_pool `unit3` | `None` | not (finite and `l > 0`) | times 1/l |
+| normals `unit` | `None` | not `l > guard.direction.solids` (finiteness not asked) | divides by l |
+| step_read `unit3` | `None` | not `l > guard.direction.solids`, or not finite | divides by l |
+| sweep_path `unit` | zero (length raised to the guard) | `guard.division.solids_at` | divides |
+| loft_match `unit2` (plane) | zero (length raised to the guard) | `guard.division.solids_at` | `hypot`, divides |
+| drill `unit3` (also listed) | NaN | none | times 1/l |
+
+Each has a comment line saying how it differs from `space::unit` / `plane::unit`.
+
+## Inline pieces replaced (368)
+Same operations in the same order. Checked: the compiler for the types; for all but the three `crosses_ray` a
+script wrote every new call out by the library's formula and compared it with the old text (the only differences:
+the closure's variable name in two `from_fn`, and its own misreading of `.sqrt()` in the 16 pieces under a root).
+
+| now | count | files (times) |
+|---|---|---|
+| plane::along | 12 | arcs 2, bent 2, boolean_arr, chamfer, curved, twist 5 |
+| plane::cross | 43 | bent, boolean_any_trim, boolean_asm, boolean_touch 4, chamfer, curved 4, even_fill, fillet, folded_flat, loft_match, mesh_any 3, patch_mesh 3, revolve 2, round_geo, section_curve 2, spline_face, sweep, teeth, tray, triangulate, twist 10, two_spirals |
+| plane::crosses_ray | 3 | boolean_arr, boolean_pool, mesh_any |
+| plane::dist | 8 | boolean_arr, drill, mesh_any 2, round_measure 4 |
+| plane::dot | 58 | arcs 5, bent 3, boolean_any_trim, boolean_arr 3, boolean_touch 4, chamfer, curved, even_fill 2, folded_flat 2, folded_tabs 2, loft_match, mesh_any 6, revolve 2, round_arr, round_measure, section_curve 3, spline_surface, stroke_roof, taper, teeth 4, tray, triangulate, twist 6, two_spirals 3, vase_mesh 2 |
+| plane::dot (under a `sqrt`) | 16 | bent, boolean_arr 4, chamfer, chart, folded_flat 2, prism, round_arr 3, taper, triangulate 2 |
+| plane::len | 64 | boolean_any 2, boolean_any_trim, boolean_saddle, boolean_touch 2, cdt 2, chart 3, curved 7, defeature_move 2, even_fill 3, fillet_ring 4, loft_match 2, mesh_any 3, mesh_spline, regular_mesh 2, revolve 4, screw, section_curve 2, step, sweep 2, tray 2, twist 8, two_spirals 4, vase_mesh 5 |
+| plane::mix | 5 | boolean_touch 2, loft_match, round_arr, sweep |
+| plane::orient | 10 | boolean_any, boolean_proof, defeature_move, folded_clear, local_out, mesh_any, recognise, round_measure 3 |
+| space::along | 20 | lean, local_out, measure 5, measure_closed, mesh_curved 2, regular_mesh 2, regular_soup 2, sphere_torus, step_build 2, step_many 3 |
+| space::cross | 1 | fastener |
+| space::dot | 3 | chamfer, fastener 2 |
+| space::len | 2 | ridge, stroke_roof |
+| space::len (from `dot(x, x).sqrt()`) | 57 | boxes 2, chart 4, even_fill 3, lean 4, loft_match, measure, measure_checked 8, mesh 6, mesh_any, mesh_curved, mesh_spline, mirror, net, net_tree 3, round_measure 2, screw, spline 4, step 7, step_build 4, step_many, step_read |
+| space::mix | 10 | chamfer_edges 2, clear, defeature_way, fillet_ring, lean, ridge, screw, twist, vase_mesh |
+| space::tri_normal | 56 | boolean_any 3, boolean_behind, boolean_proof 3, defeature 3, defeature_move, even_fill, folded_clash_cv 2, local 2, local_out, loft 2, measure, measure_closed, mesh 3, mesh_any 2, net, net_tree 5, patch_mesh 2, recognise 6, regular_mesh 6, regular_soup 3, round_measure, step_many, step_swept, sweep, sweep_path 2, tray_edge |
+
+## Inline pieces left, and why
+- 3D or 4-number vectors of which only x, y (or a pair) are used: the plane function takes `[f64; 2]`, and building
+  one would be new code. boolean_any.rs 79 (also the `from - to` form on that line), boxes.rs 105, drill.rs 42,
+  normals.rs 140, regular_soup.rs 72, 126, 133, screw.rs 62, 91, 110, 111, 259, 309, section_curve.rs 280,
+  step.rs 357, 358, teeth.rs 564, 568, 608, 1037, twist.rs 970, 1150, 1198, 1579, two_spirals.rs 91.
+- A number added BEFORE the sum (`1.0 + a0*b0 + a1*b1` adds in another order than `1.0 + dot`): taper.rs 77,
+  twist.rs 679.
+- Point inside an outline with the division first (`/ dy * dx`, `plane::crosses_ray` multiplies first):
+  defeature_move, two_spirals, vase_mesh.
+- Factors or terms in another order than the library (same value by commutation in places, but not sign for sign):
+  net_tree `on` and outline_offset `on` (`a + b * k`), regular_soup `p + (q - p) * x`, section_curve
+  `d[1]*t[0] - d[0]*t[1]`, vase_mesh `way[1]*up[0] - way[0]*up[1]`, mesh.rs `(b - a) * k / cuts`, `from_fn` with
+  `v[i] - h * z[i]` (a minus, not `along`) or with two or more directions added.
+- `add`, `sub`, `scale` written out as arrays: not on the lists of part one, not looked for systematically, not replaced.
+- Line numbers above are those of the finished tree. The search finds plain forms only: a lower bound.
+
+## The other two lists as they are now
+Near copies, still there: the guarded `unit` forms above; chamfer `dot3_` (now calls `space::dot`); teeth
+`angle_of`; regular_mesh `far`; net_tree / outline_offset `on`; step_build `scale`; mirror `neg`; the point-inside
+tests of mesh_curved, mesh_any, vase_mesh, regular_mesh; `area2` / `shoelace`; `dist2seg` / `seg_dist`; cdt
+`orient`; the `frame` / `plane_basis` family; `mid3` / `mid` / `between3`; round_pair `boxes_apart` (of two faces);
+curved `up` (height 0); the HashMap union-finds of boolean_arr and round_arr (the one pair levels.py still reports;
+same once names are put aside, not exact) and the one of step_place; the closure `root` in measure.rs.
+Not touched as the brief says: the large copies of the booleans, of the STEP check and of the STEP reader.
+
+Exact groups left (dups.py, 8 tokens): none in crates/kernel.
+
+## The counters
+`tools/work/dups.py`, program code, exact bodies, threshold 8 tokens:
+| | groups | functions too many | lines |
+|---|---|---|---|
+| crates/kernel before | 13 | 21 | 124 |
+| crates/kernel after | 0 | 0 | 0 |
+| all crates before | 60 | 143 | 557 |
+| all crates after | 48 | 123 | 436 |
+
+`tools/work/levels.py crates/kernel`:
+| | before | after |
+|---|---|---|
+| exact copies (>= 12 tokens), extra functions | 21 | 0 |
+| copies once names are put aside, extra functions | 21 | 1 |
+| pieces of 28+ tokens in 4+ functions: functions | 555 | 523 |
+| tokens in them | 36468 of 766897 (4.8%) | 31998 of 762470 (4.2%) |
+
+## For the app part: what the app writes again (not touched)
+Besides the list of part one:
+- `space::angle`: app/src/measure.rs
+- `union_find::root_halving` (crate only now): app/src/regions.rs (`top`)
+- `space::boxes_apart` with margin 0: app/src/combining.rs
+- `space::lift` written inline: app/src/handle.rs, app/src/addons/sheet/panel.rs
+- `loops_of` written inline: app/src/seams.rs, model.rs, fillet.rs, doc_lean.rs, doc_regions.rs, deleting.rs,
+  addons/gears/body.rs
+These are searched by pattern and by equal token rows: a lower bound. crates/sketch and crates/thumbs: none found.
+`union_find`, `loops_of`, `plane_face` would have to become public for the app to use them.
+
+## Tests
+`crates/kernel`, all tests (`--profile work`, ignored ones not run): 68 groups. Before: 648 passed, 0 failed, 20
+ignored. After: 650 passed, 1 failed (bare_numbers: round_arr's 0.371 now stands once, inside `plane::mix`; its
+entry in `tests/bare_numbers.allow` was shortened from `0.371*2` to `0.371`), 20 ignored; that test run again
+afterwards: 2 passed. The 3 more are the examples of the new functions.
+
+## For the merge
+- crates/kernel/src: the changed files (tools/work/changed.sh) and the new union_find.rs (`mod union_find;` in lib.rs).
+- crates/kernel/tests/bare_numbers.allow: one entry shortened.
+- docs/changes/geometry-library.md.
+
+`crates/app`: `cargo check --profile work` passes (24 warnings; not compared with a check of the untouched tree).
+Kernel warnings of the test build are those of the start (unused imports that the replacements left were removed).

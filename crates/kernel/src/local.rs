@@ -28,6 +28,7 @@ use crate::round_geo::*;
 use crate::round_pair::{clip_same, relation, section, Rel};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
+use crate::space;
 
 /// where a face, edge or vertex of a changed body comes from. `old` counts in the body that was
 /// changed, `tool` in the other one. Several with the same `Old` (or `Tool`) are the pieces of one.
@@ -334,7 +335,7 @@ impl<'a> Side<'a> {
             .iter()
             .map(|&t| {
                 let [a, b, c] = self.tri(t);
-                let n = cross3(sub3(b, a), sub3(c, a));
+                let n = space::tri_normal(a, b, c);
                 (len3(n), unit3(n).unwrap_or([0.0; 3]))
             })
             .collect();
@@ -349,7 +350,7 @@ impl<'a> Side<'a> {
             .iter()
             .map(|&t| {
                 let [a, b, c] = self.tri(t);
-                (len3(cross3(sub3(b, a), sub3(c, a))), scale3(add3(add3(a, b), c), 1.0 / 3.0))
+                (len3(space::tri_normal(a, b, c)), scale3(add3(add3(a, b), c), 1.0 / 3.0))
             })
             .collect();
         l.sort_by(|a, b| b.0.total_cmp(&a.0));

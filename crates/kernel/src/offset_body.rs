@@ -115,13 +115,6 @@ impl<'a> Work<'a> {
         if self.by[f] == 0.0 || k == 0.0 { Some(self.b.faces[f].surface.clone()) } else { surface_off(&self.b.faces[f], self.by[f] * k) }
     }
 
-    fn round(&self, v: usize) -> Vec<usize> {
-        let mut f: Vec<usize> = self.at.at[v].iter().flat_map(|e| self.at.uses[e.0 as usize]).flatten().map(|f| f.0 as usize).collect();
-        f.sort_unstable();
-        f.dedup();
-        f
-    }
-
     // a smooth edge gone along the normal; its ends keep their numbers
     fn beside(&self, e: usize) -> Option<Edge> {
         let [f, _] = self.sides(e)?;
@@ -149,7 +142,7 @@ impl<'a> Work<'a> {
 
     fn corner(&self, v: usize) -> Result<Vec3, Fault> {
         let p = self.b.vertices[v];
-        let round = self.round(v);
+        let round = self.at.faces_at(v);
         if round.iter().all(|f| self.by[*f] == 0.0) {
             return Ok(p);
         }

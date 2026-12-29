@@ -12,6 +12,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::f64::consts::TAU;
 use std::rc::Rc;
+use crate::plane;
 
 /// largest distance between a curve and the polyline that stands for it in decisions
 #[allow(dead_code)] pub const SAG: f64 = crate::numbers::DEFAULT.length.contact.round_sag;
@@ -609,7 +610,7 @@ impl Poly {
         let mut s = 0.0;
         for i in 0..n {
             let (a, b) = (self.pts[i], self.pts[(i + 1) % n]);
-            s += a[0] * b[1] - a[1] * b[0];
+            s += plane::cross(a, b);
         }
         0.5 * s
     }

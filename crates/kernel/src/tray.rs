@@ -8,6 +8,7 @@ use crate::refusal::Refusal;
 use crate::validate::{finite, validate};
 use std::collections::HashMap;
 use std::f64::consts::PI;
+use crate::plane;
 
 #[allow(dead_code)] const EPS: f64 = crate::numbers::DEFAULT.length.lies_on.folded_eps;
 
@@ -104,8 +105,8 @@ fn merge_lines(g: Vec<Seg>) -> Vec<Seg> {
             return false;
         }
         let (d, e) = (dir(a), dir(b));
-        let (la, lb) = (d[0].hypot(d[1]), e[0].hypot(e[1]));
-        (d[0] * e[1] - d[1] * e[0]).abs() <= num!(angle.parallel.round) * la * lb && d[0] * e[0] + d[1] * e[1] > 0.0
+        let (la, lb) = (plane::len(d), plane::len(e));
+        (plane::cross(d, e)).abs() <= num!(angle.parallel.round) * la * lb && plane::dot(d, e) > 0.0
     };
     let Some(start) = (0..n).find(|&i| !joins(&g[(i + n - 1) % n], &g[i])) else { return g };
     let mut out: Vec<Seg> = Vec::new();

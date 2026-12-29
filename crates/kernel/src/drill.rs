@@ -15,7 +15,9 @@ use crate::model::*;
 #[allow(dead_code)] pub(crate) const LIMIT: f64 = crate::numbers::DEFAULT.limit.largest_size.solids_limit;
 
 pub(crate) use crate::space::{add as add3, scale as scale3, len as norm3};
+use crate::plane;
 
+// unlike space::unit: multiplies by 1/length in place of dividing (the last bit can differ); no guard either.
 pub(crate) fn unit3(a: Vec3) -> Vec3 {
     scale3(a, 1.0 / norm3(a))
 }
@@ -52,7 +54,7 @@ pub(crate) fn plan_ellipse_dist(c: Vec3, major: Vec3, minor: Vec3, q: [f64; 2]) 
     let at = |t: f64| {
         let (s, k) = t.sin_cos();
         let p = [c[0] + major[0] * k + minor[0] * s, c[1] + major[1] * k + minor[1] * s];
-        ((p[0] - q[0]).powi(2) + (p[1] - q[1]).powi(2)).sqrt()
+        plane::dist(p, q)
     };
     let n = 720;
     let step = std::f64::consts::TAU / n as f64;

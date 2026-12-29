@@ -11,6 +11,7 @@
 use crate::mesh::Mesh;
 use crate::refusal::Refusal;
 use std::f64::consts::{PI, TAU};
+use crate::space;
 
 /// a thread around the Z axis
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -425,11 +426,11 @@ fn verify(m: &Mesh) -> Result<(), Refusal> {
         }
         let (a, b, c) = (m.points[t[0] as usize], m.points[t[1] as usize], m.points[t[2] as usize]);
         let (u, v) = ([b[0] - a[0], b[1] - a[1], b[2] - a[2]], [c[0] - a[0], c[1] - a[1], c[2] - a[2]]);
-        let n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
-        if !(n[0] * n[0] + n[1] * n[1] + n[2] * n[2] > 0.0) {
+        let n = space::cross(u, v);
+        if !(space::dot(n, n) > 0.0) {
             return Err(Refusal::BrokenModel);
         }
-        vol += (a[0] * n[0] + a[1] * n[1] + a[2] * n[2]) / 6.0;
+        vol += (space::dot(a, n)) / 6.0;
         for k in 0..3 {
             let (p, q) = (t[k] as u64, t[(k + 1) % 3] as u64);
             if p == q {

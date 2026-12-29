@@ -7,8 +7,9 @@
 // No flat chart is needed (a ball, a ring, a face round its axis are all the same here); only the places of the net are numbers
 // of the surface (`Grid`).
 
-use crate::geom::{cross3, dot3, sub3};
+use crate::geom::{dot3, sub3};
 use std::collections::HashSet;
+use crate::{plane, space};
 
 pub(crate) type V3 = [f64; 3];
 
@@ -195,7 +196,7 @@ impl<'a> Work<'a> {
     }
 
     fn faces_at(&self, p: [V3; 3], v: [u32; 3]) -> bool {
-        let n = cross3(sub3(p[1], p[0]), sub3(p[2], p[0]));
+        let n = space::tri_normal(p[0], p[1], p[2]);
         let [a, b, c] = v.map(|k| self.n[k as usize]);
         let s = [a[0] + b[0] + c[0], a[1] + b[1] + c[1], a[2] + b[2] + c[2]];
         dot3(n, s) > num!(angle.limit.mesh_faces_at) * len(n) * len(s)
@@ -369,7 +370,7 @@ impl<'a> Work<'a> {
             let v = self.tri[t as usize];
             let p = v.map(|k| self.p[k as usize]);
             let size = v.iter().map(|k| self.h[*k as usize].h).sum::<f64>() / 3.0;
-            let a = 0.5 * len(cross3(sub3(p[1], p[0]), sub3(p[2], p[0]))) / (size * size);
+            let a = 0.5 * len(space::tri_normal(p[0], p[1], p[2])) / (size * size);
             for q in p {
                 sum = std::array::from_fn(|i| sum[i] + a * q[i] / 3.0);
             }
@@ -472,7 +473,7 @@ impl<'a> Work<'a> {
             if (0..2).any(|i| turn[i] > 0.0 && [b[i], c[i], c[i] - b[i]].iter().any(|x| x.abs() > num!(angle.limit.mesh_sow) * turn[i])) {
                 continue;
             }
-            let d = b[0] * c[1] - b[1] * c[0];
+            let d = plane::cross(b, c);
             if !(d.abs() > num!(guard.division.mesh)) {
                 continue;
             }
@@ -495,7 +496,7 @@ impl<'a> Work<'a> {
                     let ij = [i * every, j * every];
                     let q = [0, 1].map(|k| g.at[k] + g.step[k] * ij[k] as f64);
                     let e = [q[0] - a[0], q[1] - a[1]];
-                    let (y, z) = ((e[0] * c[1] - e[1] * c[0]) / d, (b[0] * e[1] - b[1] * e[0]) / d);
+                    let (y, z) = ((plane::cross(e, c)) / d, (plane::cross(b, e)) / d);
                     let w = [1.0 - y - z, y, z];
                     if w.iter().any(|x| *x < -num!(param.range_end.solids)) {
                         continue;

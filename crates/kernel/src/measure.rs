@@ -4,11 +4,12 @@ use crate::geom::{cross3, dot3, sub3};
 use crate::model::*;
 use crate::refusal::Refusal;
 use std::f64::consts::PI;
+use crate::space;
 
 /// the tip of a cone
 pub(crate) fn cone_apex(origin: Vec3, axis: Vec3, radius: f64, half_angle: f64) -> Vec3 {
     let s = -radius / half_angle.tan();
-    [origin[0] + s * axis[0], origin[1] + s * axis[1], origin[2] + s * axis[2]]
+    space::along(origin, axis, s)
 }
 
 impl Body {
@@ -139,7 +140,7 @@ impl Body {
     fn edge_cross(&self, e: EdgeId, rev: bool, p0: Vec3) -> Vec3 {
         let sign = if rev { -1.0 } else { 1.0 };
         let v = match &self.edges[e.0 as usize] {
-            Edge::Line { from, to } => cross3(sub3(self.pos(*from), p0), sub3(self.pos(*to), p0)),
+            Edge::Line { from, to } => space::tri_normal(p0, self.pos(*from), self.pos(*to)),
             Edge::Circle { axis, radius, .. } => {
                 let k = 2.0 * PI * radius * radius;
                 [axis[0] * k, axis[1] * k, axis[2] * k]
@@ -149,7 +150,7 @@ impl Body {
                 let sweep = self.arc_sweep(e);
                 let (q0, q1) = (self.pos(*from), self.pos(*to));
                 let c = cross3(sub3(*center, p0), sub3(q1, q0));
-                std::array::from_fn(|i| c[i] + radius * radius * sweep * axis[i])
+                space::along(c, *axis, radius * radius * sweep)
             }
             // closed: the integral is twice the vector area pi major x minor, whatever p0 is
             Edge::Ellipse { major, minor, .. } => {
@@ -161,7 +162,7 @@ impl Body {
                 let sweep = self.ellipse_arc_range(e).map_or(f64::NAN, |r| r.1);
                 let c = cross3(sub3(*center, p0), sub3(self.pos(*to), self.pos(*from)));
                 let mm = cross3(*major, *minor);
-                std::array::from_fn(|i| c[i] + sweep * mm[i])
+                space::along(c, mm, sweep)
             }
             Edge::Helix { from, angle, rise, .. } => crate::screw::helix_cross(self.pos(*from), *angle, *rise, p0),
             Edge::Spline { .. } => self.spline_cross(e, p0).0,
@@ -173,7 +174,7 @@ impl Body {
                 let dp: Vec3 = std::array::from_fn(|i| f * (t1 * t1 - t0 * t0) * refdir[i] + 2.0 * f * (t1 - t0) * w[i]);
                 let cx = cross3(sub3(*apex, p0), dp);
                 let k = -2.0 * f * f * (t1 * t1 * t1 - t0 * t0 * t0) / 3.0;
-                std::array::from_fn(|i| cx[i] + k * axis[i])
+                space::along(cx, *axis, k)
             }
             Edge::Hyperbola { center, axis, refdir, a, b, .. } => {
                 let (t0, t1) = self.hyperbola_params(e);
@@ -181,7 +182,7 @@ impl Body {
                 // p = C + a cosh t U + b sinh t V, p x p' = C x p' + a b (U x V)
                 let dp: Vec3 = std::array::from_fn(|i| a * (t1.cosh() - t0.cosh()) * refdir[i] + b * (t1.sinh() - t0.sinh()) * w[i]);
                 let cx = cross3(sub3(*center, p0), dp);
-                std::array::from_fn(|i| cx[i] + a * b * (t1 - t0) * axis[i])
+                space::along(cx, *axis, a * b * (t1 - t0))
             }
         };
         [sign * v[0], sign * v[1], sign * v[2]]
@@ -235,7 +236,7 @@ impl Body {
     // the plane (unit normal, centre) of a closed Circle or Ellipse edge
     pub(crate) fn rim_plane(&self, e: EdgeId) -> Option<(Vec3, Vec3)> {
         let unit = |v: Vec3| {
-            let l = dot3(v, v).sqrt();
+            let l = space::len(v);
             [v[0] / l, v[1] / l, v[2] / l]
         };
         match &self.edges[e.0 as usize] {

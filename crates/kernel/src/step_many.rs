@@ -4,9 +4,10 @@
 
 use crate::geom::{cross3, dot3, sub3};
 use crate::model::*;
-use crate::step::{header, Writer};
+use crate::step::{header, real, Writer};
 use std::collections::HashMap;
 use std::fmt::Write as _;
+use crate::space;
 
 /// the bodies as one STEP text (AP214), one solid per body, all in one shape representation
 /// named `name`. A body with several shells is written as a solid with hollows: the shell
@@ -42,7 +43,7 @@ impl Body {
             std::array::from_fn(|i| d[i] - h * z[i])
         };
         let mut pts = self.vertices.clone();
-        let size = l.iter().map(|&(e, _)| flat(self.pos(self.edge_ends(e, false).0))).map(|v| dot3(v, v).sqrt()).fold(num!(length.smallest_size.sheet_app), f64::max);
+        let size = l.iter().map(|&(e, _)| flat(self.pos(self.edge_ends(e, false).0))).map(|v| space::len(v)).fold(num!(length.smallest_size.sheet_app), f64::max);
         let mut turn = 0.0;
         for &(e, r) in l {
             let ids = self.sample_edge(e, &self.edges[e.0 as usize], num!(mesh.heuristic.step_winds) * size, (1, 1), &mut pts);
@@ -81,7 +82,7 @@ impl Body {
         let k = turns.iter().position(|t| *t != 0)?;
         let up = (turns[k] > 0) == f.outward;
         let h = minor * v.sin() * if up { 1.0 } else { -1.0 };
-        let tip = std::array::from_fn(|i| origin[i] + h * axis[i]);
+        let tip = space::along(*origin, *axis, h);
         let &(e, r) = loops[k].first()?;
         let from = self.edge_ends(e, r).0;
         let d = sub3(self.pos(from), *origin);
@@ -90,7 +91,7 @@ impl Body {
         // turning about it leads from x to the axis
         let round = cross3(x, *axis);
         let s = if up { 1.0 } else { -1.0 };
-        Some((k, from, tip, std::array::from_fn(|i| origin[i] + major * x[i]), round.map(|c| s * c)))
+        Some((k, from, tip, space::along(*origin, x, *major), round.map(|c| s * c)))
     }
 
     // a band of a lemon between two rims, no tip in it: without a seam other readers take the
@@ -115,9 +116,9 @@ impl Body {
         if !(dot3(sub3(x, y), sub3(x, y)) < num!(square.zero.step)) {
             return None;
         }
-        let c = std::array::from_fn(|i| origin[i] + major * x[i]);
+        let c = space::along(*origin, x, *major);
         // less than half a turn: a lemon is narrower than its tube
-        let round = cross3(sub3(self.pos(a), c), sub3(self.pos(b), c));
+        let round = space::tri_normal(c, self.pos(a), self.pos(b));
         (dot3(round, round) > 0.0).then(|| (a, b, c, crate::sphere_torus::unit(round)))
     }
 
@@ -190,14 +191,3 @@ fn products(count: &mut usize, name: &str, root: usize, breps: &[usize], unc: f6
     s
 }
 
-// a real number in STEP form, always with a dot
-fn real(v: f64) -> String {
-    let s = format!("{:?}", v);
-    match s.split_once('e') {
-        Some((m, e)) => {
-            let m = if m.contains('.') { m.to_string() } else { format!("{}.0", m) };
-            format!("{}E{}", m, e)
-        }
-        None => s,
-    }
-}

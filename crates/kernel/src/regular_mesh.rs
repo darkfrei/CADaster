@@ -20,6 +20,7 @@ use crate::spline_surface::Patch;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::f64::consts::TAU;
+use crate::{plane, space};
 
 /// what is asked of `mesh_regular`
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -208,7 +209,7 @@ impl<'a> Under<'a> {
             let (k1, k2) = if h >= 0.0 { (h + r, h - r) } else { (h - r, h + r) };
             // the direction (c, s) of k2
             let t = if (xx - k2).abs() > (yy - k2).abs() { [-xy, xx - k2] } else { [yy - k2, -xy] };
-            let m = t[0].hypot(t[1]);
+            let m = plane::len(t);
             if !(m > num!(guard.direction.solids)) {
                 return (k1.abs(), k2.abs(), [0.0; 3]);
             }
@@ -643,10 +644,6 @@ macro_rules! bad {
     };
 }
 
-fn loops_of(f: &Face) -> impl Iterator<Item = &Loop> {
-    std::iter::once(&f.outer).chain(f.inner.iter())
-}
-
 impl<'a> Plan<'a> {
     fn new(b: &'a Body, caps: Caps) -> Result<Plan<'a>, Refusal> {
         let ways: Vec<Way> = (0..b.edges.len()).map(|k| Way::new(b, EdgeId(k as u32)).ok_or_else(|| bad!())).collect::<Result<_, _>>()?;
@@ -717,7 +714,7 @@ impl<'a> Plan<'a> {
             }
             let p = t.map(|k| coarse.points[k as usize]);
             let w = self.caps.of(u.bend(u.foot(p[0], [0.0; 2]).1), u.longer(&self.caps));
-            len(cross3(sub3(p[1], p[0]), sub3(p[2], p[0]))) / (w.h * w.h * w.k)
+            len(space::tri_normal(p[0], p[1], p[2])) / (w.h * w.h * w.k)
         }).sum()
     }
 
@@ -862,7 +859,7 @@ impl<'a> Plan<'a> {
                             let (lj, sj, a, b) = &list[j as usize];
                             let ab = sub3(*b, *a);
                             let t = (dot3(sub3(x.1, *a), ab) / dot3(ab, ab).max(num!(guard.division.mesh))).clamp(0.0, 1.0);
-                            let q: V3 = std::array::from_fn(|i| a[i] + t * ab[i]);
+                            let q: V3 = space::along(*a, ab, t);
                             let d = far(q, x.1);
                             if d >= w || d < num!(length.contact.solids) {
                                 continue;
@@ -1128,7 +1125,7 @@ impl<'a> Plan<'a> {
                         let was = way.clone();
                         for j in 1..last {
                             let d = [was[j + 1][0] - was[j - 1][0], was[j + 1][1] - was[j - 1][1]];
-                            let l = d[0].hypot(d[1]);
+                            let l = plane::len(d);
                             if l > 0.0 {
                                 let hair = -num!(march.nudge.mesh_mesh_face_spline) * u.side / l;
                                 way[j] = [was[j][0] - hair * d[1], was[j][1] + hair * d[0]];
@@ -1443,7 +1440,7 @@ fn pocket(m: &mut Mesh, at: &mut [Vec<u32>], ring: [u32; 3], least: f64) -> Opti
         let [p, q, r] = new.map(|k| m.points[k as usize]);
         let off = |x: V3| {
             // from the triangle itself, near enough: from its plane where that is known, and not out of its reach
-            let n = cross3(sub3(q, p), sub3(r, p));
+            let n = space::tri_normal(p, q, r);
             let l = len(n);
             let long = far(p, q).max(far(q, r)).max(far(r, p));
             if l > num!(relative.degenerate.mesh) * long * long { (dot3(sub3(x, p), n) / l).abs() } else { [(p, q), (q, r), (r, p)].iter().map(|(a, b)| beside(x, *a, *b)).fold(f64::MAX, f64::min) }
@@ -1468,7 +1465,7 @@ fn pocket(m: &mut Mesh, at: &mut [Vec<u32>], ring: [u32; 3], least: f64) -> Opti
 fn beside(x: V3, a: V3, b: V3) -> f64 {
     let d = sub3(b, a);
     let t = (dot3(sub3(x, a), d) / dot3(d, d).max(num!(guard.division.mesh))).clamp(0.0, 1.0);
-    far(x, std::array::from_fn(|i| a[i] + t * d[i]))
+    far(x, space::along(a, d, t))
 }
 
 // sides shorter than `least` become one point, where nothing turns over by it
@@ -1523,7 +1520,7 @@ fn drawn_together(m: &mut Mesh, least: f64) -> usize {
             }
             let n = |t: [u32; 3], m: &Mesh| {
                 let p = t.map(|k| m.points[k as usize]);
-                cross3(sub3(p[1], p[0]), sub3(p[2], p[0]))
+                space::tri_normal(p[0], p[1], p[2])
             };
             let short = |t: [u32; 3], m: &Mesh| (0..3).any(|k| far(m.points[t[k] as usize], m.points[t[(k + 1) % 3] as usize]) < least);
             let turns = at[u as usize].iter().filter(|t| !both.contains(t)).any(|t| {
@@ -1596,7 +1593,7 @@ fn threes_out(m: &mut Mesh, least: f64) -> usize {
             continue;
         }
         let [u, v, w] = new.map(|k| m.points[k as usize]);
-        let n = cross3(sub3(v, u), sub3(w, u));
+        let n = space::tri_normal(u, v, w);
         if (dot3(sub3(m.points[x as usize], u), n) / len(n).max(num!(guard.division.mesh))).abs() > least || at[p as usize].iter().any(|t| { let t = m.triangles[*t as usize]; t.contains(&q) && t.contains(&r) }) {
             continue;
         }
@@ -1629,7 +1626,7 @@ fn caps_turned(m: &mut Mesh, least: f64) -> usize {
         let shape = |t: [u32; 3], m: &Mesh| crate::even_fill::aspect(at(t, m));
         let normal = |t: [u32; 3], m: &Mesh| {
             let p = at(t, m);
-            let n = cross3(sub3(p[1], p[0]), sub3(p[2], p[0]));
+            let n = space::tri_normal(p[0], p[1], p[2]);
             n.map(|x| x / len(n).max(num!(guard.division.mesh)))
         };
         let mut done = 0;
@@ -1696,7 +1693,7 @@ fn spread_out(m: &mut Mesh) {
                 let new = [[c, x, d], [d, b, c]];
                 let normal = |t: [u32; 3]| {
                     let p = t.map(|k| m.points[k as usize]);
-                    let n = cross3(sub3(p[1], p[0]), sub3(p[2], p[0]));
+                    let n = space::tri_normal(p[0], p[1], p[2]);
                     n.map(|v| v / len(n).max(num!(guard.division.mesh)))
                 };
                 let n = normal(t);

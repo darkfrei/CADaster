@@ -18,6 +18,7 @@ pub use crate::space::{add as add3, scale as scale3, len as len3};
 pub fn mid3(a: V3, b: V3) -> V3 {
     scale3(add3(a, b), 0.5)
 }
+// unlike space::unit: None unless the length is finite and over 0; multiplies by 1/length in place of dividing.
 pub fn unit3(a: V3) -> Option<V3> {
     let l = len3(a);
     if l.is_finite() && l > 0.0 {
@@ -180,7 +181,7 @@ impl PFace {
         let mut inside = false;
         for (a, b) in self.edges() {
             let (pa, pb) = (self.uv(pts[a as usize]), self.uv(pts[b as usize]));
-            if (pa[1] > q[1]) != (pb[1] > q[1]) && q[0] < pa[0] + (q[1] - pa[1]) * (pb[0] - pa[0]) / (pb[1] - pa[1]) {
+            if crate::plane::crosses_ray(pa, pb, q) {
                 inside = !inside;
             }
         }

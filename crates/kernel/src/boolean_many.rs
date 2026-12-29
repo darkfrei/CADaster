@@ -33,6 +33,7 @@ use crate::mesh::Mesh;
 use crate::model::*;
 use crate::refusal::Refusal;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
+use crate::model::loops_of as loops;
 
 /// what `cut_all` made
 #[derive(Clone, Debug)]
@@ -170,10 +171,6 @@ pub(crate) fn beside(bodies: &[&Body]) -> (Body, Vec<[usize; 3]>) {
     }
     first.push([all.faces.len(), all.edges.len(), all.vertices.len()]);
     (all, first)
-}
-
-fn loops(f: &Face) -> impl Iterator<Item = &Loop> {
-    std::iter::once(&f.outer).chain(f.inner.iter())
 }
 
 /// Cuts all tools out of a body in one pass, tools that go through each other too: the result of cutting them one after the other. The

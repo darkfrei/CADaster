@@ -1,4 +1,4 @@
-CADaster 0.0.109   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.110   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
@@ -39,6 +39,9 @@ I WANT TO ...                          -> READ
   write a project as code, parameters  -> New in 0.0.99 (CADaster Code)
   watch a lesson, record a video      -> New in 0.0.105 (a show)
   pictures of parts, an atlas          -> guides\pictures.md ; New in 0.0.96 (pictures)
+
+New in 0.0.110: nothing to see: the second part of the shared geometry library inside the kernel. No exact copy of a
+  function is left in the kernel; 368 places where a helper was written out by hand now call it. No result changed.
 
 New in 0.0.109: the ribbon: one height, tabs in several rows, the same pictures in both sets
   Height     The ribbon is as high in the set direct as in the set default: switching sets no longer moves the view.

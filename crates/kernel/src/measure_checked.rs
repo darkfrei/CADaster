@@ -12,6 +12,7 @@ use std::collections::HashMap;
 use std::f64::consts::TAU;
 
 use crate::space::unit;
+use crate::space;
 
 // the value alone, when its error estimate is small enough to leave it out
 fn sharp(m: Measured) -> Result<f64, Refusal> {
@@ -345,7 +346,7 @@ impl Body {
 
     // those of one face, added to `area` and `reach`
     fn slits_into(&self, f: &Face, c: Vec3, (area, reach): &mut (f64, f64)) {
-        let far = |p: Vec3| dot3(sub3(p, c), sub3(p, c)).sqrt();
+        let far = |p: Vec3| space::len(sub3(p, c));
         if matches!(f.surface, Surface::Screw { .. }) {
             return;
         }
@@ -370,7 +371,7 @@ impl Body {
             let length: f64 = match &self.edges[e.0 as usize] {
                 Edge::Circle { radius, .. } => TAU * radius,
                 Edge::Arc { radius, .. } => radius * self.arc_sweep(e),
-                _ => ps.windows(2).map(|w| dot3(sub3(w[1], w[0]), sub3(w[1], w[0])).sqrt()).sum(),
+                _ => ps.windows(2).map(|w| space::len(sub3(w[1], w[0]))).sum(),
             };
             *reach = ps.iter().map(|p| far(*p)).fold(*reach, f64::max);
             *area += gap * length;
@@ -410,7 +411,7 @@ impl Body {
                 Terms {
                     flux: dot3(d, self.face_vector_area(f)) + radius * radius * s,
                     area: radius * s.abs(),
-                    flux_err: dot3(d, d).sqrt() * va_err + radius * radius * s_err,
+                    flux_err: space::len(d) * va_err + radius * radius * s_err,
                     area_err: radius * s_err,
                 }
             }
@@ -421,7 +422,7 @@ impl Body {
                 if ax == 0.0 || (ax < 0.0) != f.outward {
                     return None;
                 }
-                Terms { flux: dot3(d, va), area: ax.abs() / half_angle.sin(), flux_err: dot3(d, d).sqrt() * va_err, area_err: va_err / half_angle.sin() }
+                Terms { flux: dot3(d, va), area: ax.abs() / half_angle.sin(), flux_err: space::len(d) * va_err, area_err: va_err / half_angle.sin() }
             }
             Surface::Sphere { .. } | Surface::Torus { .. } => {
                 let (flux, area, flux_err, area_err) = self.curved_terms(f, c, va_err)?;
@@ -473,8 +474,8 @@ impl Body {
                     }
                     Edge::Line { .. } => {
                         let d = sub3(self.pos(to), self.pos(from));
-                        let off = dot3(cross3(d, z), cross3(d, z)).sqrt();
-                        if off > num!(length.lies_on.sheet_app) * dot3(d, d).sqrt().max(1.0) {
+                        let off = space::len(cross3(d, z));
+                        if off > num!(length.lies_on.sheet_app) * space::len(d).max(1.0) {
                             // not quite along the axis (within a file's uncertainty): as it runs
                             if off > num!(length.contact.spline_far) {
                                 return None;
@@ -489,7 +490,7 @@ impl Body {
                                     let w: Vec3 = std::array::from_fn(|i| v[i] - h * z[i]);
                                     [-h * dot3(cross3(w, dp), z) / dot3(w, w)]
                                 },
-                                num!(relative.result_check.measure_closed_part) * dot3(sub3(self.pos(from), o), sub3(self.pos(from), o)).sqrt(),
+                                num!(relative.result_check.measure_closed_part) * space::len(sub3(self.pos(from), o)),
                             );
                             s += if rev { -i } else { i };
                             err += e1;
@@ -514,7 +515,7 @@ impl Body {
                     _ => return None,
                 };
                 let nz = dot3(n, z);
-                if nz.abs() < num!(angle.parallel.solids) * dot3(n, n).sqrt() {
+                if nz.abs() < num!(angle.parallel.solids) * space::len(n) {
                     return None;
                 }
                 let (t0, d) = if rev { (theta(self.pos(to)), -dt) } else { (theta(self.pos(from)), dt) };

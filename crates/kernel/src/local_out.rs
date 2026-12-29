@@ -15,6 +15,7 @@ use crate::refusal::Refusal;
 use crate::round::{merge_same, merge_through, same_surf, OutFace};
 use crate::round_geo::*;
 use std::collections::{HashMap, HashSet};
+use crate::{plane, space};
 
 /// a face of the result: a whole face that nothing touched (`surf` None), or a piece
 pub(crate) struct Item {
@@ -499,7 +500,7 @@ fn sound_near(b: &Body, sides: &[Side; 2], new: &[FaceId], how: Combine, chord: 
     for (t, f) in m.triangles.iter().zip(&m.face_of) {
         let [p, q, r] = t.map(|i| sub3(m.points[i as usize], c));
         let x = &mut flux[*f as usize];
-        *x = (x.0 + dot3(p, cross3(q, r)) / 2.0, x.1 + len3(cross3(sub3(q, p), sub3(r, p))) / 2.0);
+        *x = (x.0 + dot3(p, cross3(q, r)) / 2.0, x.1 + len3(space::tri_normal(p, q, r)) / 2.0);
     }
     let mut error = 0.0;
     for f in new {
@@ -543,7 +544,7 @@ fn right_way_round(s: &Side, new: &[FaceId], part: &[FaceId], margin: f64) -> Re
     let mut tried = 0;
     for f in new.iter().chain(part) {
         for (p, n) in s.points_of(f.0 as usize).into_iter().zip(s.ways_of(f.0 as usize)).take(int!(samples.along.local_right_way_round)) {
-            let [under, over]: [V3; 2] = [-2.0, 2.0].map(|k| std::array::from_fn(|i| p[i] + k * margin * n[i]));
+            let [under, over]: [V3; 2] = [-2.0, 2.0].map(|k| space::along(p, n, k * margin));
             tried += 1;
             if tried > int!(steps.retries.local_right_way_round) {
                 break;
@@ -679,7 +680,7 @@ fn lines_agree(sides: &[Side; 2], m: &Mesh, how: Combine, chord: f64) -> bool {
                             // the same value for both triangles beside the edge
                             let turn = a > b;
                             let (a, b) = if turn { (b, a) } else { (a, b) };
-                            let s = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+                            let s = plane::orient(a, b, c);
                             if turn { -s } else { s }
                         };
                         let (u, v, w) = (side(q[1], q[2]), side(q[2], q[0]), side(q[0], q[1]));

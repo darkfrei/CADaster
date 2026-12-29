@@ -3,6 +3,7 @@
 use crate::geom::{cross3, dot3, sub3};
 use crate::model::*;
 use crate::triangulate::triangulate;
+use crate::space;
 
 #[derive(Clone, Debug, Default)]
 pub struct Mesh {
@@ -38,13 +39,7 @@ impl Body {
         // then nested copies of each other, the strips between them stay simple even where
         // they are narrower than the chord error, and the triangles keep their sense.
         let mut parent: Vec<usize> = (0..self.edges.len()).collect();
-        fn root(p: &mut Vec<usize>, mut x: usize) -> usize {
-            while p[x] != x {
-                p[x] = p[p[x]];
-                x = p[x];
-            }
-            x
-        }
+        use crate::union_find::root_halving as root;
         let mut joined = false;
         for f in &self.faces {
             if !matches!(f.surface, Surface::Plane { .. } | Surface::Cone { .. } | Surface::Cylinder { .. }) || f.outer.len() != 1 || f.inner.len() != 1 || f.inner[0].len() != 1 {
@@ -146,7 +141,7 @@ impl Body {
                 // length of the arc (fine polyline) and the smallest radius of curvature b^2/a
                 let len: f64 = (0..int!(samples.along.mesh_sample_edge)).map(|k| {
                     let (p, q) = (at(t0 + (t1 - t0) * k as f64 / 64.0), at(t0 + (t1 - t0) * (k + 1) as f64 / 64.0));
-                    dot3(sub3(q, p), sub3(q, p)).sqrt()
+                    space::len(sub3(q, p))
                 }).sum();
                 let chord = if chord.is_finite() && chord > 0.0 { chord } else { num!(mesh.chord.mesh_sample_edge) };
                 let step = 2.0 * (2.0 * (b * b / a) * chord).sqrt();
@@ -181,7 +176,7 @@ impl Body {
                 let len: f64 = (0..int!(samples.along.mesh_sample_edge))
                     .map(|k| {
                         let (p, q) = (at(t0 + (t1 - t0) * k as f64 / 64.0), at(t0 + (t1 - t0) * (k + 1) as f64 / 64.0));
-                        dot3(sub3(q, p), sub3(q, p)).sqrt()
+                        space::len(sub3(q, p))
                     })
                     .sum();
                 let chord = if chord.is_finite() && chord > 0.0 { chord } else { num!(mesh.chord.mesh_sample_edge) };
@@ -214,7 +209,7 @@ impl Body {
             Edge::Ellipse { center, major, minor, vertex } => {
                 // an affine image (scale <= 1) of the circle of the major radius: its chord
                 // error is not larger than that circle's
-                let a = dot3(*major, *major).sqrt();
+                let a = space::len(*major);
                 let n = circle_segments(a, chord).max(cuts);
                 // the parameter of the vertex: 0 for the ellipses the kernel builds, anywhere
                 // for one read from a file
@@ -234,7 +229,7 @@ impl Body {
                 // an affine image (scale <= 1) of the circle of the major radius: the chord
                 // error of its pieces is not larger than that circle's
                 let (t0, sweep) = self.ellipse_arc_range(id).unwrap_or((0.0, 1.0));
-                let a = dot3(*major, *major).sqrt();
+                let a = space::len(*major);
                 let chord = if chord.is_finite() && chord > 0.0 { chord } else { num!(mesh.chord.mesh_sample_edge) };
                 let step = 2.0 * (1.0 - chord / a).clamp(-1.0, 1.0).acos();
                 let n = ((((sweep / step) - num!(mesh.segments.mesh_sample_edge)).ceil() as usize).max(cuts)).clamp(2, 200_000);
@@ -324,7 +319,7 @@ impl Body {
         for i in 0..n {
             for t in [[low[i], low[i + 1], high[i + 1]], [low[i], high[i + 1], high[i]]] {
                 let (a, b, c) = (points[t[0] as usize], points[t[1] as usize], points[t[2] as usize]);
-                let nt = cross3(sub3(b, a), sub3(c, a));
+                let nt = space::tri_normal(a, b, c);
                 let g = [(a[0] + b[0] + c[0]) / 3.0 - arc.c[0], (a[1] + b[1] + c[1]) / 3.0 - arc.c[1], 0.0];
                 let d = if f.outward { dot3(nt, g) } else { -dot3(nt, g) };
                 tris.push(if d >= 0.0 { t } else { [t[0], t[2], t[1]] });
@@ -360,7 +355,7 @@ impl Body {
         strip(&seqs[0], &seqs[1], &ang, &mut out);
         for t in out {
             let (a, b, c) = (points[t[0] as usize], points[t[1] as usize], points[t[2] as usize]);
-            let nt = cross3(sub3(b, a), sub3(c, a));
+            let nt = space::tri_normal(a, b, c);
             let g: Vec3 = std::array::from_fn(|i| (a[i] + b[i] + c[i]) / 3.0 - origin[i]);
             let along = dot3(g, axis);
             let rad: Vec3 = std::array::from_fn(|i| g[i] - along * axis[i]);
@@ -476,11 +471,11 @@ impl Body {
         let (sh, ch) = half.sin_cos();
         for t in out {
             let (a, b, c) = (points[t[0] as usize], points[t[1] as usize], points[t[2] as usize]);
-            let nt = cross3(sub3(b, a), sub3(c, a));
+            let nt = space::tri_normal(a, b, c);
             let g: Vec3 = std::array::from_fn(|i| (a[i] + b[i] + c[i]) / 3.0 - origin[i]);
             let along = dot3(g, axis);
             let rad: Vec3 = std::array::from_fn(|i| g[i] - along * axis[i]);
-            let rl = dot3(rad, rad).sqrt().max(num!(guard.division.mesh));
+            let rl = space::len(rad).max(num!(guard.division.mesh));
             let nd: Vec3 = std::array::from_fn(|i| ch * rad[i] / rl - sh * axis[i]);
             let want = if f.outward { dot3(nt, nd) } else { -dot3(nt, nd) };
             tris.push(if want >= 0.0 { t } else { [t[0], t[2], t[1]] });
@@ -526,7 +521,7 @@ fn circle_segments(radius: f64, chord: f64) -> usize {
 pub(crate) fn plane_basis(n: Vec3) -> (Vec3, Vec3) {
     let helper = if n[0].abs() < 0.9 { [1.0, 0.0, 0.0] } else { [0.0, 1.0, 0.0] };
     let c = cross3(helper, n);
-    let l = dot3(c, c).sqrt();
+    let l = space::len(c);
     let u = [c[0] / l, c[1] / l, c[2] / l];
     (u, cross3(n, u))
 }

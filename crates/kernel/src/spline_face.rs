@@ -18,6 +18,7 @@ use crate::model::*;
 use crate::sphere_torus::EdgeCurve;
 use crate::spline::{gauss, integrate_to};
 use crate::spline_surface::{Jet, Patch, SplineSurface};
+use crate::plane;
 
 pub(crate) type P2 = [f64; 2];
 
@@ -163,7 +164,7 @@ pub(crate) struct SplineTerms {
 }
 
 pub(crate) fn shoelace(p: &[P2]) -> f64 {
-    (0..p.len()).map(|i| (p[i], p[(i + 1) % p.len()])).map(|(a, b)| a[0] * b[1] - a[1] * b[0]).sum::<f64>() / 2.0
+    (0..p.len()).map(|i| (p[i], p[(i + 1) % p.len()])).map(|(a, b)| plane::cross(a, b)).sum::<f64>() / 2.0
 }
 
 impl Body {

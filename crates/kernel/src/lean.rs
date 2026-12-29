@@ -13,6 +13,8 @@ use crate::spline::{level, Meet};
 use crate::taper::{check_draft, plane_face, tapered};
 use crate::validate::{check_path, finite, positive};
 use std::f64::consts::TAU;
+use crate::space::lift as up;
+use crate::space;
 
 type P2 = [f64; 2];
 
@@ -123,10 +125,6 @@ pub struct Leaned {
 #[allow(dead_code)] const SMOOTH: f64 = crate::numbers::DEFAULT.angle.tangent.lean_smooth;
 
 use crate::plane::{dot, cross, sub, along};
-
-fn up(p: P2, z: f64) -> Vec3 {
-    [p[0], p[1], z]
-}
 
 // one side as it moves: at height z it has gone k z inwards
 #[derive(Clone, Debug)]
@@ -482,7 +480,7 @@ impl Work<'_> {
         let on = [x.surface().0, y.surface().0];
         let gap = |p: Vec3| on.iter().map(|s| level(s, p).map_or(f64::MAX, |l| l.0.abs())).fold(0.0, f64::max);
         let size = 1.0 + p0.iter().chain(&p1).fold(0.0f64, |m, v| m.max(v.abs()));
-        let chord = |t: f64| -> Vec3 { std::array::from_fn(|i| p0[i] + t * (p1[i] - p0[i])) };
+        let chord = |t: f64| -> Vec3 { space::mix(p0, p1, t) };
         if c.straight() || (1..int!(samples.along.lean_track)).all(|i| gap(chord(f64::from(i) / 8.0)) < num!(length.lies_on.boolean) * size) {
             return Ok(Edge::Line { from, to });
         }
@@ -535,11 +533,11 @@ fn cone_or_plane(s: &Surface) -> Option<Wall3> {
 pub(crate) fn conic(o: Vec3, n: Vec3, tip: Vec3, axis: Vec3, (k, radius): (f64, f64), ends: [Vec3; 2], some: &[Vec3]) -> Option<Edge> {
     use crate::geom::{cross3, dot3};
     let v = VertexId(0);
-    let add = |a: Vec3, b: Vec3, t: f64| -> Vec3 { std::array::from_fn(|i| a[i] + t * b[i]) };
+    let add = |a: Vec3, b: Vec3, t: f64| -> Vec3 { space::along(a, b, t) };
     let d3 = |a: Vec3, b: Vec3| add(a, b, -1.0);
     let c = dot3(n, axis);
     let lie = add(axis, n, -c);
-    let s = dot3(lie, lie).sqrt();
+    let s = space::len(lie);
     if s < num!(angle.parallel.round) {
         return None;
     }
@@ -560,7 +558,7 @@ pub(crate) fn conic(o: Vec3, n: Vec3, tip: Vec3, axis: Vec3, (k, radius): (f64, 
         let off = |p: Vec3| {
             let t = turn(b, p);
             let q = add(add(mid, a, t.cos()), b, t.sin());
-            (dot3(d3(p, q), d3(p, q)).sqrt(), t)
+            (space::len(d3(p, q)), t)
         };
         near(&off)?;
         // the way round on which the points between come between
@@ -595,7 +593,7 @@ pub(crate) fn conic(o: Vec3, n: Vec3, tip: Vec3, axis: Vec3, (k, radius): (f64, 
         let off = |p: Vec3| {
             let t = dot3(d3(p, apex), w) / (2.0 * focal);
             let q = add(add(apex, x, focal * t * t), w, 2.0 * focal * t);
-            (dot3(d3(p, q), d3(p, q)).sqrt(), t)
+            (space::len(d3(p, q)), t)
         };
         let (t0, t1) = near(&off)?;
         // axis x refdir = +-w, so that the parameter grows
@@ -614,7 +612,7 @@ pub(crate) fn conic(o: Vec3, n: Vec3, tip: Vec3, axis: Vec3, (k, radius): (f64, 
     let off = |p: Vec3| {
         let t = (dot3(d3(p, mid), w) / b).asinh();
         let q = add(add(mid, x, a * t.cosh()), w, b * t.sinh());
-        (dot3(d3(p, q), d3(p, q)).sqrt(), t)
+        (space::len(d3(p, q)), t)
     };
     let (t0, t1) = near(&off)?;
     let y: Vec3 = if t1 > t0 { w } else { w.map(|v| -v) };

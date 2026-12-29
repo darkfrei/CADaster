@@ -9,6 +9,7 @@ use crate::outline::{Outline, Side};
 use crate::refusal::Refusal;
 use crate::validate::{check_path, finite};
 use std::f64::consts::PI;
+use crate::plane;
 
 /// a turned body, see the specification. Neighbouring sides on one line are refused
 /// (`Unsupported`). A point on the axis is accepted only as an end of the one side that lies
@@ -39,8 +40,8 @@ pub fn revolve(profile: &[[f64; 2]]) -> Result<Body, Refusal> {
     for i in 0..n {
         let (a, b, c) = (pts[i], pts[(i + 1) % n], pts[(i + 2) % n]);
         let (d, e) = ([b[0] - a[0], b[1] - a[1]], [c[0] - b[0], c[1] - b[1]]);
-        let cross = d[0] * e[1] - d[1] * e[0];
-        if cross.abs() <= num!(angle.parallel.solids) * (d[0].hypot(d[1]) * e[0].hypot(e[1])) && d[0] * e[0] + d[1] * e[1] > 0.0 {
+        let cross = plane::cross(d, e);
+        if cross.abs() <= num!(angle.parallel.solids) * (plane::len(d) * plane::len(e)) && plane::dot(d, e) > 0.0 {
             return Err(Refusal::Unsupported);
         }
     }
@@ -134,8 +135,8 @@ pub fn revolve_outline(outline: &Outline) -> Result<Body, Refusal> {
         match (a.arc, b.arc) {
             (None, None) => {
                 let (d, e) = ([a.to[0] - a.from[0], a.to[1] - a.from[1]], [b.to[0] - b.from[0], b.to[1] - b.from[1]]);
-                let cross = d[0] * e[1] - d[1] * e[0];
-                if cross.abs() <= num!(angle.parallel.solids) * (d[0].hypot(d[1]) * e[0].hypot(e[1])) && d[0] * e[0] + d[1] * e[1] > 0.0 {
+                let cross = plane::cross(d, e);
+                if cross.abs() <= num!(angle.parallel.solids) * (plane::len(d) * plane::len(e)) && plane::dot(d, e) > 0.0 {
                     return Err(Refusal::Unsupported);
                 }
             }

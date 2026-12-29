@@ -19,6 +19,8 @@ use crate::spline::SplineCurve;
 use crate::spline_surface::SplineSurface;
 use crate::boolean_any_trim::*;
 use std::collections::{BTreeMap, HashMap, HashSet};
+pub(crate) use crate::space::boxes_apart;
+use crate::{plane, space};
 
 pub(crate) type P2 = [f64; 2];
 
@@ -75,7 +77,7 @@ pub(crate) fn without_screws(b: &Body) -> Body {
         let axis = [0.0, 0.0, 1.0];
         let wall = match gen {
             Generator::Line { from, to } if (from[0] - to[0]).hypot(from[1] - to[1]) < num!(length.same_point.boolean) && from[0].hypot(from[1]) > num!(length.zero_edge.solids) => Some((from[0].hypot(from[1]), to[2] < from[2])),
-            Generator::Arc { center, radius, sweep, .. } if center[0].hypot(center[1]) < num!(length.same_point.boolean) => Some((*radius, *sweep > 0.0)),
+            Generator::Arc { center, radius, sweep, .. } if plane::len(*center) < num!(length.same_point.boolean) => Some((*radius, *sweep > 0.0)),
             _ => None,
         };
         if let Some((radius, out_way)) = wall {
@@ -118,10 +120,6 @@ pub(crate) struct Solid {
 
 pub(crate) fn box_of(p: &[Vec3]) -> (Vec3, Vec3) {
     (std::array::from_fn(|k| p.iter().map(|q| q[k]).fold(f64::MAX, f64::min)), std::array::from_fn(|k| p.iter().map(|q| q[k]).fold(f64::MIN, f64::max)))
-}
-
-pub(crate) fn boxes_apart(a: (&Vec3, &Vec3), b: (&Vec3, &Vec3), m: f64) -> bool {
-    (0..3).any(|k| a.0[k] > b.1[k] + m || b.0[k] > a.1[k] + m)
 }
 
 impl Solid {
@@ -172,7 +170,7 @@ pub(crate) fn tris_meet(t: &[Vec3; 3], u: &[Vec3; 3], m: f64, out: &mut Vec<Vec3
     }
     // (planes apart: the usual case)
     for (x, y) in [(t, u), (u, t)] {
-        if let Some(n) = unit3(cross3(sub3(x[1], x[0]), sub3(x[2], x[0]))) {
+        if let Some(n) = unit3(space::tri_normal(x[0], x[1], x[2])) {
             let d = y.map(|p| dot3(sub3(p, x[0]), n));
             if d.iter().all(|v| *v > m) || d.iter().all(|v| *v < -m) {
                 return;
@@ -666,12 +664,7 @@ pub(crate) fn together(skin: &Skin, cycles: &[Vec<&[P2]>]) -> Option<Vec<Vec<usi
     let steps: Vec<Step> = chains.iter().enumerate().flat_map(|(i, c)| c.windows(2).map(move |w| Step { a: w[0], b: w[1], of: i })).collect();
     let n = cycles.len();
     let mut parent: Vec<usize> = (0..=n).collect();
-    fn root(p: &mut [usize], mut x: usize) -> usize {
-        while p[x] != x {
-            x = p[x];
-        }
-        x
-    }
+    use crate::union_find::root_walk as root;
     let open = match (skin.flat, skin.surface) {
         (Flat::Ball { .. }, _) => true,
         (_, Surface::Torus { major, minor, .. }) => tip_angle(*major, *minor).is_some(),
@@ -685,7 +678,7 @@ pub(crate) fn together(skin: &Skin, cycles: &[Vec<&[P2]>]) -> Option<Vec<Vec<usi
             return None;
         }
         let area: f64 = c.windows(2).map(|w| w[0][0] * w[1][1] - w[1][0] * w[0][1]).sum::<f64>() / 2.0;
-        let long: f64 = c.windows(2).map(|w| (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1])).sum();
+        let long: f64 = c.windows(2).map(|w| plane::len(plane::sub(w[1], w[0]))).sum();
         outer[i] = if round == 0 { area > num!(area.zero.boolean) * long * long } else { round < 0 };
         if outer[i] {
             continue;
@@ -1080,13 +1073,7 @@ fn attempt(a: &Body, b: &Body, tools: &[std::ops::Range<usize>], how: Combine, c
 // inside or outside for every part: from its own curves, from the neighbours over old edges, else by a point
 fn sides(en: &Engine, parts: &mut [Part]) -> Result<(), Stop> {
     let mut parent: Vec<usize> = (0..parts.len()).collect();
-    fn root(p: &mut [usize], mut x: usize) -> usize {
-        while p[x] != x {
-            p[x] = p[p[x]];
-            x = p[x];
-        }
-        x
-    }
+    use crate::union_find::root_halving as root;
     let mut owner: HashMap<Key, usize> = HashMap::new();
     for (i, p) in parts.iter().enumerate() {
         for (k, _) in p.loops.iter().flatten().filter(|h| matches!(h.0, Key::Old(..))) {
@@ -1269,7 +1256,7 @@ fn joined(b: &Body, of: &[usize]) -> Option<Face> {
 }
 
 fn area_of(m: &Mesh) -> f64 {
-    m.triangles.iter().map(|t| { let [p, q, s] = t.map(|i| m.points[i as usize]); 0.5 * len3(cross3(sub3(q, p), sub3(s, p))) }).sum()
+    m.triangles.iter().map(|t| { let [p, q, s] = t.map(|i| m.points[i as usize]); 0.5 * len3(space::tri_normal(p, q, s)) }).sum()
 }
 
 // drops edges and vertices that no face uses
@@ -1474,7 +1461,7 @@ fn lines_agree(m: [&Lot; 3], of: &dyn Fn(usize) -> bool, room: (Vec3, Vec3), how
                     continue;
                 }
                 if away == 0 && i < 2 {
-                    skin += 0.5 * len3(cross3(sub3(p[1], p[0]), sub3(p[2], p[0])));
+                    skin += 0.5 * len3(space::tri_normal(p[0], p[1], p[2]));
                 }
                 out.push(*p);
             }
@@ -1510,7 +1497,7 @@ fn lines_agree(m: [&Lot; 3], of: &dyn Fn(usize) -> bool, room: (Vec3, Vec3), how
                             let side = |a: P2, b: P2| {
                                 let turn = a > b;
                                 let (a, b) = if turn { (b, a) } else { (a, b) };
-                                let s = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+                                let s = plane::orient(a, b, c);
                                 if turn { -s } else { s }
                             };
                             let (u, v, w) = (side(q[1], q[2]), side(q[2], q[0]), side(q[0], q[1]));

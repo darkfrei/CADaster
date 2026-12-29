@@ -12,6 +12,7 @@ use crate::folded::*;
 use crate::geom::signed_area;
 use crate::refusal::Refusal;
 use crate::triangulate::triangulate;
+use crate::plane;
 
 #[allow(dead_code)] pub(crate) const CLEAR: f64 = crate::numbers::DEFAULT.length.contact.folded_clear;
 #[allow(dead_code)] pub(crate) const SLICE: f64 = crate::numbers::DEFAULT.angle.mesh_step.folded_slice * std::f64::consts::PI / crate::numbers::DEFAULT.angle.mesh_step.folded_slice_2;
@@ -108,7 +109,7 @@ pub(crate) fn triangles_of(pts: &[[f64; 2]]) -> Option<Vec<[usize; 3]>> {
         .iter()
         .map(|t| {
             let (a, b, c) = (p[t[0] as usize], p[t[1] as usize], p[t[2] as usize]);
-            0.5 * ((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])).abs()
+            0.5 * (plane::orient(a, b, c)).abs()
         })
         .sum();
     let area = signed_area(&p);

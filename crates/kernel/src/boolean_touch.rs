@@ -25,6 +25,7 @@ use crate::refusal::Refusal;
 use crate::sphere_torus::{frame, EdgeCurve};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::f64::consts::TAU;
+use crate::plane;
 
 /// Points, edges and surfaces nearer together than this (mm) are the same. The largest error that the kernel's own edges have
 /// (a fitted fillet 1e-6, a fitted cut 2e-7) and the usual uncertainty of a STEP file (1e-6) lie within it; a thing somebody
@@ -254,13 +255,13 @@ fn within(skin: &Skin, b: &Body, p: Vec3, uv: P2) -> Result<Loc, Stop> {
         // the nearest step that the way along d meets, and whether its inner side looks back
         let mut near: Option<(f64, bool)> = None;
         for [a, c] in &steps {
-            let (x, y) = (a[0] * d[1] - a[1] * d[0], c[0] * d[1] - c[1] * d[0]);
+            let (x, y) = (plane::cross(*a, d), plane::cross(*c, d));
             if (x >= 0.0) == (y >= 0.0) {
                 continue;
             }
             let k = x / (x - y);
-            let up = [a[0] + k * (c[0] - a[0]), a[1] + k * (c[1] - a[1])];
-            let up = (up[0] * d[0] + up[1] * d[1]) / (d[0] * d[0] + d[1] * d[1]);
+            let up = plane::mix(*a, *c, k);
+            let up = (plane::dot(up, d)) / (plane::dot(d, d));
             // (a seam is met twice at once: inside lies on both sides of it)
             if up > 0.0 && near.map_or(true, |n| up < n.0 * (1.0 - num!(relative.result_check.boolean_prove)) || (up <= n.0 * (1.0 + num!(relative.result_check.boolean_prove)) && x > y)) {
                 near = Some((up, x > y));
@@ -279,7 +280,7 @@ fn within(skin: &Skin, b: &Body, p: Vec3, uv: P2) -> Result<Loc, Stop> {
     for k in 1..int!(samples.along.boolean_within) {
         // (the shares of the golden and the silver mean spread evenly)
         let d = [0, 1].map(|c| room[c].0 + (k as f64 * [0.754_877_666_246_693, 0.569_840_290_998_053][c]).fract() * (room[c].1 - room[c].0));
-        if d[0].hypot(d[1]) > 0.0 && look(d) {
+        if plane::len(d) > 0.0 && look(d) {
             break;
         }
     }
@@ -1548,13 +1549,13 @@ fn bundled(skin: &Skin, cycles: &[Vec<Vec<P2>>]) -> Option<Vec<Vec<usize>>> {
                     }
                     let a = [a[0] + s * skin.span[0] - from[0], a[1] + t * skin.span[1] - from[1]];
                     let c = [a[0] + w[1][0] - w[0][0], a[1] + w[1][1] - w[0][1]];
-                    let (x, y) = (a[0] * d[1] - a[1] * d[0], c[0] * d[1] - c[1] * d[0]);
+                    let (x, y) = (plane::cross(a, d), plane::cross(c, d));
                     if (x >= 0.0) == (y >= 0.0) {
                         continue;
                     }
                     let k = x / (x - y);
-                    let up = [a[0] + k * (c[0] - a[0]), a[1] + k * (c[1] - a[1])];
-                    let up = (up[0] * d[0] + up[1] * d[1]) / (d[0] * d[0] + d[1] * d[1]);
+                    let up = plane::mix(a, c, k);
+                    let up = (plane::dot(up, d)) / (plane::dot(d, d));
                     if up > num!(length.contact.spline) && best.map_or(true, |n| up < n.0 * (1.0 - num!(relative.result_check.boolean_prove)) || (up <= n.0 * (1.0 + num!(relative.result_check.boolean_prove)) && x > y)) {
                         best = Some((up, j, x > y));
                     }
@@ -1564,12 +1565,7 @@ fn bundled(skin: &Skin, cycles: &[Vec<Vec<P2>>]) -> Option<Vec<Vec<usize>>> {
         best.map(|b| (b.1, b.2))
     };
     let mut parent: Vec<usize> = (0..=n).collect();
-    fn root(p: &mut [usize], mut x: usize) -> usize {
-        while p[x] != x {
-            x = p[x];
-        }
-        x
-    }
+    use crate::union_find::root_walk as root;
     if std::env::var_os("CADASTER_TRACE").is_some() {
         eprintln!("bundled: turns {turns:?}, span {:?}", skin.span);
         for c in &chains {
@@ -1583,7 +1579,7 @@ fn bundled(skin: &Skin, cycles: &[Vec<Vec<P2>>]) -> Option<Vec<Vec<usize>>> {
             return None;
         }
         let area: f64 = c.windows(2).map(|w| w[0][0] * w[1][1] - w[1][0] * w[0][1]).sum::<f64>() / 2.0;
-        let long: f64 = c.windows(2).map(|w| (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1])).sum();
+        let long: f64 = c.windows(2).map(|w| plane::len(plane::sub(w[1], w[0]))).sum();
         outer[i] = if round == 0 { area > num!(area.zero.boolean) * long * long } else { round < 0 };
     }
     for i in (0..n).filter(|i| !outer[*i]) {
@@ -1773,13 +1769,7 @@ impl<'a> Work<'a> {
     // inside, outside or on the other body, for every part
     fn classes(&self, ps: &Pieces, parts: &mut [Part], same: &HashMap<(usize, usize), bool>) -> Result<(), Stop> {
         let mut group: Vec<usize> = (0..parts.len()).collect();
-        fn root(p: &mut [usize], mut x: usize) -> usize {
-            while p[x] != x {
-                p[x] = p[p[x]];
-                x = p[x];
-            }
-            x
-        }
+        use crate::union_find::root_halving as root;
         let mut owner: HashMap<(usize, u32), usize> = HashMap::new();
         for (i, p) in parts.iter().enumerate() {
             for u in p.loops.iter().flatten().filter(|u| !ps.shared.contains(&u.0)) {

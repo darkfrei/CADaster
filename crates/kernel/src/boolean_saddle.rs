@@ -11,6 +11,7 @@
 // `follow_to`). All the rest is as in boolean_touch.rs, whose functions this file uses.
 
 use super::*;
+use crate::plane;
 
 /// a place where wall `f` of the part and wall `g` of the tool are tangent and cross in two curves
 pub(super) struct Saddle {
@@ -87,7 +88,7 @@ fn level_place(on: [&Skin; 2], from: Vec3, most: f64, size: f64, alike: &mut usi
             return None;
         }
         let step = [(gy * yx - gx * yy) / det, (gx * xy - gy * xx) / det];
-        let long = step[0].hypot(step[1]);
+        let long = plane::len(step);
         if long <= num!(iterate.residual.boolean_saddle) || long >= last && last < num!(length.same_point.boolean_touch_same) {
             return Some(Level { p, gap: b.d, x, y, bend: [xx, 0.5 * (xy + yx), yy], uv: [a.uv, b.uv] });
         }

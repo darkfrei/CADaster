@@ -11,15 +11,16 @@
 use crate::curved::{checked, holds, Kind, Part, Strand};
 use crate::geom::{cross3, dist, dot3, sub3};
 use crate::loft::crossing;
-use crate::loft_match::{sweep_of, Ring};
+use crate::loft_match::{spans_of, sweep_of, Ring};
 use crate::model::*;
 use crate::outline::{Outline, Side};
 use crate::refusal::Refusal;
-use crate::span::{meets, Span};
+use crate::span::meets;
 use crate::spline::SplineCurve;
 use crate::spline_surface::{Patch, SplineSurface};
 use crate::sweep_path::*;
 use std::sync::Arc;
+use crate::{plane, space};
 
 type P2 = [f64; 2];
 
@@ -139,7 +140,7 @@ fn walker(p: &Part) -> Box<dyn Fn(f64) -> P2> {
     let (from, to) = (p.from, p.to);
     let ends = move |x: f64| if x <= 0.0 { Some(from) } else if x >= 1.0 { Some(to) } else { None };
     match &p.kind {
-        Kind::Line => Box::new(move |x| [from[0] + x * (to[0] - from[0]), from[1] + x * (to[1] - from[1])]),
+        Kind::Line => Box::new(move |x| plane::mix(from, to, x)),
         Kind::Arc(c, ccw) => {
             let (c, (s, _)) = (*c, sweep_of(p, *c, *ccw));
             let s = if *ccw { s } else { -s };
@@ -157,19 +158,6 @@ fn walker(p: &Part) -> Box<dyn Fn(f64) -> P2> {
                 Some(c) => { let (a, b) = c.domain(); let p = c.point(a + (b - a) * x); [p[0], p[1]] }
                 None => { let t = x * spans.len() as f64; let i = (t as usize).min(spans.len() - 1); spans[i].at(t - i as f64) }
             }))
-        }
-    }
-}
-
-// a side as spans
-fn spans_of(p: &Part) -> Vec<Span> {
-    match &p.kind {
-        Kind::Line => vec![Span::line(p.from, p.to)],
-        Kind::Curve(s) => s.spans.clone(),
-        Kind::Arc(c, ccw) => {
-            let (s, r) = sweep_of(p, *c, *ccw);
-            let t = (p.from[1] - c[1]).atan2(p.from[0] - c[0]);
-            if *ccw { Span::ellipse(*c, [r, 0.0], [0.0, r], t, t + s) } else { Span::ellipse(*c, [r, 0.0], [0.0, -r], -t, -t + s) }
         }
     }
 }
@@ -349,7 +337,7 @@ impl Maker<'_> {
     fn fits(&self) -> Result<(), SweepStop> {
         let reach: Vec<P2> = self.sides.iter().flat_map(|s| (0..=int!(samples.along.solids_fits)).map(|k| (s.walk)(f64::from(k) / int!(samples.along.solids_fits, usize) as f64)).collect::<Vec<_>>()).collect();
         let (lo, hi) = reach.iter().fold((f64::MAX, f64::MIN), |(a, b), p| (a.min(p[0]), b.max(p[0])));
-        let far = reach.iter().map(|p| p[0].hypot(p[1])).fold(0.0, f64::max);
+        let far = reach.iter().map(|p| plane::len(*p)).fold(0.0, f64::max);
         for w in &self.path.walks {
             if matches!(w.piece, PathPiece::Line { .. }) {
                 continue;
@@ -630,7 +618,7 @@ impl Maker<'_> {
         let none = |t: &str| SweepStop { why: Refusal::FilletTolerance, at: Some(w.at(0.5 * w.l).0), text: String::from(t) };
         if !r.sharp[0] && !r.sharp[1] {
             // without a corner a wall is the outline exactly, carried by three curves: the path, left and up
-            let far = self.sides.iter().flat_map(|s| (0..=int!(samples.along.solids_new)).map(|k| (s.walk)(f64::from(k) / int!(samples.along.solids_new, usize) as f64))).map(|p| p[0].hypot(p[1])).fold(num!(length.smallest_size.solids_wall), f64::max);
+            let far = self.sides.iter().flat_map(|s| (0..=int!(samples.along.solids_new)).map(|k| (s.walk)(f64::from(k) / int!(samples.along.solids_new, usize) as f64))).map(|p| plane::len(p)).fold(num!(length.smallest_size.solids_wall), f64::max);
             let (c, x, y) = (|t: f64| w.stand(t).p, |t: f64| w.stand(t).left.map(|v| v * far), |t: f64| w.stand(t).up.map(|v| v * far));
             let long = Cells::fine(breaks.to_vec(), &[&c, &x, &y], num!(mesh.heuristic.solids_cost) * num!(iterate.residual.solids_fit_2)).ok_or_else(|| none("no wall of a sensible size follows the path there"))?;
             let pieces = if let Kind::Arc(c, ccw) = &s.part.kind { (sweep_of(&s.part, *c, *ccw).0 / 2.1).ceil().max(num!(mesh.heuristic.solids_wall_2)) as usize } else { 1 };
@@ -805,7 +793,7 @@ fn prove(b: Body) -> Result<Body, SweepStop> {
     for t in &fine.triangles {
         let [p, q, r] = t.map(|i| sub3(fine.points[i as usize], c));
         six += dot3(p, cross3(q, r));
-        skin += 0.5 * len(cross3(sub3(q, p), sub3(r, p)));
+        skin += 0.5 * len(space::tri_normal(p, q, r));
     }
     if !(fine.is_closed() && v.value > 0.0 && (v.value - six / 6.0).abs() <= num!(relative.result_check.solids_prove_2) * chord * skin + v.error) {
         return Err(why(format!("the volume {} is not that of its mesh, {}", v.value, six / 6.0)));
@@ -819,7 +807,7 @@ pub fn profile_at(outline: &Outline, origin: Vec3, x: Vec3, y: Vec3, c: &PathCro
         let q = sub3(along(along(origin, x, p[0]), y, p[1]), c.point);
         [dot3(q, c.right), dot3(q, c.up)]
     };
-    let turned = { let (a, b) = ([dot3(x, c.right), dot3(x, c.up)], [dot3(y, c.right), dot3(y, c.up)]); a[0] * b[1] - a[1] * b[0] < 0.0 };
+    let turned = { let (a, b) = ([dot3(x, c.right), dot3(x, c.up)], [dot3(y, c.right), dot3(y, c.up)]); plane::cross(a, b) < 0.0 };
     laid(outline, &f, turned)
 }
 

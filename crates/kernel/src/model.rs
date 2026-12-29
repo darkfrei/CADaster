@@ -278,3 +278,13 @@ impl Body {
         good.then_some(Body { vertices, edges, faces, caps })
     }
 }
+
+/// the loops of a face: the outer one first, then the inner ones
+pub(crate) fn loops_of(f: &Face) -> impl Iterator<Item = &Loop> {
+    std::iter::once(&f.outer).chain(f.inner.iter())
+}
+
+/// a plane face turned outwards, its loops still empty
+pub(crate) fn plane_face(origin: Vec3, normal: Vec3) -> Face {
+    Face { surface: Surface::Plane { origin, normal }, outward: true, outer: Vec::new(), inner: Vec::new() }
+}

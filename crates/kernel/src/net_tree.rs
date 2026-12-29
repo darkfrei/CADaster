@@ -5,6 +5,7 @@ use crate::net::Net;
 use std::collections::HashMap;
 
 use crate::space::{sub, cross, dot};
+use crate::space;
 
 fn on(a: Vec3, b: Vec3, k: f64) -> Vec3 {
     [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k]
@@ -120,13 +121,13 @@ fn of_pieces(p: Vec3, q: Vec3, r: Vec3, s: Vec3) -> (Vec3, Vec3) {
 
 // where the piece p q goes through a triangle
 fn through([a, b, c]: [Vec3; 3], p: Vec3, q: Vec3) -> Option<Vec3> {
-    let n = cross(sub(b, a), sub(c, a));
+    let n = space::tri_normal(a, b, c);
     let (h, k) = (dot(sub(p, a), n), dot(sub(q, a), n));
     if h == k || (h > 0.0) == (k > 0.0) && h != 0.0 && k != 0.0 {
         return None;
     }
     let x = on(p, sub(q, p), h / (h - k));
-    [(a, b), (b, c), (c, a)].iter().all(|(u, v)| dot(cross(sub(*v, *u), sub(x, *u)), n) >= 0.0).then_some(x)
+    [(a, b), (b, c), (c, a)].iter().all(|(u, v)| dot(space::tri_normal(*u, *v, x), n) >= 0.0).then_some(x)
 }
 
 fn of_triangles(s: [Vec3; 3], t: [Vec3; 3]) -> (f64, [Vec3; 2]) {
@@ -162,15 +163,15 @@ impl NetTree {
         }
         for k in 0..t.net.triangles.len() {
             let c = t.net.corners(k);
-            let n = cross(sub(c[1], c[0]), sub(c[2], c[0]));
-            let l = dot(n, n).sqrt();
+            let n = space::tri_normal(c[0], c[1], c[2]);
+            let l = space::len(n);
             if l == 0.0 {
                 continue;
             }
             let (n, ids) = (n.map(|v| v / l), t.net.triangles[k]);
             for i in 0..3 {
                 let (u, v) = (sub(c[(i + 1) % 3], c[i]), sub(c[(i + 2) % 3], c[i]));
-                let turn = { let x = cross(u, v); dot(x, x).sqrt().atan2(dot(u, v)) };
+                let turn = { let x = cross(u, v); space::len(x).atan2(dot(u, v)) };
                 t.corner_out[ids[i] as usize] = on(t.corner_out[ids[i] as usize], n, turn);
                 let (a, b) = (ids[i], ids[(i + 1) % 3]);
                 let side = t.side_out.entry((a.min(b), a.max(b))).or_insert([0.0; 3]);
@@ -238,7 +239,7 @@ impl NetTree {
                 let (a, b) = (t[k as usize - 3], t[(k as usize - 2) % 3]);
                 self.side_out.get(&(a.min(b), a.max(b))).copied().unwrap_or([0.0; 3])
             }
-            _ => { let [a, b, c] = self.net.corners(near.triangle as usize); cross(sub(b, a), sub(c, a)) }
+            _ => { let [a, b, c] = self.net.corners(near.triangle as usize); space::tri_normal(a, b, c) }
         };
         dot(sub(p, near.at), n) >= 0.0
     }
@@ -313,7 +314,7 @@ impl NetTree {
 
     /// about `count` places, spread evenly over the area of the net
     pub fn spread(&self, count: usize) -> Vec<Vec3> {
-        let area: Vec<f64> = (0..self.net.triangles.len()).map(|t| self.net.corners(t)).map(|[a, b, c]| { let n = cross(sub(b, a), sub(c, a)); dot(n, n).sqrt() }).collect();
+        let area: Vec<f64> = (0..self.net.triangles.len()).map(|t| self.net.corners(t)).map(|[a, b, c]| { let n = space::tri_normal(a, b, c); space::len(n) }).collect();
         let step = area.iter().sum::<f64>() / count.max(1) as f64;
         if !(step > 0.0) {
             return vec![];

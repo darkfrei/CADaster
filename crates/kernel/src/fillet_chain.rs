@@ -114,6 +114,14 @@ pub(crate) fn loosely<T>(look: Look, out: &mut Filleted, at: &Around, first: Edg
 }
 
 impl<'a> Around<'a> {
+    // the faces at a vertex, each once, in the order of their numbers
+    pub(crate) fn faces_at(&self, v: usize) -> Vec<usize> {
+        let mut f: Vec<usize> = self.at[v].iter().flat_map(|e| self.uses[e.0 as usize]).flatten().map(|f| f.0 as usize).collect();
+        f.sort_unstable();
+        f.dedup();
+        f
+    }
+
     /// the looseness of near faces, or what `loosely` found
     pub fn gap(&self, near: f64) -> f64 {
         self.loose.get().map_or(near, |x| x.max(near))

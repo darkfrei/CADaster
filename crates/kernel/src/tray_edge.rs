@@ -5,6 +5,7 @@ use crate::model::*;
 use std::f64::consts::TAU;
 
 use crate::space::unit;
+use crate::space;
 
 // n-point Gauss-Legendre nodes and weights on [-1, 1] by Newton iteration
 fn gauss_legendre(n: usize) -> Vec<(f64, f64)> {
@@ -161,7 +162,7 @@ impl Body {
                     continue;
                 }
                 let (p, q, r) = (points[t[0] as usize], points[t[1] as usize], points[t[2] as usize]);
-                let nt = cross3(sub3(q, p), sub3(r, p));
+                let nt = space::tri_normal(p, q, r);
                 let g: Vec3 = std::array::from_fn(|k| (p[k] + q[k] + r[k]) / 3.0 - origin[k]);
                 let along = dot3(g, d);
                 let rad: Vec3 = std::array::from_fn(|k| g[k] - along * d[k]);

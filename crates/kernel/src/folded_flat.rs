@@ -7,6 +7,7 @@ use crate::folded_clear::triangles_of;
 use crate::geom::{dist, signed_area};
 use crate::refusal::Refusal;
 use std::collections::HashMap;
+use crate::plane;
 
 #[allow(dead_code)] const POOL_TOL: f64 = crate::numbers::DEFAULT.length.same_point.folded_flat_pool_tol;
 #[allow(dead_code)] const CELL: f64 = crate::numbers::DEFAULT.samples.grid.folded_cell;
@@ -51,7 +52,7 @@ fn separated(a: &[[f64; 2]], b: &[[f64; 2]], eps: f64) -> bool {
                 let mut lo = f64::MAX;
                 let mut hi = f64::MIN;
                 for v in c {
-                    let d = v[0] * ax[0] + v[1] * ax[1];
+                    let d = plane::dot(*v, ax);
                     lo = lo.min(d);
                     hi = hi.max(d);
                 }
@@ -202,9 +203,9 @@ pub(crate) fn develop(tree: &Tree, t: f64, k: f64) -> Result<Blank, Refusal> {
         for i in 0..n {
             let (p, c, q) = (outline[(i + n - 1) % n], outline[i], outline[(i + 1) % n]);
             let (u, v) = ([c[0] - p[0], c[1] - p[1]], [q[0] - c[0], q[1] - c[1]]);
-            let (lu, lv) = ((u[0] * u[0] + u[1] * u[1]).sqrt(), (v[0] * v[0] + v[1] * v[1]).sqrt());
-            let cr = u[0] * v[1] - u[1] * v[0];
-            if cr.abs() <= num!(angle.parallel.model) * lu * lv && u[0] * v[0] + u[1] * v[1] > 0.0 {
+            let (lu, lv) = (plane::dot(u, u).sqrt(), plane::dot(v, v).sqrt());
+            let cr = plane::cross(u, v);
+            if cr.abs() <= num!(angle.parallel.model) * lu * lv && plane::dot(u, v) > 0.0 {
                 drop = Some(i);
                 break;
             }

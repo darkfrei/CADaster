@@ -168,6 +168,3 @@ impl Body {
     }
 }
 
-fn plane_face(origin: Vec3, normal: Vec3) -> Face {
-    Face { surface: Surface::Plane { origin, normal }, outward: true, outer: Vec::new(), inner: Vec::new() }
-}

@@ -6,6 +6,7 @@ use crate::model::*;
 use crate::outline::Side;
 use crate::refusal::Refusal;
 use std::f64::consts::TAU;
+use crate::plane;
 
 /// one side with its two ends; `arc` holds the centre and the travel direction (ccw seen
 /// from +z) of an arc side
@@ -161,7 +162,7 @@ pub(crate) fn check(start: [f64; 2], sides: &[Side]) -> Result<(), Refusal> {
     for i in 0..n {
         let (a, b) = (&g[i], &g[(i + 1) % n]);
         let (ta, tb) = (a.tangent(true), b.tangent(false));
-        if (ta[0] * tb[1] - ta[1] * tb[0]).abs() < num!(angle.parallel.model) && ta[0] * tb[0] + ta[1] * tb[1] < 0.0 {
+        if (plane::cross(ta, tb)).abs() < num!(angle.parallel.model) && plane::dot(ta, tb) < 0.0 {
             return Err(Refusal::SelfCrossing);
         }
     }
@@ -196,11 +197,11 @@ fn adjacent_clash(a: &Seg, b: &Seg, e: [f64; 2], other: Option<[f64; 2]>) -> boo
         (Prim::Seg(far, _), Prim::Arc(x)) | (Prim::Arc(x), Prim::Seg(_, far)) => {
             let l = dist(far, e);
             let u = [(far[0] - e[0]) / l, (far[1] - e[1]) / l];
-            let t = -2.0 * (u[0] * (e[0] - x.c[0]) + u[1] * (e[1] - x.c[1]));
+            let t = -2.0 * (plane::dot(u, plane::sub(e, x.c)));
             if t <= num!(length.same_point.geom_tol) || t > l + num!(length.same_point.geom_tol) {
                 return false;
             }
-            let p = [e[0] + t * u[0], e[1] + t * u[1]];
+            let p = plane::along(e, u, t);
             x.on(ang(x.c, p)) && !allowed(p)
         }
         (Prim::Arc(x), Prim::Arc(y)) => {
@@ -210,8 +211,8 @@ fn adjacent_clash(a: &Seg, b: &Seg, e: [f64; 2], other: Option<[f64; 2]>) -> boo
                 return a.arc.map(|v| v.1) != b.arc.map(|v| v.1) || a.sweep().abs() + b.sweep().abs() >= TAU - num!(angle.full_turn.solids);
             }
             let u = [(y.c[0] - x.c[0]) / d, (y.c[1] - x.c[1]) / d];
-            let proj = (e[0] - x.c[0]) * u[0] + (e[1] - x.c[1]) * u[1];
-            let foot = [x.c[0] + proj * u[0], x.c[1] + proj * u[1]];
+            let proj = plane::dot(plane::sub(e, x.c), u);
+            let foot = plane::along(x.c, u, proj);
             let p = [2.0 * foot[0] - e[0], 2.0 * foot[1] - e[1]];
             dist(p, e) > num!(length.same_point.geom_tol) && x.on(ang(x.c, p)) && y.on(ang(y.c, p)) && !allowed(p)
         }
@@ -253,7 +254,7 @@ pub(crate) fn add_walls(b: &mut Body, g: &[Seg], z: (f64, f64), right: bool) -> 
         let (surface, outward) = match s.arc {
             None => {
                 let d = [s.to[0] - s.from[0], s.to[1] - s.from[1]];
-                let len = (d[0] * d[0] + d[1] * d[1]).sqrt();
+                let len = plane::dot(d, d).sqrt();
                 (Surface::Plane { origin: [s.from[0], s.from[1], z.0], normal: [k * d[1] / len, -k * d[0] / len, 0.0] }, true)
             }
             // a ccw arc has its centre on the left, so the radial direction points right

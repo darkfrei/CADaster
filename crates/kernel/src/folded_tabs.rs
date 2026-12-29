@@ -8,6 +8,7 @@
 
 use crate::folded::Node;
 use crate::folded_clear::triangles_of;
+use crate::plane;
 
 /// position along side `side` (from its first point) and distance beyond its line (positive on
 /// the outer side) of a point of the node
@@ -15,7 +16,7 @@ fn along_out(n: &Node, side: usize, q: [f64; 2]) -> (f64, f64) {
     let (a, _) = n.side(side);
     let (e, o) = n.side_frame(side);
     let d = [q[0] - a[0], q[1] - a[1]];
-    (d[0] * e[0] + d[1] * e[1], d[0] * o[0] + d[1] * o[1])
+    (plane::dot(d, e), plane::dot(d, o))
 }
 
 /// does any edge of the node that reaches more than JOINT_TOL beyond the line of `side` come,

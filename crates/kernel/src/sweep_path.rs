@@ -15,6 +15,7 @@ use crate::spline::{gauss, SplineCurve};
 
 use std::cell::RefCell;
 use std::collections::HashMap;
+use crate::space;
 
 type P2 = [f64; 2];
 
@@ -40,6 +41,7 @@ pub(crate) fn stop<T>(why: Refusal, at: Option<Vec3>, text: impl Into<String>) -
 
 pub(crate) use crate::space::{len, along};
 
+// unlike space::unit: the length is taken as at least guard.division.solids_at, so zero gives zero.
 pub(crate) fn unit(v: Vec3) -> Vec3 {
     let l = len(v).max(num!(guard.division.solids_at));
     v.map(|x| x / l)
@@ -473,7 +475,7 @@ pub(crate) fn path(pieces: &[PathPiece], closed: bool, up: Option<Vec3>, keep: K
     let size = dots.iter().map(|p| len(sub3(*p, mid))).fold(0.0, f64::max);
     // the plane: by the triangle of three points of it that is largest
     let far = dots.iter().copied().max_by(|a, b| len(sub3(*a, mid)).total_cmp(&len(sub3(*b, mid)))).unwrap_or(mid);
-    let side = dots.iter().map(|p| cross3(sub3(far, mid), sub3(*p, mid))).max_by(|a, b| len(*a).total_cmp(&len(*b))).unwrap_or([0.0; 3]);
+    let side = dots.iter().map(|p| space::tri_normal(mid, far, *p)).max_by(|a, b| len(*a).total_cmp(&len(*b))).unwrap_or([0.0; 3]);
     let straight = len(side) <= num!(length.zero_edge.solids_path_breaks) * size * size.max(1.0);
     let wish = up.map(unit);
     let normal = unit(side);
@@ -513,7 +515,7 @@ pub(crate) fn path(pieces: &[PathPiece], closed: bool, up: Option<Vec3>, keep: K
     let n = pieces.len();
     if closed {
         let z = up.unwrap_or_else(|| toward(normal));
-        let turn: f64 = dots.windows(2).map(|w| dot3(cross3(sub3(w[0], mid), sub3(w[1], mid)), z)).sum();
+        let turn: f64 = dots.windows(2).map(|w| dot3(space::tri_normal(mid, w[0], w[1]), z)).sum();
         if turn < 0.0 {
             pieces = pieces.iter().rev().map(PathPiece::reversed).collect();
         }

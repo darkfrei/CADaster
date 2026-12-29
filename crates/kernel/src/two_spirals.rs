@@ -13,6 +13,7 @@ use crate::model::*;
 use crate::outline::{Outline, Side};
 use crate::refusal::Refusal;
 use crate::twist::{laws, runs, vase, wall_lean, Law, Run, Vase, VaseLean, VaseRefusal};
+use crate::plane;
 
 /// The same outline without the joints that part one arc of a circle in two (same centre, same radius, same way round). Lines and curves stay as
 /// they are; arcs that together are the whole circle become a circle
@@ -27,8 +28,8 @@ pub fn without_splits(outline: &Outline) -> Outline {
     let split = |i: usize| match (&sides[i], &sides[(i + 1) % n]) {
         (Side::Arc { to, center: c, ccw }, Side::Arc { center: d, ccw: way, .. }) => {
             let near = num!(length.same_point.geom_tol);
-            let r = |c: &[f64; 2]| (to[0] - c[0]).hypot(to[1] - c[1]);
-            ccw == way && (c[0] - d[0]).hypot(c[1] - d[1]) <= near && (r(c) - r(d)).abs() <= near
+            let r = |c: &[f64; 2]| plane::len(plane::sub(*to, *c));
+            ccw == way && plane::len(plane::sub(*c, *d)) <= near && (r(c) - r(d)).abs() <= near
         }
         _ => false,
     };
@@ -38,7 +39,7 @@ pub fn without_splits(outline: &Outline) -> Outline {
     }
     let Some(&last) = stays.last() else {
         let Side::Arc { center, .. } = &sides[0] else { return outline.clone() };
-        return Outline::Circle { center: *center, radius: (start[0] - center[0]).hypot(start[1] - center[1]) };
+        return Outline::Circle { center: *center, radius: plane::len(plane::sub(*start, *center)) };
     };
     // (an outline that begins in the middle of an arc begins at the end of that arc now)
     let first = if last + 1 == n { *start } else { end(last) };
@@ -141,7 +142,7 @@ pub fn two_spirals_lean(outline: &Outline, a: &Vase, b: &Vase) -> Result<(VaseLe
                 for x in (0..=along).map(|x| x as f64 / along as f64) {
                     let (p, w) = (r.at(x), r.way(x));
                     let n = [w[1], -w[0]];
-                    all.push((k[1] * (p[0] * n[0] + p[1] * n[1]) + k[0] * t[1].to_radians() * (p[0] * n[1] - p[1] * n[0]), who, z, i, x));
+                    all.push((k[1] * (plane::dot(p, n)) + k[0] * t[1].to_radians() * (plane::cross(p, n)), who, z, i, x));
                 }
             }
         }
@@ -183,7 +184,7 @@ impl Section {
             for i in 0..m {
                 let [p, q, h] = [0.0, 1.0, 0.5].map(|x| r.at((i as f64 + x) / m as f64));
                 let mid = [0.5 * (p[0] + q[0]), 0.5 * (p[1] + q[1])];
-                out.off = out.off.max(2.0 * (h[0] - mid[0]).hypot(h[1] - mid[1]));
+                out.off = out.off.max(2.0 * plane::len(plane::sub(h, mid)));
                 out.points.push(p);
             }
         }
@@ -211,7 +212,7 @@ impl Section {
                 inside = !inside;
             }
             let d = [b[0] - a[0], b[1] - a[1]];
-            let t = (((q[0] - a[0]) * d[0] + (q[1] - a[1]) * d[1]) / (d[0] * d[0] + d[1] * d[1]).max(num!(guard.division.spline))).clamp(0.0, 1.0);
+            let t = ((plane::dot(plane::sub(q, a), d)) / (plane::dot(d, d)).max(num!(guard.division.spline))).clamp(0.0, 1.0);
             near = near.min((a[0] + t * d[0] - q[0]).hypot(a[1] + t * d[1] - q[1]));
         }
         !inside && near > self.off

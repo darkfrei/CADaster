@@ -5,6 +5,7 @@
 
 use crate::geom::{cross3, dot3, sub3};
 use crate::model::*;
+use crate::space;
 
 /// a B-spline curve: `points.len() + degree + 1` is the sum of `mults`, `knots` are the
 /// different knots in rising order, `weights` (all > 0) make it rational
@@ -276,7 +277,7 @@ impl SplineCurve {
     /// about 1e-16 of the first, an integral over it to that times the second
     fn extent(&self) -> (f64, f64) {
         let far = self.points.iter().flatten().fold(0.0f64, |m, x| m.max(x.abs()));
-        let long = self.points.windows(2).map(|w| dot3(sub3(w[1], w[0]), sub3(w[1], w[0])).sqrt()).sum();
+        let long = self.points.windows(2).map(|w| space::len(sub3(w[1], w[0]))).sum();
         (far, long)
     }
 
@@ -295,7 +296,7 @@ impl SplineCurve {
             let l2 = dot3(d, d);
             let t = if l2 > 0.0 { (dot3(v, d) / l2).clamp(0.0, 1.0) } else { 0.0 };
             let q: Vec3 = std::array::from_fn(|i| v[i] - t * d[i]);
-            dot3(q, q).sqrt()
+            space::len(q)
         };
         for c in self.steps(t0, t1, 1).windows(2) {
             let mut todo = vec![(c[0], c[1], 0)];
@@ -402,7 +403,7 @@ pub(crate) fn level(s: &Surface, p: Vec3) -> Option<(f64, Vec3)> {
         let d = sub3(p, o);
         let h = dot3(d, z);
         let v: Vec3 = std::array::from_fn(|i| d[i] - h * z[i]);
-        let rho = dot3(v, v).sqrt();
+        let rho = space::len(v);
         (rho > 0.0).then(|| (h, rho, std::array::from_fn(|i| v[i] / rho)))
     };
     match s {
@@ -414,7 +415,7 @@ pub(crate) fn level(s: &Surface, p: Vec3) -> Option<(f64, Vec3)> {
         }
         Surface::Sphere { origin, radius, .. } => {
             let d = sub3(p, *origin);
-            let l = dot3(d, d).sqrt();
+            let l = space::len(d);
             (l > 0.0).then(|| (l - radius, std::array::from_fn(|i| d[i] / l)))
         }
         Surface::Torus { origin, axis, major, minor } => crate::sphere_torus::torus_level(*origin, *axis, *major, *minor, p),

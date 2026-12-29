@@ -303,13 +303,7 @@ impl Builder {
     fn merge(&mut self) {
         let nf = self.faces.len();
         let mut uf: Vec<usize> = (0..nf).collect();
-        fn find(p: &mut Vec<usize>, mut x: usize) -> usize {
-            while p[x] != x {
-                p[x] = p[p[x]];
-                x = p[x];
-            }
-            x
-        }
+        use crate::union_find::root_halving as find;
         let mut uses: Vec<Vec<(usize, bool)>> = vec![Vec::new(); self.edges.len()];
         for (fi, f) in self.faces.iter().enumerate() {
             for &(e, r) in &f.outer {

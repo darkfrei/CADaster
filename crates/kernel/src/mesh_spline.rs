@@ -10,6 +10,7 @@ use crate::model::*;
 use crate::refusal::Refusal;
 use crate::spline_face::Trimmed;
 use crate::spline_surface::{Patch, SplineSurface};
+use crate::{plane, space};
 
 /// a spline surface laid flat: (a u, b v)
 pub(crate) struct Net<'a> {
@@ -32,7 +33,7 @@ impl Laid for Net<'_> {
         let q = self.back(near);
         let j = self.patch.first(q);
         let (n, d) = (j.cross(), sub3(p, j.p));
-        let l = dot3(n, n).sqrt();
+        let l = space::len(n);
         if l > num!(angle.parallel.model) * self.patch.unit_area() && dot3(d, n).abs() <= limit * l {
             return dot3(d, n).abs() / l;
         }
@@ -133,7 +134,7 @@ impl Body {
                     let was = lay.clone();
                     for k in 1..last {
                         let d = [was[k + 1][0] - was[k - 1][0], was[k + 1][1] - was[k - 1][1]];
-                        let l = d[0].hypot(d[1]);
+                        let l = plane::len(d);
                         if l > 0.0 {
                             lay[k] = [was[k][0] - hair * d[1] / l, was[k][1] + hair * d[0] / l];
                         }

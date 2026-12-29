@@ -15,6 +15,7 @@ use crate::spline::SplineCurve;
 use crate::spline_surface::SplineSurface;
 use crate::validate::{check_path, finite, validate};
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
+use crate::{plane, space};
 
 // loops a wall contributes to the top and bottom plane
 struct Rim {
@@ -52,15 +53,11 @@ pub fn twisted(outer: &Outline, holes: &[Outline], height: f64, twist_deg: f64) 
     Ok(b)
 }
 
-fn plane_face(origin: Vec3, normal: Vec3) -> Face {
-    Face { surface: Surface::Plane { origin, normal }, outward: true, outer: Vec::new(), inner: Vec::new() }
-}
-
 // outer outlines run counter-clockwise, holes clockwise, seen from above
 fn add_wall(b: &mut Body, o: &Outline, h: f64, theta: f64, hole: bool) -> Rim {
     match o {
         Outline::Circle { center, radius } => {
-            if center[0].hypot(center[1]) <= num!(length.same_geometry.solids_screw_mesh) {
+            if plane::len(*center) <= num!(length.same_geometry.solids_screw_mesh) {
                 // a circle round the axis turns into itself: a plain cylinder
                 let (et, eb, _) = b.add_circle_wall(*center, *radius, 0.0, h, hole);
                 Rim { top: vec![(et, hole)], bottom: vec![(eb, !hole)] }
@@ -559,7 +556,7 @@ fn sums(g: &[Run]) -> [f64; 3] {
         }
         if !r.is_full() {
             let (s, t) = (r.way(1.0), next.way(0.0));
-            let turn = (s[0] * t[1] - s[1] * t[0]).atan2(s[0] * t[0] + s[1] * t[1]);
+            let turn = (plane::cross(s, t)).atan2(plane::dot(s, t));
             c += (0.5 * turn).tan();
         }
     }
@@ -569,7 +566,7 @@ fn sums(g: &[Run]) -> [f64; 3] {
 // the corner between two sides: does the outline go on smoothly there, and is an arc or a curve beside it
 pub(crate) fn corner(a: &Run, b: &Run) -> (bool, bool) {
     let (s, t) = (a.way(1.0), b.way(0.0));
-    ((s[0] * t[1] - s[1] * t[0]).abs() < num!(angle.parallel.boolean), [a, b].iter().any(|r| r.arc.is_some() || r.bend.is_some()))
+    ((plane::cross(s, t)).abs() < num!(angle.parallel.boolean), [a, b].iter().any(|r| r.arc.is_some() || r.bend.is_some()))
 }
 
 // where the lines or circles of two moved sides cross, nearest to a guess
@@ -577,11 +574,11 @@ fn crossing(a: &Run, b: &Run, guess: [f64; 2]) -> Option<[f64; 2]> {
     let near = |x: [f64; 2], y: [f64; 2]| if dist(x, guess) <= dist(y, guess) { x } else { y };
     let line_circle = |l: &Run, k: Bow| {
         let u = l.way(0.0);
-        let f = (k.c[0] - l.p[0]) * u[0] + (k.c[1] - l.p[1]) * u[1];
-        let foot = [l.p[0] + f * u[0], l.p[1] + f * u[1]];
+        let f = plane::dot(plane::sub(k.c, l.p), u);
+        let foot = plane::along(l.p, u, f);
         let h = (k.r * k.r - dist(foot, k.c).powi(2)).max(-num!(guard.clamp.solids_crossing));
         let h = if h < 0.0 { return None } else { h.sqrt() };
-        Some(near([foot[0] + h * u[0], foot[1] + h * u[1]], [foot[0] - h * u[0], foot[1] - h * u[1]]))
+        Some(near(plane::along(foot, u, h), [foot[0] - h * u[0], foot[1] - h * u[1]]))
     };
     match (a.arc, b.arc) {
         (None, None) => None,
@@ -595,7 +592,7 @@ fn crossing(a: &Run, b: &Run, guess: [f64; 2]) -> Option<[f64; 2]> {
                 return None;
             }
             let (h, u) = (h.sqrt(), [(k.c[0] - j.c[0]) / d, (k.c[1] - j.c[1]) / d]);
-            let foot = [j.c[0] + x * u[0], j.c[1] + x * u[1]];
+            let foot = plane::along(j.c, u, x);
             Some(near([foot[0] - h * u[1], foot[1] + h * u[0]], [foot[0] + h * u[1], foot[1] - h * u[0]]))
         }
     }
@@ -605,7 +602,7 @@ fn crossing(a: &Run, b: &Run, guess: [f64; 2]) -> Option<[f64; 2]> {
 // cannot be drawn on). The point, and for a curve the parameter where it ends (of a) and starts (of b)
 fn crossing_curves(a: &Run, b: &Run) -> Option<([f64; 2], [f64; 2])> {
     let (s, t) = (a.way(1.0), b.way(0.0));
-    if s[0] * t[1] - s[1] * t[0] <= 0.0 {
+    if plane::cross(s, t) <= 0.0 {
         return None;
     }
     // a point of a side and its derivative: along a line by the length, round an arc by the angle, on a curve by its parameter
@@ -615,7 +612,7 @@ fn crossing_curves(a: &Run, b: &Run) -> Option<([f64; 2], [f64; 2])> {
             (_, Some(k)) => ([k.c[0] + k.r * x.cos(), k.c[1] + k.r * x.sin()], [-k.r * x.sin(), k.r * x.cos()]),
             _ => {
                 let w = r.way(0.0);
-                ([r.p[0] + x * w[0], r.p[1] + x * w[1]], w)
+                (plane::along(r.p, w, x), w)
             }
         }
     };
@@ -623,8 +620,8 @@ fn crossing_curves(a: &Run, b: &Run) -> Option<([f64; 2], [f64; 2])> {
     let mut y = match (&b.bend, b.arc) { (Some(b), _) => b.r[0], (_, Some(k)) => k.from, _ => 0.0 };
     for _ in 0..int!(steps.bisection.solids_back) {
         let ((p, u), (q, v)) = (walk(a, x), walk(b, y));
-        let (e, det) = ([q[0] - p[0], q[1] - p[1]], u[0] * v[1] - u[1] * v[0]);
-        if e[0].hypot(e[1]) <= num!(iterate.residual.defeature_meets) {
+        let (e, det) = ([q[0] - p[0], q[1] - p[1]], plane::cross(u, v));
+        if plane::len(e) <= num!(iterate.residual.defeature_meets) {
             let whole = |r: &Run, x: f64| r.bend.as_ref().is_none_or(|b| x > b.r[0] && x < b.r[1]);
             return (whole(a, x) && whole(b, y)).then_some((p, [x, y]));
         }
@@ -632,7 +629,7 @@ fn crossing_curves(a: &Run, b: &Run) -> Option<([f64; 2], [f64; 2])> {
             return None;
         }
         // (e = x' u - y' v)
-        let (mut dx, mut dy) = ((e[0] * v[1] - e[1] * v[0]) / det, (e[0] * u[1] - e[1] * u[0]) / det);
+        let (mut dx, mut dy) = ((plane::cross(e, v)) / det, (plane::cross(e, u)) / det);
         // a curve is left by a fifth of itself at most
         for (r, z, d) in [(a, x, &mut dx), (b, y, &mut dy)] {
             if let Some(b) = &r.bend {
@@ -715,7 +712,7 @@ pub(crate) fn moved_in(g: &[Run], d: f64) -> Option<Vec<Run>> {
             (a.from, a.sweep) = (a.from + from, sweep);
         } else {
             let w = g[i].way(0.0);
-            if (q[0] - p[0]) * w[0] + (q[1] - p[1]) * w[1] <= num!(length.zero_edge.geom_tol) {
+            if plane::dot(plane::sub(q, p), w) <= num!(length.zero_edge.geom_tol) {
                 return None;
             }
         }
@@ -748,10 +745,10 @@ pub fn inset(outline: &Outline, d: f64) -> Result<Outline, Refusal> {
 pub fn reach(outline: &Outline) -> f64 {
     let mut far = 0.0f64;
     for r in runs(outline) {
-        far = far.max(r.p[0].hypot(r.p[1])).max(r.q[0].hypot(r.q[1]));
+        far = far.max(plane::len(r.p)).max(plane::len(r.q));
         if let Some(b) = &r.bend {
             // the farthest of many places, then between its neighbours
-            let at = |x: f64| { let p = b.at(x.clamp(0.0, 1.0)); p[0].hypot(p[1]) };
+            let at = |x: f64| { let p = b.at(x.clamp(0.0, 1.0)); plane::len(p) };
             let best = b.places().max_by(|x, y| at(*x).total_cmp(&at(*y))).unwrap_or(0.0);
             let h = 1.0 / b.places().count().max(2) as f64;
             let (mut lo, mut hi) = (best - 2.0 * h, best + 2.0 * h);
@@ -764,7 +761,7 @@ pub fn reach(outline: &Outline) -> f64 {
         if let Some(a) = r.arc {
             let top = a.c[1].atan2(a.c[0]);
             if a.sweep >= TAU || Arc2::new(if a.sweep > 0.0 { r.p } else { r.q }, if a.sweep > 0.0 { r.q } else { r.p }, a.c, true).on(top) {
-                far = far.max(a.c[0].hypot(a.c[1]) + a.r);
+                far = far.max(plane::len(a.c) + a.r);
             }
         }
     }
@@ -808,11 +805,11 @@ pub fn rounded(points: &[[f64; 2]], round: f64) -> Result<Outline, Refusal> {
     let cut: Vec<(f64, f64)> = (0..n)
         .map(|i| {
             let (s, t) = (g[(i + n - 1) % n].way(0.0), g[i].way(0.0));
-            let turn = (s[0] * t[1] - s[1] * t[0]).atan2(s[0] * t[0] + s[1] * t[1]);
+            let turn = (plane::cross(s, t)).atan2(plane::dot(s, t));
             (round * (0.5 * turn.abs()).tan(), turn)
         })
         .collect();
-    let on = |r: &Run, l: f64| { let w = r.way(0.0); [r.p[0] + l * w[0], r.p[1] + l * w[1]] };
+    let on = |r: &Run, l: f64| { let w = r.way(0.0); plane::along(r.p, w, l) };
     let mut start = None;
     let mut sides: Vec<Side> = Vec::new();
     for i in 0..n {
@@ -991,7 +988,7 @@ fn rail(k: &Law, t: &Law, a: f64, b: f64, far: [f64; 2], tol: f64) -> Result<Rai
     // knots taken three times are enough for a curve of degree 5 without a jump of curvature. Its control values are the
     // polar forms of the pieces: of a piece from a to b after one from x to a, f(x a a a b), f(a a a b b), f(a a b b b)
     let n = nets.len();
-    let mix = |p: [f64; 4], q: [f64; 4], s: f64| -> [f64; 4] { std::array::from_fn(|x| p[x] + s * (q[x] - p[x])) };
+    let mix = |p: [f64; 4], q: [f64; 4], s: f64| -> [f64; 4] { space::mix(p, q, s) };
     let mut coef = vec![nets[0][0], nets[0][1]];
     for (i, net) in nets.iter().enumerate() {
         if i > 0 {
@@ -1350,7 +1347,7 @@ pub fn vase(outline: &Outline, v: &Vase) -> Result<VaseMade, VaseRefusal> {
     let scale = k.range();
     let same = scale[1][1] - scale[0][1] <= num!(relative.result_check.solids_vase);
     // a circle round the axis turns into itself
-    if g[0].is_full() && g[0].arc.is_some_and(|a| a.c[0].hypot(a.c[1]) <= num!(length.same_geometry.solids_screw_mesh)) {
+    if g[0].is_full() && g[0].arc.is_some_and(|a| plane::len(a.c) <= num!(length.same_geometry.solids_screw_mesh)) {
         t = Law::still(v.height, 0.0);
     }
     let end = t.at(v.height)[0];
@@ -1405,7 +1402,7 @@ pub fn vase(outline: &Outline, v: &Vase) -> Result<VaseMade, VaseRefusal> {
         if let Some(i) = (0..n).find(|&i| n > 1 && {
             let (a, b) = (&g[(i + n - 1) % n], &g[i]);
             let (s, t) = (a.way(1.0), b.way(0.0));
-            (a.bend.is_some() || b.bend.is_some()) && !corner(a, b).0 && s[0] * t[1] - s[1] * t[0] < 0.0
+            (a.bend.is_some() || b.bend.is_some()) && !corner(a, b).0 && plane::cross(s, t) < 0.0
         }) {
             let p = g[i].p;
             return Err(no(Refusal::WallCorner, None, format!("the section has a sharp corner turned inwards beside a curve at {:.3} {:.3}: round it, then the wall can follow", p[0], p[1])));
@@ -1425,7 +1422,7 @@ pub fn vase(outline: &Outline, v: &Vase) -> Result<VaseMade, VaseRefusal> {
             (strips(&h, None, true, scale[1][1], v.tolerance, &mut astray).ok_or_else(follow)?, 0.0)
         } else {
             let s = strips(&g, Some((&h, kn)), true, scale[1][1], v.tolerance, &mut astray).ok_or_else(follow)?;
-            let q = s.iter().flat_map(|s| &s.row).fold(0.0f64, |m, x| m.max(x.q[0].hypot(x.q[1])));
+            let q = s.iter().flat_map(|s| &s.row).fold(0.0f64, |m, x| m.max(plane::len(x.q)));
             (s, q)
         };
         let inner = rails(f, shift, far)?;
@@ -1515,7 +1512,7 @@ pub fn wall_lean(outline: &Outline, v: &Vase) -> Result<VaseLean, VaseRefusal> {
                 let lean = |x: f64| {
                     let x = x.clamp(0.0, 1.0);
                     let (p, w) = (b.at(x), b.way(x));
-                    (ds * (p[0] * w[1] - p[1] * w[0]) - s * turn * (p[0] * w[0] + p[1] * w[1])).abs()
+                    (ds * (plane::cross(p, w)) - s * turn * (plane::dot(p, w))).abs()
                 };
                 let best = (0..=int!(samples.along.solids_rotation_error)).map(|k| f64::from(k) / int!(samples.along.solids_rotation_error, usize) as f64).max_by(|x, y| lean(*x).total_cmp(&lean(*y))).unwrap_or(0.0);
                 let (mut lo, mut hi) = (best - 1.0 / int!(samples.along.solids_rotation_error, usize) as f64, best + 1.0 / int!(samples.along.solids_rotation_error, usize) as f64);
@@ -1539,7 +1536,7 @@ pub fn wall_lean(outline: &Outline, v: &Vase) -> Result<VaseLean, VaseRefusal> {
             for x in at {
                 let (p, w) = (r.at(x), r.way(x));
                 let n = [w[1], -w[0]];
-                let slope = ds * (p[0] * n[0] + p[1] * n[1]) + s * turn * (p[0] * n[1] - p[1] * n[0]);
+                let slope = ds * (plane::dot(p, n)) + s * turn * (plane::cross(p, n));
                 if slope.abs() > best.0.abs() {
                     best = (slope, i, x);
                 }

@@ -9,6 +9,8 @@ use crate::model::*;
 use crate::spline_surface::SplineSurface;
 use std::cell::RefCell;
 use std::f64::consts::{PI, TAU};
+use crate::space::{boxes_apart, mix};
+use crate::space;
 
 /// the lowest and the highest corner
 pub(crate) type Box3 = (Vec3, Vec3);
@@ -33,7 +35,7 @@ pub(crate) fn join(a: &Box3, b: &Box3) -> Box3 {
 
 /// is there more than m between the two, along one of the axes
 pub(crate) fn apart(a: &Box3, b: &Box3, m: f64) -> bool {
-    (0..3).any(|k| a.0[k] > b.1[k] + m || b.0[k] > a.1[k] + m)
+    boxes_apart((&a.0, &a.1), (&b.0, &b.1), m)
 }
 
 pub(crate) fn box_of(t: &[Vec3]) -> Box3 {
@@ -307,10 +309,6 @@ impl Piece {
     }
 }
 
-fn mixed(a: &[f64; 4], b: &[f64; 4], t: f64) -> [f64; 4] {
-    std::array::from_fn(|i| a[i] + t * (b[i] - a[i]))
-}
-
 /// the control points of Bezier for the piece from knot k to the next one of a spline, from the p + 1 control points it has
 /// there (de Boor's scheme with the two knots as arguments)
 fn bezier(u: &[f64], p: usize, k: usize, own: &[[f64; 4]]) -> Vec<[f64; 4]> {
@@ -321,7 +319,7 @@ fn bezier(u: &[f64], p: usize, k: usize, own: &[[f64; 4]]) -> Vec<[f64; 4]> {
                 let t = if r <= p - j { u[k] } else { u[k + 1] };
                 for i in (r..=p).rev() {
                     let (lo, hi) = (u[k - p + i], u[k + 1 + i - r]);
-                    d[i] = mixed(&d[i - 1], &d[i], (t - lo) / (hi - lo));
+                    d[i] = mix(d[i - 1], d[i], (t - lo) / (hi - lo));
                 }
             }
             d[p]
@@ -365,7 +363,7 @@ impl<'a> Cover<'a> {
         let rows: Vec<&[[f64; 4]]> = of.net.chunks(wide).collect();
         let long = |line: &mut dyn Iterator<Item = &[f64; 4]>| {
             let p: Vec<Vec3> = line.map(|p| [p[0] / p[3], p[1] / p[3], p[2] / p[3]]).collect();
-            p.windows(2).map(|w| { let d = sub3(w[1], w[0]); dot3(d, d).sqrt() }).sum::<f64>()
+            p.windows(2).map(|w| { let d = sub3(w[1], w[0]); space::len(d) }).sum::<f64>()
         };
         let along_v = rows.iter().map(|r| long(&mut r.iter())).fold(0.0, f64::max);
         let along_u = (0..wide).map(|b| long(&mut rows.iter().map(|r| &r[b]))).fold(0.0, f64::max);
@@ -373,7 +371,7 @@ impl<'a> Cover<'a> {
             let mut d = line;
             let (mut a, mut z) = (vec![d[0]], vec![d[d.len() - 1]]);
             while d.len() > 1 {
-                d = d.windows(2).map(|w| mixed(&w[0], &w[1], 0.5)).collect();
+                d = d.windows(2).map(|w| mix(w[0], w[1], 0.5)).collect();
                 a.push(d[0]);
                 z.push(d[d.len() - 1]);
             }
@@ -433,7 +431,7 @@ impl<'a> Cover<'a> {
     pub fn clear_of_ball(&self, c: Vec3, r: f64) -> bool {
         self.all_clear(&(c, c), r, |p| {
             let d = sub3(p.middle, c);
-            let l = dot3(d, d).sqrt();
+            let l = space::len(d);
             l - p.reach >= r || (l > 0.0 && p.net.iter().all(|q| (0..3).map(|k| (q[k] / q[3] - c[k]) * d[k]).sum::<f64>() >= r * l))
         })
     }

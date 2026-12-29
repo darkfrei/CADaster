@@ -5,6 +5,7 @@ use crate::cdt::{Cdt, P2};
 use crate::geom::{cross3, dot3, sub3};
 use crate::mesh::{plane_basis, Mesh};
 use std::collections::HashMap;
+use crate::{plane, space};
 
 /// how well shaped the triangles of a mesh are. Aspect: longest side by height on it, 1 for three equal sides
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -29,7 +30,7 @@ pub(crate) fn aspect(p: [[f64; 3]; 3]) -> f64 {
     let [a, b, c] = [sub3(p[1], p[0]), sub3(p[2], p[1]), sub3(p[0], p[2])];
     let n = cross3(a, b);
     let long = dot3(a, a).max(dot3(b, b)).max(dot3(c, c));
-    long * num!(guard.division.mesh_aspect).sqrt() / dot3(n, n).sqrt().max(num!(guard.division.mesh))
+    long * num!(guard.division.mesh_aspect).sqrt() / space::len(n).max(num!(guard.division.mesh))
 }
 
 /// the shape of these triangles (all, or those whose number `take` accepts)
@@ -43,18 +44,18 @@ pub fn shape_of(points: &[[f64; 3]], triangles: &[[u32; 3]], take: &dyn Fn(usize
             edges.entry((a.min(b), a.max(b))).or_default()[usize::from(a > b)] += 1;
         }
         let p = t.map(|k| points[k as usize]);
-        let n = cross3(sub3(p[1], p[0]), sub3(p[2], p[0]));
+        let n = space::tri_normal(p[0], p[1], p[2]);
         out.volume += dot3(p[0], cross3(p[1], p[2])) / 6.0;
         if !take(i) {
             continue;
         }
         out.triangles += 1;
-        out.area_min = out.area_min.min(0.5 * dot3(n, n).sqrt());
+        out.area_min = out.area_min.min(0.5 * space::len(n));
         all.push(aspect(p));
         for k in 0..3 {
             at[t[k] as usize] += 1;
             let d = sub3(p[k], p[(k + 1) % 3]);
-            let l = dot3(d, d).sqrt();
+            let l = space::len(d);
             (out.edge_min, out.edge_max) = (out.edge_min.min(l), out.edge_max.max(l));
         }
     }
@@ -125,7 +126,7 @@ pub(crate) fn fill(r: &Region) -> Option<Filled> {
     if r.points.len() < 3 || r.points.iter().flatten().any(|x| !x.is_finite()) {
         return None;
     }
-    let far = |a: P2, b: P2| (a[0] - b[0]).hypot(a[1] - b[1]);
+    let far = |a: P2, b: P2| plane::len(plane::sub(a, b));
     // the length of the sides wished at every given point: that of the lines there
     let mut size = vec![(0.0, 0.0); r.points.len() + 3];
     for e in r.border.iter().chain(r.ridges) {
@@ -176,12 +177,12 @@ pub(crate) fn fill(r: &Region) -> Option<Filled> {
             let v = c.tri[t];
             let [p, q, s] = v.map(|k| c.pts[k]);
             let (a, b) = ([q[0] - p[0], q[1] - p[1]], [s[0] - p[0], s[1] - p[1]]);
-            let (d, a2, b2) = (2.0 * (a[0] * b[1] - a[1] * b[0]), a[0] * a[0] + a[1] * a[1], b[0] * b[0] + b[1] * b[1]);
+            let (d, a2, b2) = (2.0 * (plane::cross(a, b)), plane::dot(a, a), plane::dot(b, b));
             if !(d > 0.0) {
                 continue;
             }
             let o = [(b[1] * a2 - a[1] * b2) / d, (a[0] * b2 - b[0] * a2) / d];
-            let (round, m) = (o[0].hypot(o[1]), [p[0] + o[0], p[1] + o[1]]);
+            let (round, m) = (plane::len(o), [p[0] + o[0], p[1] + o[1]]);
             let least = far(p, q).min(far(q, s)).min(far(s, p));
             let want = wished(&c, &size, v, m);
             let over = (round / (0.577 * 1.25 * want)).max(round / (1.35 * least));
@@ -341,7 +342,7 @@ pub fn even_flats(m: &mut Mesh, flat: &[Option<[f64; 3]>]) -> usize {
         let v = if dot3(cross3(u, v), n) < 0.0 { v.map(|x| -x) } else { v };
         let down = |p: [f64; 3]| { let d = sub3(p, o); [dot3(d, u), dot3(d, v)] };
         let points: Vec<P2> = keep.iter().map(|&k| down(m.points[k as usize])).collect();
-        let reach = points.iter().fold(0.0f64, |r, p| r.max(p[0].hypot(p[1])));
+        let reach = points.iter().fold(0.0f64, |r, p| r.max(plane::len(*p)));
         if keep.iter().any(|&k| dot3(sub3(m.points[k as usize], o), n).abs() > num!(length.lies_on.sheet_app) * reach.max(num!(guard.division.mesh_even_flats)) + num!(length.lies_on.model_turn_round)) {
             continue;
         }

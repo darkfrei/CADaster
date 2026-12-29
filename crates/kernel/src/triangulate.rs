@@ -5,6 +5,7 @@
 type P = [f64; 2];
 
 use crate::plane::orient;
+use crate::plane;
 
 // a is higher than b: larger y, ties broken by smaller x
 fn above(p: &[P], a: usize, b: usize) -> bool {
@@ -31,9 +32,9 @@ pub fn triangulate(pts: &[P], starts: &[usize]) -> Vec<[u32; 3]> {
             let a = pts[if i == s { e - 1 } else { i - 1 }];
             let (b, c) = (pts[i], pts[if i + 1 == e { s } else { i + 1 }]);
             let (u, v) = ([b[0] - a[0], b[1] - a[1]], [c[0] - b[0], c[1] - b[1]]);
-            let (lu, lv) = ((u[0] * u[0] + u[1] * u[1]).sqrt(), (v[0] * v[0] + v[1] * v[1]).sqrt());
-            let cr = u[0] * v[1] - u[1] * v[0];
-            if lu > 0.0 && lv > 0.0 && cr.abs() <= num!(angle.parallel.solids) * lu * lv && u[0] * v[0] + u[1] * v[1] > 0.0 {
+            let (lu, lv) = (plane::dot(u, u).sqrt(), plane::dot(v, v).sqrt());
+            let cr = plane::cross(u, v);
+            if lu > 0.0 && lv > 0.0 && cr.abs() <= num!(angle.parallel.solids) * lu * lv && plane::dot(u, v) > 0.0 {
                 straight[i] = true;
                 any = true;
             }

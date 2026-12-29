@@ -30,7 +30,7 @@ impl Body {
         self.loop_dist(l, q) <= num!(length.lies_on.geom_tol) || self.loop_contains(l, q) == want_inside
     }
 
-    fn loop_dist(&self, l: &Loop, q: [f64; 2]) -> f64 {
+    pub(crate) fn loop_dist(&self, l: &Loop, q: [f64; 2]) -> f64 {
         let mut best = f64::MAX;
         for &(e, _) in l {
             let d = match &self.edges[e.0 as usize] {

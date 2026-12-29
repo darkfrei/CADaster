@@ -16,6 +16,7 @@ use crate::geom::{cross3, dot3, sub3};
 use crate::model::*;
 use crate::refusal::Refusal;
 use crate::spline::{integrate, level};
+use crate::space;
 
 /// the volume of a body whose slits are closed by strips
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -131,7 +132,7 @@ impl Body {
                         let mut bend = 0.0;
                         if gap.abs() > num!(length.zero_edge.solids) && speed > 0.0 {
                             let h = num!(param.difference_step.measure_closed_part) / speed;
-                            let at = |k: f64| level(&f.surface, std::array::from_fn(|i| p[i] + k * h * dp[i])).map(|x| x.1);
+                            let at = |k: f64| level(&f.surface, space::along(p, dp, k * h)).map(|x| x.1);
                             if let (Some(a), Some(b)) = (at(-1.0), at(1.0)) {
                                 let dn: Vec3 = std::array::from_fn(|i| (b[i] - a[i]) / (2.0 * h));
                                 bend = gap * gap / 2.0 * dot3(foot, cross3(dn, n));
@@ -159,7 +160,7 @@ impl Body {
                 if jump == 0.0 {
                     continue;
                 }
-                let x = cross3(sub3(b, base), sub3(a, base));
+                let x = space::tri_normal(base, b, a);
                 for i in 0..3 {
                     va[i] += x[i] / 2.0;
                 }

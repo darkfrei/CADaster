@@ -5,6 +5,7 @@ use crate::model::*;
 use crate::screw::{arc_nurbs, chain_knots, helix_ctrl, DEG};
 use std::collections::HashMap;
 use std::fmt::Write;
+use crate::{plane, space};
 
 // shortest text that reads back to the same f64, always with a dot
 pub(crate) fn real(v: f64) -> String {
@@ -160,7 +161,7 @@ impl Body {
             Edge::Line { from, to } => {
                 let (a, b) = (self.pos(*from), self.pos(*to));
                 let d = sub3(b, a);
-                let len = dot3(d, d).sqrt();
+                let len = space::len(d);
                 let dir = w.direction(unit(d));
                 let vec = w.add(&format!("VECTOR('',#{},{})", dir, real(len)));
                 let line = w.add(&format!("LINE('',#{},#{})", vpts[from.0 as usize], vec));
@@ -211,7 +212,7 @@ impl Body {
             Edge::Ellipse { center, major, minor, vertex } => {
                 let c = w.point(*center);
                 let pl = w.placement(c, unit(cross3(*major, *minor)), unit(*major));
-                let ellipse = w.add(&format!("ELLIPSE('',#{},{},{})", pl, real(dot3(*major, *major).sqrt()), real(dot3(*minor, *minor).sqrt())));
+                let ellipse = w.add(&format!("ELLIPSE('',#{},{},{})", pl, real(space::len(*major)), real(space::len(*minor))));
                 let v = verts[vertex.0 as usize];
                 w.add(&format!("EDGE_CURVE('',#{},#{},#{},.T.)", v, v, ellipse))
             }
@@ -219,7 +220,7 @@ impl Body {
                 // the trimmed ellipse runs with t increasing from the start vertex to the end
                 let c = w.point(*center);
                 let pl = w.placement(c, unit(cross3(*major, *minor)), unit(*major));
-                let ellipse = w.add(&format!("ELLIPSE('',#{},{},{})", pl, real(dot3(*major, *major).sqrt()), real(dot3(*minor, *minor).sqrt())));
+                let ellipse = w.add(&format!("ELLIPSE('',#{},{},{})", pl, real(space::len(*major)), real(space::len(*minor))));
                 w.add(&format!("EDGE_CURVE('',#{},#{},#{},.T.)", verts[from.0 as usize], verts[to.0 as usize], ellipse))
             }
             Edge::Circle { center, axis, radius, vertex } => {
@@ -258,7 +259,7 @@ impl Body {
             let v = w.add(&format!("VERTEX_POINT('',#{})", p));
             let d = sub3(self.pos(from), center);
             let pl = w.placement(c, axis, unit(d));
-            let circle = w.add(&format!("CIRCLE('',#{},{})", pl, real(dot3(d, d).sqrt())));
+            let circle = w.add(&format!("CIRCLE('',#{},{})", pl, real(space::len(d))));
             let start = w.verts[from.0 as usize];
             (k, w.add(&format!("EDGE_CURVE('',#{},#{},#{},.T.)", start, v, circle)))
         });
@@ -269,7 +270,7 @@ impl Body {
             let d = sub3(self.pos(a), c);
             let centre = w.point(c);
             let pl = w.placement(centre, axis, unit(d));
-            let circle = w.add(&format!("CIRCLE('',#{},{})", pl, real(dot3(d, d).sqrt())));
+            let circle = w.add(&format!("CIRCLE('',#{},{})", pl, real(space::len(d))));
             let (va, vb) = (w.verts[a.0 as usize], w.verts[b.0 as usize]);
             let seam = w.add(&format!("EDGE_CURVE('',#{},#{},#{},.T.)", va, vb, circle));
             let there: Vec<(usize, bool)> = f.outer.iter().map(|&(e, r)| (curves[e.0 as usize], r)).chain([(seam, false)]).collect();
@@ -356,7 +357,7 @@ impl Body {
             Generator::Line { from, to } if (from[0] - to[0]).abs() < num!(angle.parallel.solids) && (from[1] - to[1]).abs() < num!(angle.parallel.solids) && from[0].hypot(from[1]) > num!(length.zero_edge.solids) => {
                 Some((from[0].hypot(from[1]), to[2] < from[2]))
             }
-            Generator::Arc { center, radius, sweep, .. } if center[0].hypot(center[1]) < num!(length.same_geometry.solids_screw_mesh) => Some((*radius, *sweep > 0.0)),
+            Generator::Arc { center, radius, sweep, .. } if plane::len(*center) < num!(length.same_geometry.solids_screw_mesh) => Some((*radius, *sweep > 0.0)),
             _ => None,
         };
         if let Some((radius, radial_out)) = cylinder {

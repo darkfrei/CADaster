@@ -11,7 +11,7 @@
 
 use crate::curved::{area, Kind, Part};
 use crate::geom::{cross3, dot3, sub3};
-use crate::loft_match::{apart, boxes, sweep_of, tracks, Joint, Mark, Ring, Track};
+use crate::loft_match::{apart, boxes, spans_of, sweep_of, tracks, Joint, Mark, Ring, Track};
 use crate::model::*;
 use crate::outline::Outline;
 use crate::refusal::Refusal;
@@ -19,6 +19,7 @@ use crate::span::Span;
 use crate::spline::{gauss, SplineCurve};
 use crate::spline_surface::{Patch, SplineSurface};
 use std::sync::Arc;
+use crate::space;
 
 type P2 = [f64; 2];
 
@@ -830,7 +831,7 @@ fn plane_of(s: &SplineSurface, size: f64) -> Option<Surface> {
     let o = round[0];
     let mut n = [0.0; 3];
     for w in round.windows(2) {
-        let c = cross3(sub3(w[0], o), sub3(w[1], o));
+        let c = space::tri_normal(o, w[0], w[1]);
         (0..3).for_each(|i| n[i] += c[i]);
     }
     let l = len(n);
@@ -873,18 +874,6 @@ fn close(m: &mut Made, rings: &[Ring], low: &Rim, high: &Rim) {
         m.b.push_face(Face { surface: Surface::Plane { origin: r.o, normal }, outward: true, outer, inner: vec![] });
         let spans: Vec<Span> = r.parts.iter().flat_map(spans_of).collect();
         m.volume += area(&spans) * dot3(r.o, normal) / 3.0;
-    }
-}
-
-fn spans_of(p: &Part) -> Vec<Span> {
-    match &p.kind {
-        Kind::Line => vec![Span::line(p.from, p.to)],
-        Kind::Curve(s) => s.spans.clone(),
-        Kind::Arc(c, ccw) => {
-            let (s, r) = sweep_of(p, *c, *ccw);
-            let t = (p.from[1] - c[1]).atan2(p.from[0] - c[0]);
-            if *ccw { Span::ellipse(*c, [r, 0.0], [0.0, r], t, t + s) } else { Span::ellipse(*c, [r, 0.0], [0.0, -r], -t, -t + s) }
-        }
     }
 }
 
@@ -975,7 +964,7 @@ fn pairs(a: &mut [u32], b: Option<&mut [u32]>, bx: &[Box3], f: &mut dyn FnMut(u3
 
 // where a side of one triangle goes through the inside of the other, by more than `eps` on both sides: a touch does not count
 fn pierced(t: &[Vec3; 3], u: &[Vec3; 3], eps: f64) -> Option<Vec3> {
-    let c = cross3(sub3(t[1], t[0]), sub3(t[2], t[0]));
+    let c = space::tri_normal(t[0], t[1], t[2]);
     let l = len(c);
     if !(l > eps * eps) {
         return None;

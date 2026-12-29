@@ -16,6 +16,7 @@ use crate::refusal::Refusal;
 use crate::twist::{corner, laws, moved_in, reach, rings, runs, valid, Bow, Law, Run, Vase, VaseRefusal};
 use std::collections::{HashMap, HashSet};
 use std::f64::consts::TAU;
+use crate::{plane, space};
 
 /// the net of a vase, and what it came to. `mesh.face_of`: 0 wall outside, 1 wall inside, 2 foot, 3 top or rim, 4 floor inside;
 /// of a cut vase 5 + the number of the face for what the cuts made
@@ -58,7 +59,7 @@ fn length(r: &Run) -> f64 {
     if let Some(b) = &r.bend {
         return b.length();
     }
-    r.arc.map_or_else(|| (r.q[0] - r.p[0]).hypot(r.q[1] - r.p[1]), |a| a.r * a.sweep.abs())
+    r.arc.map_or_else(|| plane::len(plane::sub(r.q, r.p)), |a| a.r * a.sweep.abs())
 }
 
 // the nearest place of a side: distance and part of the way
@@ -66,11 +67,11 @@ fn nearest(r: &Run, p: [f64; 2]) -> (f64, f64) {
     if let Some(b) = &r.bend {
         return b.nearest(p);
     }
-    let far = |x: f64| { let q = r.at(x); (q[0] - p[0]).hypot(q[1] - p[1]) };
+    let far = |x: f64| { let q = r.at(x); plane::len(plane::sub(q, p)) };
     match r.arc {
         None => {
             let d = [r.q[0] - r.p[0], r.q[1] - r.p[1]];
-            let x = (((p[0] - r.p[0]) * d[0] + (p[1] - r.p[1]) * d[1]) / (d[0] * d[0] + d[1] * d[1])).clamp(0.0, 1.0);
+            let x = ((plane::dot(plane::sub(p, r.p), d)) / (plane::dot(d, d))).clamp(0.0, 1.0);
             (far(x), x)
         }
         Some(a) => {
@@ -78,7 +79,7 @@ fn nearest(r: &Run, p: [f64; 2]) -> (f64, f64) {
             let gone = if a.sweep > 0.0 { (on - a.from).rem_euclid(TAU) } else { (a.from - on).rem_euclid(TAU) };
             let x = gone / a.sweep.abs();
             if x <= 1.0 {
-                return (((p[0] - a.c[0]).hypot(p[1] - a.c[1]) - a.r).abs(), x);
+                return ((plane::len(plane::sub(p, a.c)) - a.r).abs(), x);
             }
             let (d0, d1) = (far(0.0), far(1.0));
             if d0 <= d1 { (d0, 0.0) } else { (d1, 1.0) }
@@ -92,7 +93,7 @@ impl Section {
         let (k, mut t) = laws(v)?;
         valid(outline, v.height).map_err(|why| no(why, "the section is not a closed outline that can be pulled"))?;
         let g = runs(outline);
-        if g[0].is_full() && g[0].arc.is_some_and(|a| a.c[0].hypot(a.c[1]) <= num!(length.same_geometry.solids_screw_mesh)) {
+        if g[0].is_full() && g[0].arc.is_some_and(|a| plane::len(a.c) <= num!(length.same_geometry.solids_screw_mesh)) {
             t = Law::still(v.height, 0.0);
         }
         let mut start = vec![0.0];
@@ -560,7 +561,7 @@ fn end(m: &mut Mesh, ring: &[u32], hollow: &[u32], borders: &[[u32; 2]], shift: 
                 let x = r as f64 / rows as f64;
                 (0..n).map(|j| {
                     let (a, b) = (p(m, ring[j]), p(m, hollow[j]));
-                    m.points.push(std::array::from_fn(|i| a[i] + x * (b[i] - a[i])));
+                    m.points.push(space::mix(a, b, x));
                     m.points.len() as u32 - 1
                 }).collect()
             };
@@ -962,7 +963,7 @@ fn patch(s: &Section, c: &[Column], k: &Skin, cells: &HashMap<(i64, usize), ()>,
     // lines of the border run along the ridge itself where a cut ends in it
     let cut: HashSet<(u32, u32)> = border.iter().map(|e| (e[0].min(e[1]), e[0].max(e[1]))).collect();
     ridges.retain(|e| !cut.contains(&(e[0].min(e[1]), e[0].max(e[1]))));
-    let long = border[..rim].iter().map(|e| { let (p, q) = (points[e[0] as usize], points[e[1] as usize]); (p[0] - q[0]).hypot(p[1] - q[1]) }).fold(0.0, f64::max);
+    let long = border[..rim].iter().map(|e| { let (p, q) = (points[e[0] as usize], points[e[1] as usize]); plane::len(plane::sub(p, q)) }).fold(0.0, f64::max);
     let made = fill(&Region { points: &points, border: &border, ridges: &ridges, seeds: &seeds, most: long, grow: num!(mesh.heuristic.mesh_regular_once) }).ok_or("the wall round a cut could not be filled")?;
     let first = m.points.len() as u32;
     for q in &made.added {

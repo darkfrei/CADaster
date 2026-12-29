@@ -2,6 +2,17 @@
 
 All notable changes to CADaster, newest version first. Russian version: [CHANGELOG.ru.md](CHANGELOG.ru.md).
 
+## 0.0.110
+
+Inside only: the shared geometry library of the kernel, second part.
+
+### Changed
+- The exact copies the first part had left in the kernel have one home each: `space::angle`, `space::lift`, `space::boxes_apart`, a `space::mix`
+  for any count of numbers; a union-find of the crate; the loops of a face and an empty plane face in the model. Exact copies of
+  functions in the kernel: 13 groups before, none after.
+- 368 places in the kernel where such a helper was written out by hand now call it, each only where the operations stand in the same order.
+- The variants of `unit` that guard a zero length differently stay as they are; each now says in a comment how it differs.
+
 ## 0.0.109
 
 The ribbon, first part of the owner's comments on it.

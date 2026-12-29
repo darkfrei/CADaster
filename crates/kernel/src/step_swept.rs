@@ -15,6 +15,7 @@ use crate::step::Writer;
 use crate::step_conic::{conic_of_piece, Conic};
 use crate::step_read::{as_bool, as_f64, as_list, as_ref, Rd, StepRefusal};
 use std::f64::consts::{FRAC_1_SQRT_2, TAU};
+use crate::space;
 
 /// a circle of four quarters as a rational quadratic: its control points in units of the radius
 const RIM: [[f64; 2]; 9] = [[1.0, 0.0], [1.0, 1.0], [0.0, 1.0], [-1.0, 1.0], [-1.0, 0.0], [-1.0, -1.0], [0.0, -1.0], [1.0, -1.0], [1.0, 0.0]];
@@ -92,7 +93,7 @@ fn is_revolved(s: &SplineSurface) -> Option<(SplineCurve, Vec3, Vec3)> {
     // the widest circle tells the axis
     let j = (0..s.nv).max_by(|a, b| len(sub3(p(0, *a), p(4, *a))).total_cmp(&len(sub3(p(0, *b), p(4, *b)))))?;
     let o: Vec3 = std::array::from_fn(|i| 0.5 * (p(0, j)[i] + p(4, j)[i]));
-    let n = cross3(sub3(p(0, j), o), sub3(p(2, j), o));
+    let n = space::tri_normal(o, p(0, j), p(2, j));
     if !(len(n) > 0.0) {
         return None;
     }

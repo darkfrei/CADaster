@@ -5,6 +5,7 @@ use crate::model::*;
 use crate::refusal::Refusal;
 
 use crate::space::add;
+use crate::space;
 
 fn neg(a: Vec3) -> Vec3 {
     [-a[0], -a[1], -a[2]]
@@ -40,7 +41,7 @@ impl Body {
         if !(origin.iter().chain(normal.iter()).all(|v| v.is_finite())) {
             return Err(Refusal::NotFinite);
         }
-        let len = dot3(normal, normal).sqrt();
+        let len = space::len(normal);
         if !(len > num!(length.zero_edge.solids_way)) || !len.is_finite() {
             return Err(Refusal::NotPositive);
         }

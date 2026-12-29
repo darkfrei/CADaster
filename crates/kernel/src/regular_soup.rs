@@ -9,6 +9,7 @@ use crate::patch_mesh::{Skin, V3};
 use crate::refusal::Refusal;
 use crate::regular_mesh::{far, len, packed, shaped, tidy, Caps, Field, First, Kind, RegularAsk, Under};
 use std::collections::HashMap;
+use crate::space;
 
 /// a piece of a mesh as a surface to stand on
 pub(crate) struct Fine {
@@ -20,7 +21,7 @@ pub(crate) struct Fine {
 }
 
 fn normal(p: [V3; 3]) -> V3 {
-    let n = cross3(sub3(p[1], p[0]), sub3(p[2], p[0]));
+    let n = space::tri_normal(p[0], p[1], p[2]);
     n.map(|x| x / len(n).max(num!(guard.division.mesh)))
 }
 
@@ -38,7 +39,7 @@ fn nearest([a, b, c]: [V3; 3], q: V3) -> V3 {
     let on = |a: V3, b: V3| -> V3 {
         let d = sub3(b, a);
         let t = (dot3(sub3(q, a), d) / dot3(d, d).max(num!(guard.division.mesh))).clamp(0.0, 1.0);
-        std::array::from_fn(|i| a[i] + t * d[i])
+        space::along(a, d, t)
     };
     [on(a, b), on(b, c), on(c, a)].into_iter().min_by(|x, y| far(*x, q).total_cmp(&far(*y, q))).unwrap_or(a)
 }
@@ -103,7 +104,7 @@ impl Fine {
             let w = 1.0 / (far(self.p[k as usize], p) + num!(guard.division.mesh_bend));
             for x in &self.at[k as usize] {
                 let m = self.n[*x as usize];
-                n = std::array::from_fn(|i| n[i] + w * m[i]);
+                n = space::along(n, m, w);
             }
         }
         (p, t, n.map(|x| x / len(n).max(num!(guard.division.mesh))))
@@ -114,7 +115,7 @@ impl Fine {
 fn known(m: &Mesh, list: &[usize]) -> Option<Under<'static>> {
     let points: Vec<V3> = list.iter().flat_map(|t| m.triangles[*t]).map(|k| m.points[k as usize]).collect();
     let corners = |t: usize| m.triangles[t].map(|k| m.points[k as usize]);
-    let area = |t: usize| { let p = corners(t); len(cross3(sub3(p[1], p[0]), sub3(p[2], p[0]))) };
+    let area = |t: usize| { let p = corners(t); len(space::tri_normal(p[0], p[1], p[2])) };
     let best = list.iter().copied().max_by(|a, b| area(*a).total_cmp(&area(*b)))?;
     let (n, o) = (normal(corners(best)), corners(best)[0]);
     let size = points.iter().map(|p| far(*p, o)).fold(0.0, f64::max);
@@ -162,7 +163,7 @@ pub fn mesh_evened(fine: &Mesh, ask: &RegularAsk) -> Result<Mesh, Refusal> {
     let thin: Vec<bool> = m.triangles.iter().map(|t| {
         let p = t.map(|k| m.points[k as usize]);
         let top = far(p[0], p[1]).max(far(p[1], p[2])).max(far(p[2], p[0]));
-        let high = len(cross3(sub3(p[1], p[0]), sub3(p[2], p[0]))) / top.max(num!(guard.division.mesh));
+        let high = len(space::tri_normal(p[0], p[1], p[2])) / top.max(num!(guard.division.mesh));
         high < num!(angle.limit.mesh_mend_3) * ask.chord || (high < num!(angle.limit.mesh_even_flats) * ask.chord && top > num!(angle.limit.mesh_mesh_evened) * high)
     }).collect();
     let mut piece = vec![usize::MAX; m.triangles.len()];

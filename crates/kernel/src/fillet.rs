@@ -22,6 +22,7 @@ use crate::model::*;
 use crate::refusal::{trace, Refusal};
 use std::collections::HashSet;
 use std::f64::consts::{PI, TAU};
+use crate::plane;
 
 /// smallest angle between the two faces, and between them and one flat face (1 degree)
 #[allow(dead_code)] pub(crate) const MIN_ANGLE: f64 = PI / crate::numbers::DEFAULT.angle.limit.fillet_min_angle_2;
@@ -539,7 +540,7 @@ impl Plan {
         let (mut a, mut m) = (0.0, [0.0; 2]);
         for i in 0..ring.len() {
             let (u, v) = (ring[i], ring[(i + 1) % ring.len()]);
-            let k = u[0] * v[1] - u[1] * v[0];
+            let k = plane::cross(u, v);
             a += k / 2.0;
             m = [m[0] + k * (u[0] + v[0]) / 6.0, m[1] + k * (u[1] + v[1]) / 6.0];
         }
@@ -702,7 +703,7 @@ fn move_end(edge: &mut Edge, old: VertexId, new: VertexId) {
 }
 
 // puts a use behind the use of `after` in the loop that has it, where `next` follows
-fn insert_use(f: &mut Face, after: EdgeId, next: EdgeId, new: (EdgeId, bool)) -> Result<(), Refusal> {
+pub(crate) fn insert_use(f: &mut Face, after: EdgeId, next: EdgeId, new: (EdgeId, bool)) -> Result<(), Refusal> {
     for l in std::iter::once(&mut f.outer).chain(f.inner.iter_mut()) {
         let n = l.len();
         if let Some(i) = (0..n).find(|&i| l[i].0 == after && l[(i + 1) % n].0 == next) {

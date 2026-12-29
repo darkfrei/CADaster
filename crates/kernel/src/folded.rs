@@ -82,6 +82,7 @@ pub fn develop(base: &[[f64; 2]], thickness: f64, flanges: &[Flange], k: f64) ->
 
 pub(crate) use crate::space::{add, sub, scale as mul, dot, cross, len};
 
+// unlike space::unit: a zero length gives the zero vector back; multiplies by 1/length in place of dividing.
 pub(crate) fn unit(a: V3) -> V3 {
     let l = len(a);
     if l > 0.0 {

@@ -10,6 +10,8 @@ use crate::model::*;
 use crate::outline::{Outline, Side};
 use crate::outline_offset::Piece;
 use std::f64::consts::{PI, TAU};
+use crate::space::lift as up;
+use crate::space;
 
 type P2 = [f64; 2];
 
@@ -23,10 +25,6 @@ pub struct Ridged {
 }
 
 use crate::plane::{sub, len, cross, dot};
-
-fn up(p: P2, z: f64) -> Vec3 {
-    [p[0], p[1], z]
-}
 
 // the sides of an outline with the material on their left
 pub(crate) fn sides(o: &Outline, hole: bool) -> Option<Vec<Piece>> {
@@ -233,7 +231,7 @@ fn bent(p: &Piece, q: &Piece, z: f64, k: f64, ends: [Vec3; 2]) -> Option<Edge> {
         (None, Some((e, t, u))) => {
             // |x - c|^2 - (r - s k z)^2 = |x - e|^2 - (t - u k z)^2
             let n = [2.0 * (e[0] - c[0]), 2.0 * (e[1] - c[1]), 2.0 * k * (r * s - t * u)];
-            let l = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
+            let l = space::len(n);
             if l <= num!(length.zero_edge.boolean) { return None }
             (ends[0], n.map(|v| v / l))
         }
@@ -241,7 +239,7 @@ fn bent(p: &Piece, q: &Piece, z: f64, k: f64, ends: [Vec3; 2]) -> Option<Edge> {
     };
     // places in between, and is it straight
     let some: Vec<Vec3> = (1..int!(samples.along.ridge)).map(|i| f64::from(i) / num!(samples.along.ridge)).map(|t| corner(p, q, t * z * k).map(|x| up(x, t * z))).collect::<Option<_>>()?;
-    let chord = |t: f64| -> Vec3 { std::array::from_fn(|i| ends[0][i] + t * (ends[1][i] - ends[0][i])) };
+    let chord = |t: f64| -> Vec3 { space::mix(ends[0], ends[1], t) };
     if some.iter().all(|x| (0..3).all(|i| (chord(x[2] / z)[i] - x[i]).abs() <= num!(length.lies_on.boolean))) {
         return Some(Edge::Line { from: VertexId(0), to: VertexId(0) });
     }

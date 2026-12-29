@@ -18,6 +18,7 @@ use crate::model::*;
 use crate::refusal::Refusal;
 use crate::sphere_torus::{frame, spread, tip_angle, unit, wrap};
 use std::f64::consts::{PI, TAU};
+use crate::space;
 
 macro_rules! bad {
     () => {
@@ -59,7 +60,7 @@ impl Body {
                     // the seam's ends are the poles
                     let (a, b) = (points[chain[0] as usize], points[chain[chain.len() - 1] as usize]);
                     let mid: Vec3 = std::array::from_fn(|i| (a[i] + b[i]) / 2.0 - origin[i]);
-                    if dot3(mid, mid).sqrt() > num!(length.lies_on.model) * radius {
+                    if space::len(mid) > num!(length.lies_on.model) * radius {
                         bad!();
                     }
                     return self.two_halves(f, (*origin, unit(sub3(b, a)), 0.0, *radius), &chain, chord, scale, points, tris, how);
@@ -104,7 +105,7 @@ impl Body {
                         let mut free = Vec::new();
                         for d in spread(32) {
                             let clear = on.iter().flatten().all(|e| dot3(sub3(*e, d), sub3(*e, d)) > num!(length.contact.solids_nut_mesh));
-                            let p: Vec3 = std::array::from_fn(|i| origin[i] + radius * d[i]);
+                            let p: Vec3 = space::along(*origin, d, *radius);
                             let at = chart.flat(chart.param(p));
                             if clear && flat.iter().filter(|l| inside(l, at)).count() % 2 == 1 {
                                 points.push(p);
@@ -169,7 +170,7 @@ impl Body {
                         let mut free = Vec::new();
                         if open {
                             let h = minor * v.sin() * if top { 1.0 } else { -1.0 };
-                            points.push(std::array::from_fn(|i| origin[i] + h * geo.1[i]));
+                            points.push(space::along(*origin, geo.1, h));
                             free.push((points.len() as u32 - 1, [0.0; 2]));
                         }
                         return self.fill_flat(f, &chart, &loops, &flat, &free, chord, scale, points, tris, how);

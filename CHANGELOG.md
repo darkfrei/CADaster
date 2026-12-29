@@ -2,6 +2,17 @@
 
 All notable changes to CADaster, newest version first. Russian version: [CHANGELOG.ru.md](CHANGELOG.ru.md).
 
+## 0.0.108
+
+Inside only: the shared geometry library of the kernel, first part.
+
+### Changed
+- The kernel has two public modules, `plane` (points and directions in a plane) and `space` (in space), with the small helpers every file
+  used to write again for itself: sum, difference, scaling, scalar and vector product, length, distance, unit direction, a point along a
+  stretch, the normal of a triangle, the distance to a stretch, the area of an outline, a point inside an outline. 76 copies inside the
+  kernel are replaced by them; each was compared with its replacement token for token. No result changes. Examples for developers stand
+  in the doc of every function and are run as tests.
+
 ## 0.0.107
 
 The sketch side of the owner's comments, second part.

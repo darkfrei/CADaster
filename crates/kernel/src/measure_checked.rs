@@ -11,10 +11,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::f64::consts::TAU;
 
-fn unit(v: Vec3) -> Vec3 {
-    let l = dot3(v, v).sqrt();
-    [v[0] / l, v[1] / l, v[2] / l]
-}
+use crate::space::unit;
 
 // the value alone, when its error estimate is small enough to leave it out
 fn sharp(m: Measured) -> Result<f64, Refusal> {

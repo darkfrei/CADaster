@@ -1,4 +1,4 @@
-CADaster 0.0.107   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.108   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
@@ -39,6 +39,9 @@ I WANT TO ...                          -> READ
   write a project as code, parameters  -> New in 0.0.99 (CADaster Code)
   watch a lesson, record a video      -> New in 0.0.105 (a show)
   pictures of parts, an atlas          -> guides\pictures.md ; New in 0.0.96 (pictures)
+
+New in 0.0.108: nothing to see: inside the kernel the small geometry helpers that every file had written again for itself
+  are now one shared library in two parts, plane and space; 76 copies are gone, no result changed.
 
 New in 0.0.107: a pull off its sketch and to both sides, the way remembered, ways of a new sketch, the view glides
   Shift      Extrude has a field Shift on top: how far off its sketch the pull begins (above 0 along the normal, below

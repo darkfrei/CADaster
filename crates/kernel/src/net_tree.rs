@@ -4,17 +4,10 @@ use crate::model::Vec3;
 use crate::net::Net;
 use std::collections::HashMap;
 
-fn sub(a: Vec3, b: Vec3) -> Vec3 {
-    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
-}
+use crate::space::{sub, cross, dot};
+
 fn on(a: Vec3, b: Vec3, k: f64) -> Vec3 {
     [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k]
-}
-fn cross(a: Vec3, b: Vec3) -> Vec3 {
-    [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
-}
-fn dot(a: Vec3, b: Vec3) -> f64 {
-    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
 
 /// triangles in the last boxes

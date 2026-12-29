@@ -4,10 +4,7 @@ use crate::geom::{cross3, dot3, sub3};
 use crate::model::*;
 use std::f64::consts::TAU;
 
-fn unit(v: Vec3) -> Vec3 {
-    let l = dot3(v, v).sqrt();
-    [v[0] / l, v[1] / l, v[2] / l]
-}
+use crate::space::unit;
 
 // n-point Gauss-Legendre nodes and weights on [-1, 1] by Newton iteration
 fn gauss_legendre(n: usize) -> Vec<(f64, f64)> {

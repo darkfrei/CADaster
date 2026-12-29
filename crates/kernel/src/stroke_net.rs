@@ -12,18 +12,8 @@ use std::f64::consts::{PI, TAU};
 
 type P2 = [f64; 2];
 
-pub(crate) fn sub(a: P2, b: P2) -> P2 {
-    [a[0] - b[0], a[1] - b[1]]
-}
-pub(crate) fn len(a: P2) -> f64 {
-    a[0].hypot(a[1])
-}
-pub(crate) fn dot(a: P2, b: P2) -> f64 {
-    a[0] * b[0] + a[1] * b[1]
-}
-pub(crate) fn cross(a: P2, b: P2) -> f64 {
-    a[0] * b[1] - a[1] * b[0]
-}
+pub(crate) use crate::plane::{sub, len, dot, cross};
+
 fn same(a: P2, b: P2) -> bool {
     len(sub(a, b)) <= num!(length.same_point.roof)
 }

@@ -114,9 +114,7 @@ fn turned(p: P2, a: f64) -> P2 {
     [c * p[0] - s * p[1], s * p[0] + c * p[1]]
 }
 
-fn len2(p: P2) -> f64 {
-    p[0].hypot(p[1])
-}
+use crate::plane::len as len2;
 
 // a point of the tool relative to the pitch point (X along the pitch line, y outwards) at the bar's way s, in the frame of the gap
 fn on_wheel(r: f64, x: f64, y: f64, s: f64) -> P2 {

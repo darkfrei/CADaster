@@ -13,15 +13,8 @@ pub type V3 = [f64; 3];
 #[allow(dead_code)] pub const BAND: f64 = crate::numbers::DEFAULT.length.contact.boolean_band;
 #[allow(dead_code)] const CELL: f64 = crate::numbers::DEFAULT.samples.grid.boolean_cell;
 
-pub fn add3(a: V3, b: V3) -> V3 {
-    [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
-}
-pub fn scale3(a: V3, s: f64) -> V3 {
-    [a[0] * s, a[1] * s, a[2] * s]
-}
-pub fn len3(a: V3) -> f64 {
-    dot3(a, a).sqrt()
-}
+pub use crate::space::{add as add3, scale as scale3, len as len3};
+
 pub fn mid3(a: V3, b: V3) -> V3 {
     scale3(add3(a, b), 0.5)
 }

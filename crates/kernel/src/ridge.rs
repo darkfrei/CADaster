@@ -22,18 +22,8 @@ pub struct Ridged {
     pub height: f64,
 }
 
-fn sub(a: P2, b: P2) -> P2 {
-    [a[0] - b[0], a[1] - b[1]]
-}
-fn len(a: P2) -> f64 {
-    a[0].hypot(a[1])
-}
-fn cross(a: P2, b: P2) -> f64 {
-    a[0] * b[1] - a[1] * b[0]
-}
-fn dot(a: P2, b: P2) -> f64 {
-    a[0] * b[0] + a[1] * b[1]
-}
+use crate::plane::{sub, len, cross, dot};
+
 fn up(p: P2, z: f64) -> Vec3 {
     [p[0], p[1], z]
 }

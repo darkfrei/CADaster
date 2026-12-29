@@ -122,18 +122,8 @@ pub struct Leaned {
 // two sides that meet under a smaller angle (its sine) run smoothly into each other
 #[allow(dead_code)] const SMOOTH: f64 = crate::numbers::DEFAULT.angle.tangent.lean_smooth;
 
-fn dot(a: P2, b: P2) -> f64 {
-    a[0] * b[0] + a[1] * b[1]
-}
-fn cross(a: P2, b: P2) -> f64 {
-    a[0] * b[1] - a[1] * b[0]
-}
-fn sub(a: P2, b: P2) -> P2 {
-    [a[0] - b[0], a[1] - b[1]]
-}
-fn along(p: P2, d: P2, t: f64) -> P2 {
-    [p[0] + t * d[0], p[1] + t * d[1]]
-}
+use crate::plane::{dot, cross, sub, along};
+
 fn up(p: P2, z: f64) -> Vec3 {
     [p[0], p[1], z]
 }

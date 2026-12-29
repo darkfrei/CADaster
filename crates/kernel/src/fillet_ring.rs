@@ -18,18 +18,7 @@ use std::f64::consts::{PI, TAU};
 
 type P2 = [f64; 2];
 
-fn add(a: P2, b: P2, k: f64) -> P2 {
-    [a[0] + k * b[0], a[1] + k * b[1]]
-}
-fn sub(a: P2, b: P2) -> P2 {
-    [a[0] - b[0], a[1] - b[1]]
-}
-fn dot(a: P2, b: P2) -> f64 {
-    a[0] * b[0] + a[1] * b[1]
-}
-fn cross(a: P2, b: P2) -> f64 {
-    a[0] * b[1] - a[1] * b[0]
-}
+use crate::plane::{along as add, sub, dot, cross};
 
 /// how far the circle may lie off the faces, and their axes off each other
 #[allow(dead_code)] const OFF: f64 = crate::numbers::DEFAULT.march.nudge.fillet_off;

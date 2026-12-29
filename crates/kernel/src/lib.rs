@@ -6,6 +6,9 @@
 pub mod numbers;
 // what was nearer together than the precision of zero and became one place
 pub mod zero;
+// the shared library of small geometry functions: in a plane, in space (look here before writing a helper)
+pub mod plane;
+pub mod space;
 
 mod arcs;
 mod bent;

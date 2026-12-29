@@ -25,14 +25,8 @@ use crate::model::*;
 use crate::spline::integrate;
 use std::f64::consts::{PI, TAU};
 
-pub(crate) fn unit(v: Vec3) -> Vec3 {
-    let l = dot3(v, v).sqrt();
-    [v[0] / l, v[1] / l, v[2] / l]
-}
-
-fn len(v: Vec3) -> f64 {
-    dot3(v, v).sqrt()
-}
+pub(crate) use crate::space::unit;
+use crate::space::len;
 
 pub(crate) fn frame(z: Vec3) -> (Vec3, Vec3) {
     let t = if z[0].abs() < 0.9 { [1.0, 0.0, 0.0] } else { [0.0, 1.0, 0.0] };

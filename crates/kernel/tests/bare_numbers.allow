@@ -38,7 +38,6 @@ kernel/teeth.rs 0.25*3  # a quarter of the pitch
 kernel/screw.rs 0.18343464249564980 0.52553240991632899 0.79666647741362674 0.96028985649753623 0.36268378337836198 0.31370664587788729 0.22238103445337447 0.10122853629037626  # Gauss points and weights
 
 # helpers, facts of angles and units
-kernel/chart.rs 0.9  # which axis is far from z
 kernel/measure_checked.rs 0.9  # the same
 kernel/mesh.rs 0.9  # the same
 kernel/sphere_torus.rs 0.9  # the same

@@ -268,10 +268,7 @@ fn between3(a: Vec3, b: Vec3) -> Vec3 {
     std::array::from_fn(|i| 0.5 * (a[i] + b[i]))
 }
 
-fn away(a: Vec3, b: Vec3) -> f64 {
-    let d = sub3(a, b);
-    dot3(d, d).sqrt()
-}
+use crate::space::dist as away;
 
 // the shorter diagonal of a square of the net a b (below) c d (above, d over a): true a-c. Where both are alike they alternate
 fn first_diagonal(p: [Vec3; 4], odd: bool) -> bool {

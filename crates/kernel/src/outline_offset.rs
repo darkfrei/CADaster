@@ -59,20 +59,10 @@ pub struct Offset2Stop {
 fn stop<T>(at: Option<P2>, text: &str) -> Result<T, Offset2Stop> {
     Err(Offset2Stop { at, text: text.to_string() })
 }
-fn sub(a: P2, b: P2) -> P2 {
-    [a[0] - b[0], a[1] - b[1]]
-}
+use crate::plane::{sub, dot, cross, len};
+
 fn on(a: P2, d: P2, k: f64) -> P2 {
     [a[0] + d[0] * k, a[1] + d[1] * k]
-}
-fn dot(a: P2, b: P2) -> f64 {
-    a[0] * b[0] + a[1] * b[1]
-}
-fn cross(a: P2, b: P2) -> f64 {
-    a[0] * b[1] - a[1] * b[0]
-}
-fn len(a: P2) -> f64 {
-    a[0].hypot(a[1])
 }
 fn dir(a: f64) -> P2 {
     [a.cos(), a.sin()]

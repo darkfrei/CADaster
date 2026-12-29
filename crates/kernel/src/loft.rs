@@ -72,12 +72,7 @@ fn stop<T>(why: Refusal, section: Option<usize>, text: impl Into<String>) -> Res
     Err(LoftStop { why, section, text: text.into() })
 }
 
-fn len(v: Vec3) -> f64 {
-    dot3(v, v).sqrt()
-}
-fn mix(a: Vec3, b: Vec3, t: f64) -> Vec3 {
-    std::array::from_fn(|i| a[i] + t * (b[i] - a[i]))
-}
+use crate::space::{len, mix};
 
 /// a body through the sections, in their order
 pub fn loft(sections: &[Section], ask: &LoftAsk) -> Result<Loft, LoftStop> {

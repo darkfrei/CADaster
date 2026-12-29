@@ -21,9 +21,7 @@ use crate::spline_surface::{Jet, Patch, SplineSurface};
 
 pub(crate) type P2 = [f64; 2];
 
-fn len(v: Vec3) -> f64 {
-    dot3(v, v).sqrt()
-}
+use crate::space::len;
 
 /// how far from the surface an edge is still followed where the file's uncertainty is not at hand (mm);
 /// the reader has held it to that uncertainty before

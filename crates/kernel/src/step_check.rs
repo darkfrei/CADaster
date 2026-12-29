@@ -9,9 +9,7 @@ use crate::geom::{cross3, dot3, sub3};
 use crate::model::*;
 use std::f64::consts::TAU;
 
-fn len(v: Vec3) -> f64 {
-    dot3(v, v).sqrt()
-}
+use crate::space::len;
 
 /// what a refusal of the check names
 pub(crate) enum Where {

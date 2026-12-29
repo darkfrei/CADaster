@@ -28,9 +28,7 @@ pub struct ClosedVolume {
     pub strip_width: f64,
 }
 
-pub(crate) fn len(v: Vec3) -> f64 {
-    dot3(v, v).sqrt()
-}
+pub(crate) use crate::space::len;
 
 // what a face adds: flux, its error, strip area, strip width
 type Part = (f64, f64, f64, f64);

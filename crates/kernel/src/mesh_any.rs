@@ -24,10 +24,7 @@ fn wrap(a: f64) -> f64 {
     x
 }
 
-fn dist(a: Vec3, b: Vec3) -> f64 {
-    let d = sub3(a, b);
-    dot3(d, d).sqrt()
-}
+use crate::space::dist;
 
 // one corner of a cut-open face: parameters (angle unwrapped), mesh point, and whether its
 // angle means nothing (the tip of a cone)

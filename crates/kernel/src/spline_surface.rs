@@ -285,9 +285,7 @@ impl Line<'_> {
     }
 }
 
-fn len(v: Vec3) -> f64 {
-    dot3(v, v).sqrt()
-}
+use crate::space::len;
 
 impl<'a> Patch<'a> {
     pub fn new(s: &'a SplineSurface) -> Patch<'a> {

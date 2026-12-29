@@ -15,18 +15,8 @@ use crate::model::*;
 use crate::p21::{Ent, Val};
 use crate::step_read::{as_f64, as_list, as_ref, Rd, StepRefusal};
 
-fn len(v: Vec3) -> f64 {
-    dot3(v, v).sqrt()
-}
-fn add(a: Vec3, b: Vec3) -> Vec3 {
-    [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
-}
-fn mul(a: Vec3, k: f64) -> Vec3 {
-    [a[0] * k, a[1] * k, a[2] * k]
-}
-fn unit(a: Vec3) -> Vec3 {
-    mul(a, 1.0 / len(a))
-}
+use crate::space::{len, add, scale as mul};
+use crate::drill::unit3 as unit;
 
 /// a conic in space with a parameter that runs one way along it
 #[derive(Clone, Copy, Debug)]

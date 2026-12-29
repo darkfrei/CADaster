@@ -32,9 +32,7 @@ pub(crate) const FREE: u8 = 2;
 
 const DEAD: [u32; 3] = [u32::MAX; 3];
 
-fn len(v: V3) -> f64 {
-    dot3(v, v).sqrt()
-}
+use crate::space::len;
 
 fn wrap(x: f64, turn: f64) -> f64 {
     if turn > 0.0 { x - turn * (x / turn).round() } else { x }

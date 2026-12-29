@@ -19,9 +19,8 @@ use std::f64::consts::{FRAC_1_SQRT_2, TAU};
 /// a circle of four quarters as a rational quadratic: its control points in units of the radius
 const RIM: [[f64; 2]; 9] = [[1.0, 0.0], [1.0, 1.0], [0.0, 1.0], [-1.0, 1.0], [-1.0, 0.0], [-1.0, -1.0], [0.0, -1.0], [1.0, -1.0], [1.0, 0.0]];
 
-fn len(v: Vec3) -> f64 {
-    dot3(v, v).sqrt()
-}
+use crate::space::len;
+
 fn at(o: Vec3, x: Vec3, a: f64, y: Vec3, b: f64) -> Vec3 {
     std::array::from_fn(|i| o[i] + a * x[i] + b * y[i])
 }

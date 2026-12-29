@@ -8,10 +8,7 @@ use crate::model::*;
 use crate::triangulate::triangulate;
 use std::f64::consts::TAU;
 
-fn unit(v: Vec3) -> Vec3 {
-    let l = dot3(v, v).sqrt();
-    [v[0] / l, v[1] / l, v[2] / l]
-}
+use crate::space::unit;
 
 impl Body {
     /// the angle (0, 2 pi) that an `Arc` edge turns about its own axis

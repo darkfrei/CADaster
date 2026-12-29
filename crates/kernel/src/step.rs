@@ -93,10 +93,7 @@ impl Writer {
     }
 }
 
-fn unit(v: Vec3) -> Vec3 {
-    let l = dot3(v, v).sqrt();
-    [v[0] / l, v[1] / l, v[2] / l]
-}
+use crate::space::unit;
 
 // any unit vector perpendicular to n
 fn perpendicular(n: Vec3) -> Vec3 {

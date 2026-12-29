@@ -42,17 +42,7 @@ fn same_plane(a: &RFace, b: &RFace) -> bool {
     len3(cross3(a.n, b.n)) < num!(angle.parallel.model) && dot3(a.n, b.n) > 0.0 && (a.d - b.d).abs() <= num!(relative.factor_on_tolerance.boolean_assembled) * num!(length.same_geometry.boolean_snap)
 }
 
-fn in_poly(poly: &[[f64; 2]], q: [f64; 2]) -> bool {
-    let n = poly.len();
-    let mut inside = false;
-    for i in 0..n {
-        let (a, b) = (poly[i], poly[(i + 1) % n]);
-        if (a[1] > q[1]) != (b[1] > q[1]) && q[0] < a[0] + (q[1] - a[1]) * (b[0] - a[0]) / (b[1] - a[1]) {
-            inside = !inside;
-        }
-    }
-    inside
-}
+use crate::boolean_arr::in_poly;
 
 /// faces of one plane that share edges become one face (loops cancel on the shared edges)
 pub fn merge_coplanar(pts: &[V3], faces: Vec<RFace>) -> Result<Vec<RFace>, Refusal> {

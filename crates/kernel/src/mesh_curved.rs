@@ -25,10 +25,7 @@ macro_rules! bad {
     };
 }
 
-// signed area of a closed polygon
-fn area(p: &[P2]) -> f64 {
-    (0..p.len()).map(|i| (p[i], p[(i + 1) % p.len()])).map(|(a, b)| a[0] * b[1] - a[1] * b[0]).sum::<f64>() / 2.0
-}
+use crate::spline_face::shoelace as area;
 
 fn inside(p: &[P2], q: P2) -> bool {
     let n = p.len();

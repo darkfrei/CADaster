@@ -22,9 +22,7 @@ pub fn norm(a: u32, b: u32) -> (u32, u32) {
     }
 }
 
-fn cross2(a: [f64; 2], b: [f64; 2]) -> f64 {
-    a[0] * b[1] - a[1] * b[0]
-}
+use crate::plane::cross as cross2;
 
 /// crossing points of the segments of one face (both proper crossings go into the pool);
 /// touching contacts are left to the vertex-on-segment split, contacts in the band refused
@@ -113,7 +111,7 @@ pub fn split_all(pts: &[V3], segs: &[(u32, u32)]) -> Result<Vec<(u32, u32)>, Ref
     Ok(v)
 }
 
-fn half(d: [f64; 2]) -> u8 {
+pub(crate) fn half(d: [f64; 2]) -> u8 {
     if d[1] > 0.0 || (d[1] == 0.0 && d[0] > 0.0) {
         0
     } else {
@@ -130,7 +128,7 @@ fn area2(poly: &[[f64; 2]]) -> f64 {
     0.5 * s
 }
 
-fn in_poly(poly: &[[f64; 2]], q: [f64; 2]) -> bool {
+pub(crate) fn in_poly(poly: &[[f64; 2]], q: [f64; 2]) -> bool {
     let n = poly.len();
     let mut inside = false;
     for i in 0..n {

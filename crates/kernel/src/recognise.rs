@@ -173,9 +173,7 @@ pub struct Recognised {
 
 // ---------------------------------------------------------------- small things
 
-fn len(v: Vec3) -> f64 {
-    dot3(v, v).sqrt()
-}
+use crate::space::len;
 
 fn mid(a: Vec3, b: Vec3) -> Vec3 {
     [0, 1, 2].map(|k| (a[k] + b[k]) / 2.0)

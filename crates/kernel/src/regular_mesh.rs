@@ -44,9 +44,7 @@ pub struct RegularMade {
 /// the finest net has cells 2^DEEP times smaller than its widest ones
 #[allow(dead_code)] const DEEP: i64 = crate::numbers::DEFAULT.limit.most.mesh_deep as i64;
 
-pub(crate) fn len(v: V3) -> f64 {
-    dot3(v, v).sqrt()
-}
+pub(crate) use crate::space::len;
 
 pub(crate) fn far(a: V3, b: V3) -> f64 {
     len(sub3(a, b))

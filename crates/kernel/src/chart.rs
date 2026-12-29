@@ -69,16 +69,8 @@ impl TorusFlat {
     }
 }
 
-fn unit(v: Vec3) -> Vec3 {
-    let l = dot3(v, v).sqrt();
-    [v[0] / l, v[1] / l, v[2] / l]
-}
-
-fn frame(z: Vec3) -> (Vec3, Vec3) {
-    let t = if z[0].abs() < 0.9 { [1.0, 0.0, 0.0] } else { [0.0, 1.0, 0.0] };
-    let x = unit(cross3(t, z));
-    (x, cross3(z, x))
-}
+use crate::space::unit;
+use crate::sphere_torus::frame;
 
 impl Chart {
     pub fn of(s: &Surface) -> Option<Chart> {

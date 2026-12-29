@@ -38,12 +38,8 @@ pub(crate) fn stop<T>(why: Refusal, at: Option<Vec3>, text: impl Into<String>) -
     Err(SweepStop { why, at, text: text.into() })
 }
 
-pub(crate) fn len(v: Vec3) -> f64 {
-    dot3(v, v).sqrt()
-}
-pub(crate) fn along(o: Vec3, v: Vec3, t: f64) -> Vec3 {
-    std::array::from_fn(|i| o[i] + t * v[i])
-}
+pub(crate) use crate::space::{len, along};
+
 pub(crate) fn unit(v: Vec3) -> Vec3 {
     let l = len(v).max(num!(guard.division.solids_at));
     v.map(|x| x / l)

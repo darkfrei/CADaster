@@ -14,17 +14,7 @@ use crate::model::*;
 #[allow(dead_code)] pub(crate) const SQUARE: f64 = crate::numbers::DEFAULT.angle.square.solids_square;
 #[allow(dead_code)] pub(crate) const LIMIT: f64 = crate::numbers::DEFAULT.limit.largest_size.solids_limit;
 
-pub(crate) fn add3(a: Vec3, b: Vec3) -> Vec3 {
-    [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
-}
-
-pub(crate) fn scale3(a: Vec3, s: f64) -> Vec3 {
-    [a[0] * s, a[1] * s, a[2] * s]
-}
-
-pub(crate) fn norm3(a: Vec3) -> f64 {
-    dot3(a, a).sqrt()
-}
+pub(crate) use crate::space::{add as add3, scale as scale3, len as norm3};
 
 pub(crate) fn unit3(a: Vec3) -> Vec3 {
     scale3(a, 1.0 / norm3(a))

@@ -4,9 +4,7 @@
 
 type P = [f64; 2];
 
-fn orient(a: P, b: P, c: P) -> f64 {
-    (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
-}
+use crate::plane::orient;
 
 // a is higher than b: larger y, ties broken by smaller x
 fn above(p: &[P], a: usize, b: usize) -> bool {

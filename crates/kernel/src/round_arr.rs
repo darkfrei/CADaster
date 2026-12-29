@@ -82,17 +82,8 @@ pub(crate) fn split_segs_near(geo: &Geo, pool: &Tree, segs: &[Seg]) -> Result<Ve
     Ok(v)
 }
 
-fn half(d: [f64; 2]) -> u8 {
-    if d[1] > 0.0 || (d[1] == 0.0 && d[0] > 0.0) {
-        0
-    } else {
-        1
-    }
-}
-
-fn cross2(a: [f64; 2], b: [f64; 2]) -> f64 {
-    a[0] * b[1] - a[1] * b[0]
-}
+use crate::boolean_arr::half;
+use crate::plane::cross as cross2;
 
 pub struct Cyc {
     pub uses: Vec<Use>,

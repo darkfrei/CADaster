@@ -115,7 +115,11 @@ fn a_pull_leaves_the_sketch_a_row_that_is_shown_and_the_part_draws_none() {
     for pull in ["extrude height 5", "make height 5", "revolve", "helix pitch 12 turns 2", "sheet.plate thickness 2 radius 2 k 0.33"] {
         let a = app(&format!("rect from 5 0 to 20 10; {pull}"));
         assert_eq!(tree(&a), ["Sketch.1", "Part.1"], "{pull}");
-        assert!(a.project.nodes.iter().all(|n| n.shown) && drawn(&a, "Sketch"), "{pull}");
+        // (the row is shown; its lines are not drawn over the body until `show row` asks for them)
+        assert!(a.project.nodes.iter().all(|n| n.shown) && !drawn(&a, "Sketch"), "{pull}");
+        let mut a = a;
+        ok(&mut a, &["show row Sketch"]);
+        assert!(drawn(&a, "Sketch"), "{pull}");
         // only the sketch has lines to draw, and the part names its history, no sketch
         let s = row(&a, "Sketch");
         assert!(a.sketch_lines().iter().all(|l| l.0 == s), "{pull}");
@@ -125,6 +129,8 @@ fn a_pull_leaves_the_sketch_a_row_that_is_shown_and_the_part_draws_none() {
     let mut a = app("chain points 0 0 0 30 40 30; sheet.profile thickness 2 radius 2 k 0.33 length 50");
     assert_eq!(tree(&a), ["Sketch.1", "Part.1"]);
     // hidden by the person: then it is not drawn, and only then
+    ok(&mut a, &["show row Sketch"]);
+    assert!(drawn(&a, "Sketch"));
     ok(&mut a, &["hide row Sketch"]);
     assert!(!drawn(&a, "Sketch"));
 }
@@ -184,7 +190,7 @@ fn which_part_a_pull_goes_into() {
 
 #[test]
 fn a_moved_part_takes_the_step_of_a_sketch_on_its_face_where_it_stands() {
-    let mut a = app(&format!("{BOX}; turn row Part axis x angle 90; place row Part dx 7; sketch add on 1 face top; rect from 1 1 to 6 6; extrude height 4"));
+    let mut a = app(&format!("{BOX}; turn row Part axis x angle 90; place row Part dx 7; sketch add on 1 face top; rect from 1 1 to 6 6; extrude height 4; show row Sketch.2"));
     assert!(near(volume(&a, "Part"), 1100.0));
     // Z of the part points along -Y now: the top of the box lies at y = -5
     at(corner(&a, "Sketch.2"), [13.0, -5.0, 1.0]);
@@ -220,7 +226,7 @@ fn a_replay_and_undo_give_the_same_tree_and_volumes() {
 
 #[test]
 fn the_folder_sketches_and_the_eyes() {
-    let mut a = app("sketch xy name A; rect from 0 0 to 5 5; sketch xy name B; rect from 0 0 to 6 6; extrude height 2; assembly name Frame");
+    let mut a = app("sketch xy name A; rect from 0 0 to 5 5; sketch xy name B; rect from 0 0 to 6 6; extrude height 2; show row B; assembly name Frame");
     assert_eq!(tree(&a), ["A.1", "B.1", "Frame.1", "Part.1"]);
     assert!(!a.run("eye sketches off row Part") && a.note.contains("no sketch lies in Part.1"), "{}", a.note);
     ok(&mut a, &["move row A to Part", "move row B to Part"]);
@@ -257,7 +263,7 @@ fn the_folder_sketches_and_the_eyes() {
 
 #[test]
 fn a_sketch_in_a_part_moves_and_turns_with_it() {
-    let mut a = app(&format!("{BOX}; turn row Part axis z angle 90; place row Part dx 100"));
+    let mut a = app(&format!("{BOX}; show row Sketch; turn row Part axis z angle 90; place row Part dx 100"));
     let was = corner(&a, "Sketch");
     at(was, [20.0, 0.0, 0.0]);
     // moving it in does not move it in space, though the part is turned
@@ -271,7 +277,7 @@ fn a_sketch_in_a_part_moves_and_turns_with_it() {
     ok(&mut a, &["place row Part dx 50"]);
     at(corner(&a, "Sketch"), [0.0, 20.0, 3.0]);
     // and what is pulled from it now lies where the sketch lies
-    ok(&mut a, &["extrude height 1"]);
+    ok(&mut a, &["extrude height 1", "show row Sketch"]);
     let p = &a.project.placed[row(&a, "Part.2")].as_ref().unwrap().points;
     assert!(p.iter().any(|q| (0..3).all(|k| (q[k] - [0.0, 20.0, 3.0][k]).abs() < 1e-9)), "{p:?}");
     // the same in an assembly
@@ -286,7 +292,7 @@ fn a_copy_takes_the_next_number_and_an_instance_the_second() {
     assert_eq!(names, ["Leg.1", "Leg.2", "Leg.1.1", "Leg.1.2", "Leg.3", "Leg.2.1"]);
     assert!(matches!(a.project.nodes[row(&a, "Leg.1.2")].kind, Kind::Instance(p) if p == row(&a, "Leg.1")));
     // a number a person gave is passed over; a copy of a sketch is a sketch
-    ok(&mut a, &["part name Leg.4", "copy row Leg.1", "copy row Sketch", "place row Sketch.2 dx 9"]);
+    ok(&mut a, &["show row Sketch", "part name Leg.4", "copy row Leg.1", "copy row Sketch", "place row Sketch.2 dx 9"]);
     assert!(row(&a, "Leg.5") > 0 && a.project.is_sketch(row(&a, "Sketch.2")));
     at(corner(&a, "Sketch.1"), [5.0, 0.0, 0.0]);
     at(corner(&a, "Sketch.2"), [14.0, 0.0, 0.0]);
@@ -312,7 +318,7 @@ fn the_window_shows_a_pull_on_a_face_and_takes_it_back() {
     // accepted: one line; the sketch stays
     a.script("key e; key 4; key enter").unwrap();
     assert_eq!(a.project.last_step(), "extrude height 4 add");
-    assert!(near(a.project.placed[part].as_ref().unwrap().volume, 1100.0) && drawn(&a, "Sketch.2"));
+    assert!(near(a.project.placed[part].as_ref().unwrap().volume, 1100.0) && !drawn(&a, "Sketch.2"));
     // a step of the history from the menu of the part: its panel has its numbers
     let on = crate::app::On::Node(part);
     let line = a.menu_items(on).into_iter().find(|m| m.starts_with("Change step 2")).unwrap();

@@ -94,6 +94,7 @@ struct Before {
     mode: crate::app::Mode,
     tool: crate::app::Tool,
     name: Option<String>,
+    kept: crate::saving::Kept,
     unfold: crate::addons::sheet::unfold_play::Play,
     cut: (bool, Option<(usize, String)>, Option<f64>),
 }
@@ -194,6 +195,7 @@ impl App {
             mode: self.mode,
             tool: self.tool,
             name: self.project_name.clone(),
+            kept: self.saving.kept.clone(),
             unfold: std::mem::take(&mut self.unfold),
             cut: (self.section, self.section_by.clone(), self.section_side),
         };
@@ -266,6 +268,7 @@ fn put_back(app: &mut App, b: Before) {
     app.tool(b.tool);
     (app.view, app.mode, app.tool, app.project_name, app.unfold) = (b.view, b.mode, b.tool, b.name, b.unfold);
     (app.section, app.section_by, app.section_side) = b.cut;
+    app.saving.kept = b.kept;
     (app.unfold.live, app.unfold.card, app.view.shift) = (live, card, shift);
 }
 

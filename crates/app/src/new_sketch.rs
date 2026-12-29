@@ -256,6 +256,15 @@ impl App {
         if self.project.recipe().len() == n || self.note.starts_with('!') {
             return false;
         }
+        // (a sketch on a face: step_on_face has turned the view already; a part of its own on a face turns it here)
+        match (face, self.new_value(1).as_str()) {
+            (Some(_), "0" | "1") => return true,
+            (Some(at), _) => {
+                self.view_to_face(&f, Some(at));
+                return true;
+            }
+            _ => {}
+        }
         self.sketch_faced(&f, empty || cmd.starts_with("sketch xy") || cmd.starts_with("sketch xz") || cmd.starts_with("sketch yz"));
         true
     }
@@ -269,6 +278,26 @@ impl App {
         self.sketch_begun(Tool::Rect);
         self.sketch_faced(&self.sketch_frame(), empty);
         true
+    }
+
+    /// a sketch was begun on a flat face (`face`: the row and a triangle of it, `f`: its plane): the view looks straight at
+    /// it, the face in the middle, as large as before. It glides there as every change of the view does (view.glide_seconds)
+    pub(crate) fn view_to_face(&mut self, f: &Frame, face: Option<(usize, usize)>) {
+        // (the axes of the sketch, as Look at shows it, when it faces the same way as the face)
+        let s = self.sketch_frame();
+        let same = s.n[0] * f.n[0] + s.n[1] * f.n[1] + s.n[2] * f.n[2] > 0.0;
+        self.view.look_at(if same { &s } else { f });
+        let Some(p) = face.and_then(|(node, _)| self.part_of(node)) else { return };
+        let Some(id) = face.and_then(|(_, tri)| p.face_of.get(tri).copied()) else { return };
+        let (mut lo, mut hi) = ([f64::MAX; 3], [f64::MIN; 3]);
+        for q in p.triangles.iter().zip(&p.face_of).filter(|x| *x.1 == id).flat_map(|x| x.0) {
+            for k in 0..3 {
+                (lo[k], hi[k]) = (lo[k].min(p.points[*q as usize][k]), hi[k].max(p.points[*q as usize][k]));
+            }
+        }
+        if lo[0] <= hi[0] {
+            self.view.middle = [0, 1, 2].map(|k| (lo[k] + hi[k]) / 2.0);
+        }
     }
 
     /// the view looks straight at this plane, with the sketch in the middle; `whole`: the shown piece of the plane fills the window

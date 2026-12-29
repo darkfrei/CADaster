@@ -165,6 +165,7 @@ pub(crate) fn rows() -> Vec<Entry> {
     ui(o, t, "Project", "file.open", Large);
     ui(o, t, "Project", "file.open_step", Large);
     with_menu(o, vec![ui_line("Open STEP", "file.open_step"), ui_line("Mesh for reference (STL)", "tool.mesh"), way_line("Part from a closed mesh (STL)", "tool.recognise", "way.mesh_part")]);
+    ui(o, t, "Project", "file.save", Large);
     ui(o, t, "Project", "file.save_as", Large);
     with_menu(o, vec![ui_line("Save as", "file.save_as"), ui_line("Save part", "file.save_part"), ui_line("Save STEP", "file.save_step"), ui_line("Save STL", "file.save_stl")]);
     ui(o, t, "Part", "file.save_part", Row);

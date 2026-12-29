@@ -136,7 +136,7 @@ impl App {
             What::SaveProject if self.default_ending() == ".cdg" => (true, "Save the project as", &[("CADaster full file: formula, bodies, picture (*.cdg)", "*.cdg"), ("CADaster formula (*.cdf)", "*.cdf"), ALL], &[".cdg", ".cdf", ".cadaster"], "projects", self.project_name.clone().unwrap_or(String::from("Project"))),
             What::SaveProject => (true, "Save the project as", &[("CADaster formula (*.cdf)", "*.cdf"), ("CADaster full file: formula, bodies, picture (*.cdg)", "*.cdg"), ALL], &[".cdf", ".cdg", ".cadaster"], "projects", self.project_name.clone().unwrap_or(String::from("Project"))),
             What::SavePart => (true, "Save the part as", &[("CADaster part (*.cadaster-part)", "*.cadaster-part"), ALL], &[".cadaster-part"], "parts", part),
-            What::SaveStep(n) => (true, "Save STEP as", &[("STEP file (*.step, *.stp)", "*.step;*.stp"), ALL], &[".step", ".stp"], "exports", row(n)),
+            What::SaveStep(n) => (true, "Save STEP as", &[("STEP file (*.step, *.stp)", "*.step;*.stp"), ALL], &[".step", ".stp"], "exports", self.step_name(n)),
             What::SaveStl(n) | What::SaveStlPlaced(n) => (true, "Save STL as", &[("STL file (*.stl)", "*.stl"), ALL], &[".stl"], "exports", row(n)),
             What::Open => (false, "Open a project or an example", &[("CADaster project, code or example (*.cdf, *.cdg, *.cdc, *.cadaster, *.txt)", "*.cdf;*.cdg;*.cdc;*.cadaster;*.txt"), ALL], &crate::fullfile::PROJECTS, "projects", String::new()),
             What::OpenStep => (false, "Open a STEP file", &[("STEP file (*.step, *.stp)", "*.step;*.stp"), ALL], &[".step", ".stp"], "import-step", String::new()),
@@ -154,7 +154,13 @@ impl App {
         let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         let ends = |list: &[&str]| list.iter().any(|e| name.to_lowercase().ends_with(e));
         match what {
-            What::SaveProject => self.write_native("save", path),
+            What::SaveProject => {
+                let there = crate::export_said::there(&path.to_string_lossy());
+                self.write_native("save", path);
+                if !self.note.starts_with('!') {
+                    self.note += there;
+                }
+            }
             What::SavePart => self.write_native("part", path),
             What::SaveStep(n) => self.save_step_to(n, path),
             What::SaveStl(n) | What::SaveStlPlaced(n) => match path.to_str() {

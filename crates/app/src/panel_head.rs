@@ -167,9 +167,10 @@ impl App {
     /// The height it takes with the gap under it
     pub(crate) fn asking_paint(&self, c: &mut Canvas, x: f64, y: f64, room: f64, what: &str, typed: &str) -> f64 {
         let (label, hint) = match what {
-            "save" => ("Name of the project:", "Enter saves to projects\\, Esc cancels"),
-            "save_full" => ("Name of the full file:", "Enter saves name.cdg to projects\\, Esc cancels"),
-            "part" => ("Name of the part:", "Enter saves to parts\\, Esc cancels"),
+            "save" => ("Name of the project:", "Enter saves to the folder projects, Esc cancels"),
+            "save_full" => ("Name of the full file:", "Enter saves name.cdg to the folder projects, Esc cancels"),
+            "part" => ("Name of the part:", "Enter saves to the folder parts, Esc cancels"),
+            "step" => ("Name of the STEP file:", "Enter saves to the folder exports, Esc cancels"),
             "flange_preset" => ("Name of the preset:", "Enter saves it, Esc cancels"),
             _ => ("Flange:", "side angle height [rim]: 3 60 250 50, or 3 off; Enter bends, Esc cancels"),
         };
@@ -184,6 +185,12 @@ impl App {
         self.note_box(c, (x, y, from + w + if said > 0.0 { said + 20.0 } else { 6.0 }, tall));
         c.letters(x as isize + 9, y as isize + 8, label, self.col("text"));
         self.field(c, (x + from, y + 5.0, w, 22.0), typed, true, self.col("text"));
+        // (a proposed name stands marked: typing takes its place)
+        if self.saving.fresh {
+            let shown = letters::tail(typed, w - 14.0);
+            c.rect(x + from + 6.0, y + 8.0, (letters::wide(shown) + 2.0).round(), 16.0, self.col("selected"));
+            c.letters((x + from + 7.0) as isize, Self::line_in((x + from, y + 5.0, w, 22.0)), shown, self.col("background"));
+        }
         c.letters((x + from + w) as isize + 11, y as isize + 8, hint, self.col("text_dim"));
         tall + 5.0
     }
@@ -232,6 +239,14 @@ impl App {
             self.editor_key(c);
             return true;
         }
+        if self.saving.replace.is_some() {
+            match c {
+                '\n' | 'y' => self.replace_answer(true),
+                '\x1b' | 'n' => self.replace_answer(false),
+                _ => {}
+            }
+            return true;
+        }
         if self.pui.confirm.is_some() {
             match c {
                 '\n' | 'y' => self.confirm_answer(true),
@@ -254,6 +269,13 @@ impl App {
     pub(crate) fn overlay_press(&mut self, sx: f64, sy: f64, button: &str) -> bool {
         if self.pui.editor.is_some() {
             self.editor_press(sx, sy, button);
+            return true;
+        }
+        if self.saving.replace.is_some() {
+            // (only its buttons answer: a click beside it does nothing)
+            if button == "left" {
+                self.replace_press(sx, sy);
+            }
             return true;
         }
         if self.pui.confirm.is_some() {
@@ -283,6 +305,7 @@ impl App {
             }
         }
         self.editor_paint(c);
+        self.replace_paint(c);
     }
 }
 

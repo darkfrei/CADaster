@@ -240,6 +240,7 @@ impl App {
     }
 
     fn form_end(&mut self) {
+        self.measure_drawn_off();
         if matches!(self.tool, Draw::Measure | Draw::MeasureAngle) {
             self.tool(Draw::Select);
         }

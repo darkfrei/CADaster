@@ -9,6 +9,14 @@ pub(crate) fn bytes(n: u64) -> String {
     }
 }
 
+/// what is added to an answer when the file was there before it was written
+pub(crate) fn there(file: &str) -> &'static str {
+    match std::path::Path::new(file).is_file() {
+        true => crate::saving::REPLACED,
+        false => "",
+    }
+}
+
 /// the answer to `step file` and `stepall file`: counted in the text that was written
 pub(crate) fn step(file: &str, what: &str, text: &str) -> String {
     let count = |word: &str| text.matches(word).count();

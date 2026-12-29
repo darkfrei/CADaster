@@ -1,4 +1,4 @@
-CADaster 0.0.117   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.118   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
@@ -39,6 +39,21 @@ I WANT TO ...                          -> READ
   write a project as code, parameters  -> New in 0.0.99 (CADaster Code)
   watch a lesson, record a video      -> New in 0.0.105 (a show)
   pictures of parts, an atlas          -> guides\pictures.md ; New in 0.0.96 (pictures)
+
+New in 0.0.118: saving as you expect it
+  Save       Ctrl+S, or File > Save, saves the PROJECT to its file at once. A project that has no file yet is asked
+             for a name. (The key S alone is still Save STEP.)
+  Save as    The field holds the name of the project, marked: type to replace it, Backspace takes one letter.
+             A file that is there is replaced only after a question that names it: Replace (Enter) / Cancel (Esc).
+  Save STEP  asks for a name before it writes, and asks before it replaces a file.
+  A star     The title of the window says "CADaster 0.0.118 - name *", and so does the head of the tree: the star
+             means there is work that is in no file yet. It is still right after a restart. Open asks its
+             question exactly when the star is there.
+  Examples   A file from the folder examples, or a code, is never what Save writes to: Save asks for a name.
+  The view   Arrow keys turn the view at once (before: only with the next move of the mouse). A sketch begun on
+             a flat face turns the view straight to that face. What Measure drew goes when the tool is left.
+             A sketch that a part was pulled from is no longer drawn over the body; click its row or
+             "show row" to see it again.
 
 New in 0.0.117: holes and cuts that hold when you change your mind; Open opens
   Through    A hole made "through" and a cut made with the switch Through go right through the part whatever it

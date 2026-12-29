@@ -190,7 +190,7 @@ impl App {
             FIX_KEY => self.fix_ask(),
             JOIN_KEY => self.join_ask(),
             SAVE_FULL_KEY => {
-                self.asking = Some(("save_full", String::new()));
+                self.ask_name("save_full");
                 self.note = String::from("type a name for the full file (.cdg: the formula, the bodies and a picture) and press Enter (it goes into the folder projects beside the program)");
             }
             c if self.touch_start(c) => {}

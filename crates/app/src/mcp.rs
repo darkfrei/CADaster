@@ -630,7 +630,7 @@ Typical: a mark 15 mm from the left edge in the sketch of one plate, a mark 15 m
 picture file x.png [row A B] [size 1024] [view corner|front|back|left|right|top|bottom]   a picture of parts (white ground, grey): of the named rows (of an assembly or an array everything in it, instances too), else of the selected ones, else of all shown. Not of the window
 picture atlas file x.png [rows A B] [columns 12] [names on|off] [scale one|each] [size 430] [view corner]   many parts in a grid, all at one scale, the name under each; size: the height of one cell
 files.thumbnails on|off|state|check   Windows: the explorer shows the pictures of .cdg files (module cadaster_thumbs.dll beside the program)
-save file <name>.cdf | <name>.cdg   the project as a file: .cdf = the formula (the commands), .cdg = the full file: formula, finished bodies and a picture, it opens without building. No ending: setting files.default_kind. A name without a folder goes into the folder projects beside the program. It writes over a file of that name.
+save file <name>.cdf | <name>.cdg   the project as a file: .cdf = the formula (the commands), .cdg = the full file: formula, finished bodies and a picture, it opens without building. No ending: setting files.default_kind. A name without a folder goes into the folder projects beside the program. It writes over a file of that name without a question; the answer says so (replaced).
 open file <name>   opens .cdf, .cdg, .cadaster or .txt (looked for in projects and examples when no folder is said); an empty project becomes that file; to a project that holds something its rows are ADDED (taken names get the next number, one undo takes the file away). open file <name> replace: it takes the place of the open project, which is kept as project-old.cadaster (nothing asks whether that was saved); set files.open_into replace does it always
 step.open file \"<path>\" [as part|assembly] [name <row name>]   opens a STEP file: one solid becomes a part, several an assembly with the tree of the file (a solid used twice is one part and its instance). The file is copied into the folder imports beside the program and the project uses that copy. A file with something the kernel cannot hold exactly is refused whole, and the answer counts what (TOROIDAL_SURFACE: 12 faces ...). A read part can be hidden, moved, turned, copied, mirrored, coloured, measured, cut, saved; its history is one line STEP: <file>, <n> faces. Its flat faces take sketches; what the kernel refuses changes nothing
 stl.open file \"<path>\" [name <row name>] [scale <factor>]   shows an STL file as a reference to model over: a row that is no part (never cut, exported, repeated); only its path is kept in the project
@@ -847,8 +847,9 @@ pub fn call(app: &mut App, name: &str, args: &J) -> Reply {
                 },
                 None => crate::stepasm::write(&app.project, &app.lib, &app.set, None, "Project", &app.export_turn()),
             };
+            let there = crate::export_said::there(path);
             match text.and_then(|t| crate::show::write(path, t).map_err(|e| e.to_string())) {
-                Ok(()) => Reply::ok(format!("written: {path}{warning}")),
+                Ok(()) => Reply::ok(format!("written: {path}{there}{warning}")),
                 Err(e) => Reply::no(e),
             }
         }

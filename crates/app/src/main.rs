@@ -24,6 +24,8 @@ mod move_points_tests;
 mod piece_tool;
 mod helper_tool;
 mod key_names;
+mod keys_window;
+mod saving;
 mod typed_number;
 mod touching;
 mod line_twins;
@@ -260,6 +262,11 @@ struct Win {
     later: Option<std::path::PathBuf>,
 }
 
+fn key_name(code: KeyCode) -> String {
+    let name = format!("{code:?}");
+    name.strip_prefix("Key").unwrap_or(&name).to_string()
+}
+
 // a key by its place on the keyboard, so the russian or german layout changes nothing.
 // digits, the dot, enter, backspace and escape are fixed; every other key is named as in
 // the settings file (L, Tab, Home, F5 ...) and looked up there
@@ -274,11 +281,6 @@ fn fixed_key(code: KeyCode) -> Option<char> {
         (F1, crate::panel_head::HELP_KEY),
     ];
     keys.iter().find(|(k, _)| *k == code).map(|(_, c)| *c)
-}
-
-fn key_name(code: KeyCode) -> String {
-    let name = format!("{code:?}");
-    name.strip_prefix("Key").unwrap_or(&name).to_string()
 }
 
 fn button_name(b: MouseButton) -> Option<&'static str> {
@@ -307,6 +309,10 @@ impl Win {
         if self.title != title {
             w.set_theme(title);
             self.title = title;
+        }
+        let named = self.app.window_title();
+        if w.title() != named {
+            w.set_title(&named);
         }
         self.app.sized(size.width as usize, size.height as usize);
         addons::sheet::unfold_play::tick(&mut self.app, std::time::Instant::now());
@@ -344,7 +350,7 @@ impl ApplicationHandler for Win {
         let (w0, h0) = (self.app.set.n("window.width"), self.app.set.n("window.height"));
         // the sign of the program (art/make_logo.py draws it)
         let icon = winit::window::Icon::from_rgba(include_bytes!("../../../art/icon-64.rgba").to_vec(), 64, 64).ok();
-        let attrs = Window::default_attributes().with_window_icon(icon).with_title("CADaster 0.0.117").with_theme(title_theme(&self.app)).with_inner_size(LogicalSize::new(w0, h0));
+        let attrs = Window::default_attributes().with_window_icon(icon).with_title(self.app.window_title()).with_theme(title_theme(&self.app)).with_inner_size(LogicalSize::new(w0, h0));
         start_log::mark(start_log::Kind::Window, "event loop running", "");
         start_log::doing("making the window");
         let Ok(w) = el.create_window(attrs) else { return el.exit() };
@@ -677,7 +683,8 @@ impl Win {
                 if !event.repeat && glide::finish(&mut self.app) {
                     self.redraw();
                 }
-                if self.app.typing_name() {
+                // (Ctrl+S saves also while something is typed)
+                if self.app.typing_name() && !(self.app.ctrl && event.physical_key == PhysicalKey::Code(KeyCode::KeyS)) {
                     // a name is typed as text, in any layout
                     match event.physical_key {
                         PhysicalKey::Code(KeyCode::Enter | KeyCode::NumpadEnter) => self.app.key('\n'),
@@ -698,21 +705,7 @@ impl Win {
                     }
                     self.redraw();
                 } else if let PhysicalKey::Code(code) = event.physical_key {
-                    let step = self.app.set.n("view.arrow_degrees");
-                    match code {
-                        KeyCode::ArrowLeft => self.app.turn(-step, 0.0),
-                        KeyCode::ArrowRight => self.app.turn(step, 0.0),
-                        KeyCode::ArrowUp => self.app.turn(0.0, -step),
-                        KeyCode::ArrowDown => self.app.turn(0.0, step),
-                        _ => {}
-                    }
-                    let c = self.app.key_pressed(&key_name(code), fixed_key(code));
-                    if self.app.ctrl && c.is_none() {
-                        self.redraw();
-                    }
-                    if let Some(c) = c.filter(|c| !event.repeat || matches!(*c, '\x08' | chain::BACK_KEY)) {
-                        self.app.key(c);
-                        self.app.record(&format!("key {}", key_name(code)));
+                    if self.app.window_key(&key_name(code), fixed_key(code), event.repeat) {
                         self.redraw();
                     }
                 }

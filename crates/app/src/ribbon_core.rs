@@ -16,14 +16,16 @@ pub(crate) fn register(r: &mut Registry) {
         "open a saved project or an example from a list (folders projects and examples beside the program), in place of the open project; when that has work that is not saved it asks first. To add a file to the project: Insert"));
     r.add(Action::new("file.open_step", "Open STEP", "file.import", '\u{e038}',
         "open a STEP file of other programs from a list (folder import-step beside the program; or drag a file onto the window): a part, or an assembly with the tree of the file (command step.open)"));
+    r.add(Action::new("file.save", "Save", "file.save", crate::saving::KEY,
+        "save the project to its file (Ctrl+S); a project that has none yet asks for a name (the working project is kept in project.cadaster all the time anyway)"));
     r.add(Action::new("file.save_as", "Save as", "file.save_as", ']',
-        "save the project under a name into the folder projects beside the program: name.cdf the formula, name.cdg the full file with its bodies and a picture (the working project is kept in project.cadaster all the time anyway)"));
+        "save the project under a name into the folder projects beside the program: name.cdf the formula, name.cdg the full file with its bodies and a picture; a file that is there is replaced only after a question (the working project is kept in project.cadaster all the time anyway)"));
     r.add(Action::new("file.save_part", "Save part", "file.save_part", '{',
         "save the active part alone (the lines of its history) under a name into the folder parts"));
     r.add(Action::new("file.insert_part", "Insert", "file.insert_part", '}',
         "add to the open project: a saved part (folder parts) as a new part, or a project file with all its rows (names that are taken get the next number)"));
     r.add(Action::new("file.save_step", "Save STEP", "file.save_step", 's',
-        "write the selected part (or the active one) as a STEP file into the folder exports beside the program"));
+        "write the selected part (or the active one) as a STEP file into the folder exports beside the program; it asks for the name, and before a file is replaced"));
     r.add(Action::new("file.save_stl", "Save STL", "file.save_stl", '$',
         "write the selected part (or the active one) as an STL file for printing into the folder exports beside the program; threaded standard parts get their real thread (settings: stl.*)"));
     r.add(Action::new("file.save_picture", "Save picture", icon_or("file.save_picture", "view.shaded"), crate::picture_export::KEY,
@@ -263,6 +265,7 @@ pub(crate) fn register(r: &mut Registry) {
 
     r.place("File", "File", "file.new");
     r.place("File", "Project", "file.open");
+    r.place("File", "Project", "file.save");
     r.place("File", "Project", "file.save_as");
     r.place("File", "Part", "file.save_part");
     r.place("File", "Part", "file.insert_part");

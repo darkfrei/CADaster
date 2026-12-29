@@ -674,6 +674,8 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
         let head = y_of(0);
         if head > bar - row_h {
             c.letters_bold(10, head as isize + 1, "Project", words);
+            let from = 18.0 + crate::letters::wide_bold("Project");
+            c.letters(from as isize, head as isize + 1, &crate::letters::fit_dots(&self.head_name(), tree - 69.0 - from), self.col("text_dim"));
             let b = (tree - 63.0, head - 2.0, 56.0, row_h);
             let here = self.project.home.is_none();
             self.plate_on(c, b, if self.under_mouse(b) { Plate::Over } else { Plate::Plain }, ground);

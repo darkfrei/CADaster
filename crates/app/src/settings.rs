@@ -347,7 +347,7 @@ const DEFAULTS: &[(&str, &str, &str)] = &[
     ("keys.mark", "", "a named point in the open sketch, for fix and join"),
     ("view.show_axes", "on", "off: the axes of the world are not drawn (set view.show_axes on|off, button Axes in View > Show)"),
     ("view.show_sizes", "on", "off: the numbers of the sizes are not written on the lines and circles of a sketch (set view.show_sizes on|off, button Sizes in View > Show)"),
-    ("view.show_sketches", "on", "off: sketches are not drawn among the bodies and cannot be clicked there; a sketch that is drawn in or pulled is shown all the same (set view.show_sketches on|off, button Sketches in View > Show)"),
+    ("view.show_sketches", "on", "off: sketches are not drawn among the bodies and cannot be clicked there; a sketch that is drawn in or pulled is shown all the same; on: a sketch that a part was pulled from is not drawn either, until it is drawn in again or selected in the tree (set view.show_sketches on|off, button Sketches in View > Show)"),
     ("view.show_aux", "on", "off: auxiliary, centre and helper lines of sketches are not drawn (set view.show_aux on|off, button Aux lines in View > Show)"),
     ("mouse.tab_wheel", "normal", "the wheel over the tabs of the ribbon: normal = wheel down goes to the next tab to the right; inverted = to the left. It turns only this (set mouse.tab_wheel normal|inverted)"),
     ("keys.line_arc", "Space", "while a chain is drawn with the tool Line: from line to arc and back (these three count only while something is drawn, so another action may have the same key)"),

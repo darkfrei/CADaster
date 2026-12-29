@@ -2,6 +2,31 @@
 
 All notable changes to CADaster, newest version first. Russian version: [CHANGELOG.ru.md](CHANGELOG.ru.md).
 
+## 0.0.118
+
+Saving as a person expects it.
+
+### Fixed
+- **Ctrl+S did not save the project** (Ctrl was not looked at: it was the key S, Save STEP). Ctrl+S saves the project to its file at once;
+  a project that has no file is asked for a name.
+- Save as began with an empty field each time and replaced a file without a word. The field holds the name of the project, marked, and a
+  file that is there is replaced only after a question that names it (Replace / Cancel). Save STEP asks for a name and asks the same.
+- Nothing showed whether there was work that is in no file. The title of the window is "CADaster 0.0.118 - name *" and the head of the
+  tree says the same; the star is right after a restart too, and Open asks its question exactly when the star is there.
+- Arrow keys turned the view only with the next move of the mouse. They draw the picture at once.
+- What Measure drew stayed after the tool was left; the mark under the mouse stayed on a model that a command had changed.
+- A sketch that a part was pulled from was drawn over the body for ever. It is drawn while it is selected or drawn in; `show row` brings
+  it back.
+- A sketch begun on a side face left the view where it was. The view turns straight to the face, the zoom as it was.
+
+### Added
+- The button Save in the tab File, before Save as (`ui file.save`).
+
+### Changed
+- A file from the folder examples, or a code, is never what Save writes to: Save asks for a name, with its name proposed.
+- `save file`, `step file`, `stepall file` ask nothing, as before; the answer says when a file was replaced.
+- Save part and Save STL still replace without a question.
+
 ## 0.0.117
 
 Holes and cuts that hold when a person changes his mind; Open opens.

@@ -487,6 +487,7 @@ impl App {
                 self.project_name = path.file_stem().map(|n| n.to_string_lossy().into_owned());
                 self.is_in_file(path);
                 self.project.meshes_beside(path.parent().unwrap_or(Path::new("")));
+                self.mark_saved(self.save_target(path));
                 let trouble = self.unfinished();
                 let bad = self.project.refused_now() > 0 || !trouble.is_empty() || why.as_ref().is_some_and(|w| w.bad);
                 let bytes = std::fs::read(path).ok();
@@ -528,6 +529,7 @@ impl App {
         if done.is_ok() {
             self.project_name = path.file_stem().map(|n| n.to_string_lossy().into_owned());
             self.is_in_file(path);
+            self.mark_saved(self.save_target(path).or_else(|| Some(path.to_path_buf())));
         }
         done.is_ok()
     }
@@ -564,7 +566,12 @@ impl App {
             if let Some(d) = path.parent().filter(|_| bare) {
                 let _ = std::fs::create_dir_all(d);
             }
-            return self.save_project_to(&path);
+            let there = crate::export_said::there(&path.to_string_lossy());
+            let ok = self.save_project_to(&path);
+            if ok {
+                self.note += there;
+            }
+            return ok;
         }
         let mut tried = vec![PathBuf::from(name)];
         if bare {

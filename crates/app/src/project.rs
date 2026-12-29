@@ -1981,9 +1981,8 @@ impl Project {
             None => String::from("at the root"),
         };
         match w.first().copied() {
-            // make <height> [angle <deg>] ["<sketch>" ...]: every separate outline of the sketch
-            // (the open one, or the rows named) becomes a part of its own (see `pull`); the
-            // sketch stays as it is and has no tie to the parts
+            // make <height> [angle <deg>] ["<sketch>" ...]: every separate outline of the sketch (the open one, or the
+            // rows named) becomes a part of its own (see `pull`); the sketch stays as it is and has no tie to the parts
             Some("make") => {
                 let h: f64 = w.get(1).and_then(|s| s.replace(',', ".").parse().ok()).filter(|h: &f64| h.is_finite()).filter(|h| crate::doc::Stand::read(&w[2..]).map_or(true, |s| s.0.span(*h) != 0.0)).ok_or("make needs a height in mm (below 0: to the other side): make 20")?;
                 let (stand, n) = crate::doc::Stand::read(&w[2..])?;
@@ -2014,7 +2013,7 @@ impl Project {
                 // all bodies first: only when every one of them stands is the tree touched
                 let mut empty = self.empty_part();
                 let mut made = vec![];
-                for row in rows {
+                for &row in &rows {
                     let world = self.pose_of(row);
                     let sk = match &self.nodes[row].kind {
                         Kind::Part(d) if d.free => {
@@ -2079,6 +2078,7 @@ impl Project {
                     [(_, d, _)] => d.part.as_ref().map_or(String::new(), |p| format!(": body: {}", p.about())),
                     _ => String::new(),
                 };
+                rows.iter().for_each(|&r| self.nodes[r].folder = false);
                 let filled = made.iter().any(|m| m.0.is_some());
                 let names: Vec<String> = made.into_iter().map(|(to, doc, world)| self.seat(to, doc, world)).collect();
                 Ok(match (filled, names.len()) {
@@ -2624,7 +2624,7 @@ impl Project {
             Some("negative") => self.negative_run(&canon_given),
             Some("hide") | Some("show") => {
                 let i = self.row(&w, 1)?;
-                self.nodes[i].shown = w[0] == "show";
+                self.show_row(i, w[0] == "show");
                 Ok(format!("{} is {}", self.nodes[i].name, if self.nodes[i].shown { "shown" } else { "hidden" }))
             }
             // the eye of the folder "Sketches" of a part or an assembly
@@ -2728,7 +2728,7 @@ impl Project {
                 true => self.change_part(cmd_given),
                 false => Err(String::from("there is no part: chamfer needs a part (draw a sketch and pull it)")),
             },
-            Some("extrude" | "revolve" | "helix" | "sheet" | "conecut") if self.sketch_open() => self.pull(&w, cmd_given),
+            Some("extrude" | "revolve" | "helix" | "sheet" | "conecut") if self.sketch_open() => self.pull_used(&w, cmd_given),
             Some(word @ ("extrude" | "revolve" | "helix" | "sheet" | "conecut")) if !self.has_part() || self.empty_part().is_some() => Err(format!("{word}: no sketch is open: draw one, or open one (activate row \"Sketch.1\")")),
             // everything else changes the active part (a pull with no sketch open: the numbers of
             // the step of its history that was made last, or that `edit sketch <n>` chose)
@@ -2744,7 +2744,7 @@ impl Project {
     //    one part for every separate outline, for all others one part.
     // The part that was made or changed is the active one after that (of several the last); the
     // sketch stays open, shown and as it is. The part keeps a frozen copy of the outline.
-    fn pull(&mut self, w: &[&str], cmd: &str) -> Result<String, String> {
+    pub(crate) fn pull(&mut self, w: &[&str], cmd: &str) -> Result<String, String> {
         let s = self.open;
         // a free sketch that is turned into the active part: `revolve cut`, `revolve add`
         let onto = match (self.tied(s), w) {
@@ -2981,7 +2981,7 @@ impl Project {
             };
             let n = &self.nodes[c];
             // the rows in it keep their eyes; the copy itself is shown
-            let (shown, folder) = (n.shown || c == top, n.folder || matches!(kind, Kind::Instance(_) | Kind::Sharer(_)) || !ask.sketches);
+            let (shown, folder) = (n.shown || c == top, (c == top && self.is_sketch(c)) || n.folder || matches!(kind, Kind::Instance(_) | Kind::Sharer(_)) || !ask.sketches);
             let own = matches!(kind, Kind::Part(_) | Kind::Sharer(_)) && !matches!(&kind, Kind::Part(d) if d.free);
             let node = Node { name, parent: n.parent, kind, shown, shift: n.shift, turn: n.turn, fixed: n.fixed.clone(), joined: n.joined.clone(), folder, item: 0 };
             new.insert(c, self.nodes.len());

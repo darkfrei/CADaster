@@ -1,5 +1,5 @@
 // Small things of the window that have no file of their own: the four switches of View > Show, what an export says first about a threaded standard part, and the notice box.
-use crate::app::{App, Mode, Sel};
+use crate::app::{App, Mode, Sel, Tool};
 use crate::project::Kind;
 use crate::view::Canvas;
 
@@ -24,7 +24,7 @@ impl App {
 
     /// the open sketch is drawn and can be clicked: always while it is drawn in or pulled
     pub(crate) fn open_sketch_seen(&self) -> bool {
-        self.shows(SHOW_SKETCHES) || self.mode == Mode::Sketch || self.pull().is_some()
+        (self.shows(SHOW_SKETCHES) && !self.project.sketch_used(self.project.open)) || self.mode == Mode::Sketch || self.pull().is_some()
     }
 
     /// a line or circle of the open sketch that is not drawn because it is auxiliary and those are off
@@ -116,6 +116,57 @@ impl App {
         for (k, l) in lines.iter().enumerate() {
             let color = if k + 1 == lines.len() { "text_dim" } else { "text" };
             c.letters(x as isize + 20, y as isize + 12 + 20 * k as isize, l, self.col(color));
+        }
+    }
+}
+
+// MARKS THAT STAY, AND SKETCHES THAT HAVE DONE THEIR WORK
+impl crate::project::Project {
+    /// a pull from the open sketch; the sketch is marked as used (the eye of its folder "Sketches", which a sketch row has
+    /// no other use for: it has none inside; so it is kept in the files and undone like the rest)
+    pub(crate) fn pull_used(&mut self, w: &[&str], cmd: &str) -> Result<String, String> {
+        let sketch = self.open;
+        let said = self.pull(w, cmd)?;
+        self.nodes[sketch].folder = false;
+        Ok(said)
+    }
+
+    /// a sketch that a part was pulled from: it is not drawn among the bodies
+    pub(crate) fn sketch_used(&self, i: usize) -> bool {
+        i < self.nodes.len() && self.is_sketch(i) && !self.nodes[i].folder
+    }
+
+    /// `show` and `hide` of a row; `show row <sketch>` also draws a used sketch again
+    pub(crate) fn show_row(&mut self, i: usize, on: bool) {
+        if on && self.is_sketch(i) {
+            self.nodes[i].folder = true;
+        }
+        self.nodes[i].shown = on;
+    }
+}
+
+impl App {
+    /// the tool changes: what Measure drew goes with it
+    pub(crate) fn measure_left(&mut self, to: Tool) {
+        if matches!(self.tool, Tool::Measure | Tool::MeasureAngle) && to != self.tool {
+            self.measured = None;
+            self.angle_clear(true);
+        }
+    }
+
+    /// a panel closes: a measure panel takes its lines and labels with it
+    pub(crate) fn measure_drawn_off(&mut self) {
+        if self.filling().is_some_and(|f| f.tool.help.starts_with("measure")) {
+            self.measured = None;
+            self.angle_clear(true);
+        }
+    }
+
+    /// a command made the model another one: what lay under the mouse may be anywhere now. Its mark and label go until the
+    /// mouse moves (`lines`: how long the recipe was before)
+    pub(crate) fn hover_stale(&mut self, lines: usize) {
+        if self.project.recipe().len() != lines {
+            (self.hover, self.hover_edge, self.hover_sel) = (None, None, Sel::None);
         }
     }
 }

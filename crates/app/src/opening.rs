@@ -6,7 +6,8 @@
 //   INSERT     adds: a saved part, or a project file with all its rows; the answer says "added to the project"
 //   A LINE     `open file x.cdf` adds, as ever, or goes by the setting files.open_into; `open file x.cdf replace` opens in place. A line is
 //              never asked: what is replaced stays as project-old.cadaster
-//   SAVED      the commands of the project as they were when a file was last written or opened (App::saved_as). Which row is active is no work
+//   SAVED      the file the project was last written to or opened from (App::saved_as). Whether there is work that is in no file is the
+//              one answer of saving.rs (has_unsaved_work), the same that puts the star into the title of the window
 use crate::app::App;
 use std::path::{Path, PathBuf};
 
@@ -14,7 +15,6 @@ use std::path::{Path, PathBuf};
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Saved {
     pub path: PathBuf,
-    mark: u64,
 }
 
 /// the first words of the three answers
@@ -23,20 +23,16 @@ const GO: &str = "Do not save";
 const STAY: &str = "Stay";
 
 impl App {
-    // the commands that make the project what it is
-    fn work_mark(&self) -> u64 {
-        let work: Vec<&str> = self.project.recipe().iter().map(String::as_str).filter(|l| !l.starts_with("activate row ") && !l.starts_with("edit sketch ")).collect();
-        crate::inner::checksum(work.join("\n").as_bytes())
-    }
-
     /// the project is in this file now, as it is
     pub(crate) fn is_in_file(&mut self, path: &Path) {
-        self.saved_as = Some(Saved { path: std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf()), mark: self.work_mark() });
+        self.saved_as = Some(Saved { path: std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf()) });
     }
 
-    /// is there anything in the open project that is in no file
+    /// is there anything in the open project that is in no file: the one answer of saving.rs (the star in the title of the window says the
+    /// same), so that Open asks exactly when the title shows unsaved work
     pub(crate) fn work_unsaved(&self) -> bool {
-        !self.project.nodes.is_empty() && self.saved_as.as_ref().is_none_or(|s| s.mark != self.work_mark())
+        // (a project that all was deleted from has nothing to lose)
+        !self.project.nodes.is_empty() && self.has_unsaved_work()
     }
 
     /// saves the open project where it was saved or opened last; one that is in no file yet, is an example or was made by a code gets a free

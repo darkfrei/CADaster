@@ -1364,6 +1364,19 @@ Lines of a `.cadaster-part` file that are new: `sketch origin .. x_axis .. y_axi
 Keys: a letter with Ctrl held does nothing but: Ctrl with the key of Undo (takes back), Ctrl+C, Ctrl+V; Ctrl+Y and Ctrl+Shift with the key
 of Undo say "there is no redo yet".
 
+## Changed in 0.0.118 (saving as a person expects it)
+
+No new command words and no new settings.
+
+| Command | New |
+|---|---|
+| `ui file.save` | the button Save: the project goes to its file; without a file it asks for a name |
+| `key Ctrl+S` | the same as the button Save (the key S alone is Save STEP, as before) |
+| `save file x.cdf`, `step file x.step`, `stepall file x.step` | no question, as before; the answer says "replaced the file that was there" when it was |
+| `show row <sketch>` | also draws a sketch that a pull had used (such a sketch is not drawn among the bodies by itself) |
+
+The title of the window: `CADaster <version> - <name> *`; the star stands for work that is in no file.
+
 ## Changed in 0.0.117 (holes and cuts that hold; Open opens)
 
 

@@ -346,8 +346,9 @@ impl App {
             Some(n) => crate::stepasm::of_row(self, n),
             None => crate::stepasm::write(&self.project, &self.lib, &self.set, None, "Project", &self.export_turn()),
         };
+        let there = crate::export_said::there(&path.to_string_lossy());
         self.note = match text.and_then(|t| crate::show::write(path, t).map_err(|e| e.to_string())) {
-            Ok(()) => format!("saved {}{warning}", path.display()),
+            Ok(()) => format!("saved {}{there}{warning}", path.display()),
             Err(e) => format!("! not saved: {e}"),
         };
         self.say_thread(node, false);

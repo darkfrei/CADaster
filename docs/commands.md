@@ -1364,6 +1364,27 @@ Lines of a `.cadaster-part` file that are new: `sketch origin .. x_axis .. y_axi
 Keys: a letter with Ctrl held does nothing but: Ctrl with the key of Undo (takes back), Ctrl+C, Ctrl+V; Ctrl+Y and Ctrl+Shift with the key
 of Undo say "there is no redo yet".
 
+## Changed in 0.0.131 (a lesson plays right in every window)
+
+In a show a thing is named, not counted in pixels. The same names work typed: `click`, `hover`, `where`.
+
+| the lesson says | what it finds |
+|---|---|
+| `ui:click{ button = "Take away" }` | a button of the open panel, else of the ribbon, else a line of a button's corner menu (`ui:press("Polygon")`); `OK`, `Cancel`, `Help` are the head of every panel |
+| `ui:click{ tab = "Centre" }` | a tab of the open panel, else of the ribbon |
+| `ui:click{ field = "Radius" }` | a field of the open panel by its label; in a generator's form by the name of the parameter |
+| `ui:click{ line = "edge 12" }` | a line of the open list, else of the list in the panel |
+| `ui:click{ row = "Part.1" }` | a row of the tree |
+| `ui:click{ face = 3, part = "Part.1" }`, `edge = 12` | a face or an edge of a part where it is seen |
+| `ui:click{ point = {x, y, z} }`, `at = {u, v}` | a point of the model, of the open sketch |
+| `ui:hold{ handle = "Height" }` | an arrow of the panel Extrude (`Height`, `Back`, `Shift`) |
+| `ui:drag{ frame = {"Part.1", "Part.2"} }` | a frame round these parts |
+| `ui:turn{ straight = true }` | the view straight at the open sketch |
+| `ui:window{ 1920, 1080 }` | at the head of a lesson that clicks `screen = {x, y}`: the window it was made for |
+| `ui:expect_refusal()` | the next step must be refused |
+
+A step that does not do what it says stops the lesson with the words "the lesson stopped at step N: ...".
+
 ## Changed in 0.0.130 (sizes by the mouse; a typed number counts only when confirmed)
 
 No new command word. Settings:

@@ -13,6 +13,7 @@
 // that was drawn with these lines, or as a run. Lines that only cross have no corner there (regions.rs, Net).
 // The panel of the pull lists all of it with ticks: outlines, runs, regions.
 // A child module of app.rs: it uses the panel functions of the App.
+use crate::named::{Kind as Thing, Named};
 use super::*;
 use crate::doc::{Name, Pick};
 use crate::regions::Run;
@@ -483,6 +484,28 @@ impl App {
         let y = self.bar_h() + 10.0 + self.pull_tall() + self.lean_tall() + 38.0;
         let fit = (((self.size.1 as f64 - y - 40.0) / gn!(panel.pull_row)).floor().max(1.0) as usize).min(n);
         (self.pui.take_top.min(n - fit), fit, y)
+    }
+
+    /// the list of what there is to pull, by the words of its lines ("region 1.2", "outline 1"), and its switch "inner"
+    pub(crate) fn take_named(&self) -> Vec<Named> {
+        let rows = self.take_rows();
+        if rows.is_empty() {
+            return vec![];
+        }
+        let x = self.size.0 as f64 - (gn!(panel.width) + 10.0);
+        let (top, fit, y) = self.take_place(rows.len());
+        let tall = gn!(panel.pull_row);
+        let mut all: Vec<Named> = rows.iter().enumerate().map(|(k, r)| {
+            let seen = k >= top && k < top + fit;
+            let at = y + if seen { (k - top) as f64 * tall } else { 0.0 };
+            let mut n = Named::new(Thing::Line, self.take_name(r), (x + 10.0, at, 180.0, tall));
+            n.hidden = (!seen).then_some(k.min(rows.len() - fit));
+            n
+        }).collect();
+        if fit >= rows.len() {
+            all.push(Named::new(Thing::Button, "inner", (x + 160.0, y - 21.0, 80.0, 18.0)));
+        }
+        all
     }
 
     /// how much the list makes the panel taller

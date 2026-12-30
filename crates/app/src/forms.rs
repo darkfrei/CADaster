@@ -5,6 +5,7 @@
 // point or a row (while its field is marked). What is left empty is left out of the command.
 use crate::app::{App, Mode as Side, Sel, Tool as Draw};
 use crate::doc::short;
+use crate::named::Named;
 use crate::panels::{self, Panel};
 use crate::project;
 use crate::view::Canvas;
@@ -156,6 +157,8 @@ pub(crate) static PANEL: Panel = Panel {
         on || app.params_tip_left()
     },
     paint: App::form_paint,
+    named: App::form_things,
+    reveal: App::params_reveal,
     ..Panel::NONE
 };
 
@@ -531,6 +534,17 @@ impl App {
         }
         let n = self.filling().map_or(0, |f| f.tool.modes[f.mode].fields.len());
         self.form_top() + n as f64 * gn!(panel.field_row) + self.form_about().len() as f64 * 16.0 + 12.0 + self.params_tall() + if self.shell_on() { crate::arrow_value::STEP_ROW } else { 0.0 }
+    }
+
+    fn form_things(&self) -> Vec<Named> {
+        if let Some(all) = self.params_named() {
+            return all;
+        }
+        let Some(f) = self.filling() else { return vec![] };
+        let (x, y) = panels::corner(self);
+        let mut all = crate::named::tabs(x, y + TABS_AT, &self.form_tabs());
+        all.extend(f.tool.modes[f.mode].fields.iter().enumerate().map(|(k, d)| Named::new(crate::named::Kind::Field, d.label, self.form_box(k))));
+        all
     }
 
     /// the box of field k

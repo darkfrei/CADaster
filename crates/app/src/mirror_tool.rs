@@ -12,7 +12,7 @@ use crate::view::Canvas;
 /// the key of the button Mirror (it has no letter)
 pub(crate) const MIRROR_KEY: char = '\u{e0dc}';
 pub(crate) const MENU_MIRROR: &str = "Mirror about a line";
-const STEPS: [&str; 2] = ["Pieces", "Mirror line"];
+pub(crate) const STEPS: [&str; 2] = ["Pieces", "Mirror line"];
 
 impl App {
     /// the button, and the menu of a piece

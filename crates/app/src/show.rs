@@ -127,6 +127,8 @@ pub(crate) struct Theatre {
     pub size_asked: Option<(u32, u32)>,
     /// a show that is to begin: at the next tick
     pub asked: Option<PathBuf>,
+    /// the pixels of the screen the window stands on, when the system says them
+    pub screen: Option<(u32, u32)>,
 }
 
 /// how much of the script is seen while it plays
@@ -203,6 +205,17 @@ pub(crate) struct Show {
     stands: bool,
     /// the last thing the script did was to say something: those are its words of the end
     closing: bool,
+    /// the steps of the lesson so far: its commands and calls
+    step: usize,
+    /// it ended at a step that did not do what it says
+    stopped: bool,
+    /// ui:expect_refusal(): the next step must be refused; the step that runs now is that one
+    wanted: bool,
+    testing: bool,
+    /// the window this lesson needs and does not have yet, and the seconds it is waited for
+    need: Option<((usize, usize), f64)>,
+    /// the size the window of the person had, when the lesson changed it
+    resized: Option<(usize, usize)>,
     last: Option<Instant>,
     numbers: (Vec<f64>, Vec<(&'static str, f64)>),
 }
@@ -286,6 +299,25 @@ impl App {
     }
 }
 
+/// the window a lesson was made for: `ui:window{ 1920, 1080 }` in it; a lesson that clicks `screen` pixels and says none was
+/// made for 1920 x 1080. None: it names no pixel and plays in every window
+pub(crate) fn made_for(text: &str) -> Result<Option<(usize, usize)>, String> {
+    let code: String = text.lines().map(|l| l.split("--").next().unwrap_or("")).collect::<Vec<_>>().join("\n");
+    if let Some((_, rest)) = code.split_once("ui:window") {
+        let inner = rest.trim_start().strip_prefix(['{', '(']).and_then(|r| r.split(['}', ')']).next()).unwrap_or("");
+        let v: Vec<usize> = inner.split(',').filter_map(|n| n.trim().parse().ok()).collect();
+        return match v[..] {
+            [w, h] if (640..=16000).contains(&w) && (480..=16000).contains(&h) => Ok(Some((w, h))),
+            _ => Err(String::from("ui:window{ 1920, 1080 }: the width and the height of the window the lesson was made for, two whole numbers")),
+        };
+    }
+    let pixels = code.match_indices("screen").any(|(at, _)| {
+        let before = code[..at].chars().next_back();
+        !before.is_some_and(|c| c.is_alphanumeric() || c == '_') && code[at + 6..].trim_start().starts_with('=')
+    });
+    Ok(pixels.then_some((1920, 1080)))
+}
+
 /// the show begins: the stage takes the place of the person's program
 pub(crate) fn start(app: &mut App, path: &Path) -> Result<(), String> {
     if app.show.is_some() {
@@ -298,6 +330,13 @@ pub(crate) fn start(app: &mut App, path: &Path) -> Result<(), String> {
     let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let text = std::fs::read_to_string(&path).map_err(|e| format!("{name}: {e}"))?;
     let text = text.trim_start_matches('\u{feff}').to_string();
+    // a lesson that clicks pixels plays in the window it was made for, or not at all
+    let need = made_for(&text).map_err(|e| format!("{name}: {e}"))?.filter(|n| *n != app.size);
+    if let (Some((w, h)), true, Some((sw, sh))) = (need, app.theatre.window, app.theatre.screen) {
+        if w > sw as usize || h > sh as usize {
+            return Err(format!("{name} was made for a window of {w} x {h} and clicks its pixels; this screen is {sw} x {sh} and cannot give that window, so it is not played"));
+        }
+    }
     let outputs = path.with_file_name("outputs");
     if std::fs::symlink_metadata(&outputs).is_ok_and(|m| !m.is_dir()) {
         return Err(format!("{}: the folder for what shows save is a link or a file; it must be a folder or nothing", outputs.display()));
@@ -312,7 +351,7 @@ pub(crate) fn start(app: &mut App, path: &Path) -> Result<(), String> {
     EXAMPLES.with(|e| *e.borrow_mut() = Some(old).filter(|d| d.is_dir()));
     let mut stage = App::new(app.set.same());
     stage.lib = app.lib.clone();
-    stage.theatre.window = app.theatre.window;
+    (stage.theatre.window, stage.theatre.screen) = (app.theatre.window, app.theatre.screen);
     stage.painter = app.painter.clone();
     (stage.unfold.live, stage.unfold.card) = (app.unfold.live, app.unfold.card);
     crate::ribbon_sets::load_files(&mut stage);
@@ -320,17 +359,28 @@ pub(crate) fn start(app: &mut App, path: &Path) -> Result<(), String> {
     // the switches of the view that are only looks are as the person has them now (the grid, key G). Snap is no look: it
     // decides where a click lands, so a lesson begins with it on
     (stage.grid, stage.snapping) = (app.grid, true);
-    stage.sized(app.size.0, app.size.1);
+    // (a sketch that is made on a stage does not turn the view to itself: a lesson that wants that says so)
+    stage.set.put_quiet("sketch.look_at_new", "off");
+    let size = need.unwrap_or(app.size);
+    let resized = need.map(|_| app.size);
+    let need = need.filter(|_| app.theatre.window).map(|n| (n, 0.0));
+    if let Some(((w, h), _)) = need {
+        stage.theatre.size_asked = Some((w as u32, h as u32));
+    }
+    stage.sized(if need.is_some() { app.size.0 } else { size.0 }, if need.is_some() { app.size.1 } else { size.1 });
     crate::glide::on_show_clock(&mut stage);
-    stage.note = format!("{name}: Space pauses, Esc stops");
+    stage.note = match resized {
+        Some(_) => format!("{name}: the window is {} x {} for this lesson; Space pauses, Esc stops", size.0, size.1),
+        None => format!("{name}: Space pauses, Esc stops"),
+    };
     {
         let mut c = held(&stage.code);
         (c.path, c.text) = (path, text.clone());
     }
-    let cursor = [app.size.0 as f64 * 0.55, app.size.1 as f64 * 0.6];
+    let cursor = [size.0 as f64 * 0.55, size.1 as f64 * 0.6];
     let kept = std::mem::replace(app, stage);
     let scene = Scene { cursor, flash: None, pressed: None, words: None, seen: Seen::Line, line: 0, name, text, paused: false };
-    app.show = Some(Box::new(Show { kept: Box::new(kept), script, folder, scene, pace: 1.0, held: None, clock: 0.0, acts: VecDeque::new(), spent: 0.0, calling: false, over: false, live: false, stands: false, closing: false, last: None, numbers }));
+    app.show = Some(Box::new(Show { kept: Box::new(kept), script, folder, scene, pace: 1.0, held: None, clock: 0.0, acts: VecDeque::new(), spent: 0.0, calling: false, over: false, live: false, stands: false, closing: false, step: 0, stopped: false, wanted: false, testing: false, need, resized, last: None, numbers }));
     app.moved(cursor[0], cursor[1]);
     Ok(())
 }
@@ -338,8 +388,11 @@ pub(crate) fn start(app: &mut App, path: &Path) -> Result<(), String> {
 /// the show is over or stopped: the person's program comes back as it was, and `said` stands in its status line
 pub(crate) fn stop(app: &mut App, said: &str) {
     let Some(show) = app.show.take() else { return };
-    let Show { mut kept, folder, numbers, .. } = *show;
+    let Show { mut kept, folder, numbers, resized, .. } = *show;
     std::mem::swap(app, &mut kept);
+    if let Some((w, h)) = resized.filter(|_| app.theatre.window) {
+        app.theatre.size_asked = Some((w as u32, h as u32));
+    }
     // (the stage goes while its writes are still held in its folder)
     drop(kept);
     JAIL.with(|j| *j.borrow_mut() = None);
@@ -354,6 +407,11 @@ pub(crate) fn stop(app: &mut App, said: &str) {
 /// the script is over and its last picture stands in the window
 pub(crate) fn stands(app: &App) -> bool {
     app.show.as_ref().is_some_and(|s| s.stands)
+}
+
+/// what the title of the window says while the last picture stands
+pub(crate) fn title_words(app: &App) -> Option<&'static str> {
+    app.show.as_ref().filter(|s| s.stands).map(|s| if s.stopped { "the lesson stopped: Esc goes back to your project" } else { "the lesson has ended: Esc goes back to your project" })
 }
 
 /// Esc: the stage goes and the person's program is back
@@ -424,9 +482,12 @@ pub(crate) fn advance(app: &mut App, dt: f64) -> Option<Ended> {
         Some(why) => format!("! {why}. The show ended there; your project is as it was"),
         None => over_words(&name, seconds),
     };
-    match app.show.as_mut().filter(|s| failed.is_none() && s.live) {
+    match app.show.as_mut().filter(|s| s.live) {
         Some(s) => {
-            (s.stands, s.scene.words, s.scene.flash, s.scene.pressed) = (true, None, None, None);
+            (s.stands, s.scene.flash, s.scene.pressed) = (true, None, None);
+            // (the words of a stop stay with the picture)
+            s.stopped = failed.is_some();
+            s.scene.words = failed.as_ref().map(|why| Words { text: why.clone(), at: Spot::Top, left: f64::MAX });
             // (the person turns and zooms: the view glides on the window's clock again)
             crate::glide::on_window_clock(app);
             app.notice.clear();
@@ -466,6 +527,18 @@ impl Show {
                 self.scene.words = None;
             }
         }
+        // (the window the lesson needs: the script waits for it)
+        if let Some((size, waited)) = &mut self.need {
+            *waited += dt;
+            if app.size == *size {
+                self.need = None;
+            } else if *waited > 5.0 {
+                let (w, h) = *size;
+                return Some(Some(format!("the lesson did not start: it was made for a window of {w} x {h} and the system gives {} x {}", app.size.0, app.size.1)));
+            } else {
+                return None;
+            }
+        }
         let mut asked = false;
         // (what takes no time is done at once; the step ends where the window is to paint)
         for _ in 0..1000 {
@@ -475,6 +548,9 @@ impl Show {
                     return None;
                 }
                 if std::mem::take(&mut self.calling) {
+                    if std::mem::take(&mut self.testing) {
+                        return Some(Some(self.stopped_at("a refusal was wanted here (ui:expect_refusal) and none came")));
+                    }
                     self.script.answer_call(Ok(()));
                 }
                 if self.over {
@@ -491,19 +567,23 @@ impl Show {
                         app.show_short();
                         self.scene.line = line;
                         self.closing = false;
+                        self.step += 1;
                         self.acts.push_back(Act::Wait(gn!(show.after_command)));
                     }
                     Wants::Call { name, a, line } => {
                         self.scene.line = line;
                         self.calling = true;
+                        self.step += 1;
+                        if !matches!(name.as_str(), "wait" | "pace" | "say" | "code" | "expect_refusal") {
+                            self.testing = std::mem::take(&mut self.wanted);
+                        }
                         if !matches!(name.as_str(), "wait" | "pace") {
                             self.closing = name == "say";
                         }
                         match calls::acts(app, &name, &a) {
                             Ok(all) => self.acts = all,
                             Err(e) => {
-                                self.calling = false;
-                                self.script.answer_call(Err(e));
+                                self.refused(e);
                                 asked = false;
                             }
                         }
@@ -520,7 +600,7 @@ impl Show {
                     }
                     Wants::Failed(line, why) => {
                         self.scene.line = line;
-                        return Some(Some(why));
+                        return Some(Some(self.stopped_at(&why)));
                     }
                 }
                 self.spent = 0.0;
@@ -541,16 +621,26 @@ impl Show {
                 Ok(true) => continue,
                 Ok(false) => return None,
                 Err(e) => {
-                    // the call is refused: the script gets the words as an error at its line
-                    self.acts.clear();
-                    self.calling = false;
-                    self.script.answer_call(Err(e));
+                    self.refused(e);
                     self.spent = 0.0;
                     return None;
                 }
             }
         }
         None
+    }
+}
+
+impl Show {
+    fn stopped_at(&self, why: &str) -> String {
+        format!("the lesson stopped at step {}: {why}", self.step.max(1))
+    }
+
+    // a call is refused: the script gets the words as an error at its line; a refusal that was wanted is swallowed
+    fn refused(&mut self, why: String) {
+        self.acts.clear();
+        self.calling = false;
+        self.script.answer_call(if std::mem::take(&mut self.testing) { Ok(()) } else { Err(why) });
     }
 }
 
@@ -641,3 +731,6 @@ mod tests;
 #[cfg(test)]
 #[path = "show2_tests.rs"]
 mod tests_of_the_stage;
+#[cfg(test)]
+#[path = "show3_tests.rs"]
+mod tests_of_every_window;

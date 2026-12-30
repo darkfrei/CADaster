@@ -2,6 +2,41 @@
 
 All notable changes to CADaster, newest version first. Russian version: [CHANGELOG.ru.md](CHANGELOG.ru.md).
 
+## 0.0.131
+
+A lesson plays right in every window. The owner on lesson 2.42: "it played wrongly! I think my window is 1600 by 1200", and: "why
+does the theatre try to set the orthographic view so often?"
+
+### Added
+- **A lesson names what it clicks**: `ui:click{ button = "Take away" }`, `{ tab = "Centre" }`, `{ field = "Radius" }`,
+  `{ line = "edge 12" }`, `{ row = "Part.1" }`, `{ face = 3, part = "Part.1" }`, `{ edge = 12 }`, `{ point = {x, y, z} }`,
+  `{ at = {u, v} }`, `ui:hold{ handle = "Height" }`, `ui:drag{ frame = {"Part.1", "Part.2"} }`. The same names work typed:
+  `click`, `hover`, `where`. A wrong name is refused with what is open.
+- `ui:window{ W, H }` at the head of a lesson that clicks pixels: the window it was made for.
+- `ui:expect_refusal()` before a step that is meant to be refused.
+- `ui:turn{ straight = true }`: the view straight at the open sketch.
+
+### Changed
+- **A lesson that clicks pixels is played in the window it was made for** (1920 x 1080 when it does not say): the window takes
+  that size and gets its old size back after Esc. On a screen that cannot give the size the lesson is not started and says why.
+  Before, such a lesson clicked beside its buttons in another window and went on.
+- **A step that does not do what it says stops the lesson**: "the lesson stopped at step N: ..." stays over the picture until
+  Esc; `theatre` ends with exit code 1. Before, the lesson went on and saved another part.
+- On a stage a new sketch does not turn the view (`sketch.look_at_new` off).
+
+### Known
+- The 62 lessons of course 2 (handed to the owner, not in this repository) were rewritten with names: all of them give the
+  same parts as before in a window of 1600 x 1200 and of 1920 x 1080. 47 ask for no window of one size; 15 still click pixels
+  where nothing has a name yet and take a window of 1920 x 1080 for themselves (a screen smaller than that does not play
+  them). At 1280 x 800 about 19 of the 47 stop with "the point is not seen": the panels have a fixed width and the model
+  becomes small; none saves another part.
+- Three lessons were wrong all along and nobody saw it: 2.30 (a double click behind a stud), 2.52 (its refusal on purpose,
+  now with `ui:expect_refusal()`), 2.50 and 2.51 (a pixel that never hit its button). Two more (2.54, 2.62) drew in a view
+  that a new sketch used to turn: they say `ui:turn{ straight = true }` now. All repaired in the rewritten set.
+- No names yet: the other boxes of the add-on panels, the arrows of Move and of sketch pieces, the settings window, the
+  lists of tables, the Code panel, the small steppers.
+- Not seen in a real window: the window growing on a large screen and its old size after Esc, the words of a stop.
+
 ## 0.0.130
 
 Sizes by the mouse, and a typed number counts only when it is confirmed. The owner: "yes, all three: graphic input is simply

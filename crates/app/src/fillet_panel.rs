@@ -10,6 +10,7 @@
 use crate::app::{App, Mode, Sel, Tool};
 use crate::doc::short;
 use crate::fillet::{EdgeRow, Legs};
+use crate::named::{Kind as Name, Named};
 use crate::panels::{self, Panel};
 use crate::view::Canvas;
 
@@ -61,6 +62,8 @@ pub(crate) static PANEL: Panel = Panel {
     },
     wheel: App::fillet_wheel,
     paint: App::fillet_paint,
+    named: App::fillet_named,
+    reveal: App::edge_reveal,
     // the edges of the list belong to the body before this command
     ran: |app, cmd| {
         if !matches!(cmd.split_whitespace().next(), Some("edges" | "list" | "regions" | "measure")) {
@@ -298,6 +301,58 @@ impl App {
     }
 
     /// the ticked edges over the picture, and the panel
+    fn fillet_named(&self) -> Vec<Named> {
+        let Some(f) = self.rounding() else { return vec![] };
+        let (x, y) = panels::corner(self);
+        let mut all = vec![Named::new(Name::Field, "Radius", (x + 70.0, y + 31.0, 100.0, 22.0))];
+        if f.step.is_some() {
+            all.push(Named::new(Name::Button, "Remove", Self::fillet_remove_box(x, y)));
+        }
+        all.extend(self.edge_lines(f, x, y + HEAD, self.fillet_size().0));
+        all
+    }
+
+    fn chamfer_named(&self) -> Vec<Named> {
+        let Some((f, cut)) = self.rounding().and_then(|f| Some((f, f.cut.as_ref()?))) else { return vec![] };
+        let (x, y) = panels::corner(self);
+        let mut all = vec![];
+        for (spot, b) in self.chamfer_boxes() {
+            all.push(match spot {
+                CutSpot::Kind(k) => Named::new(Name::Tab, KINDS[k].1, b),
+                CutSpot::First => Named::new(Name::Field, "Size", b),
+                CutSpot::Second => Named::new(Name::Field, if cut.kind == Kind::Angle { "Angle" } else { "Size 2" }, b),
+                CutSpot::Flip => Named::new(Name::Button, "Flip", b),
+                CutSpot::Chain => Named::new(Name::Button, "Chain", b),
+                CutSpot::Remove => Named::new(Name::Button, "Remove", b),
+                _ => continue,
+            });
+        }
+        all.extend(self.edge_lines(f, x, y + CHAMFER_HEAD, self.chamfer_size().0));
+        all
+    }
+
+    // the lines of the list of edges: "edge 12", also those that are scrolled out
+    fn edge_lines(&self, f: &Filleting, x: f64, top: f64, vis: usize) -> Vec<Named> {
+        let tall = gn!(panel.list_row);
+        f.rows.iter().enumerate().map(|(k, r)| {
+            let seen = k >= f.scroll && k < f.scroll + vis;
+            let y = top + if seen { (k - f.scroll) as f64 * tall } else { 0.0 };
+            let mut n = Named::new(Name::Line, format!("edge {}", r.id), (x + 20.0, y, 120.0, tall));
+            n.hidden = (!seen).then_some(k);
+            n
+        }).collect()
+    }
+
+    fn edge_reveal(&mut self, k: usize) {
+        if let Some(f) = self.rounding_mut() {
+            f.scroll = k.min(f.rows.len().saturating_sub(1));
+        }
+        let vis = if self.rounding().is_some_and(|f| f.cut.is_some()) { self.chamfer_size().0 } else { self.fillet_size().0 };
+        if let Some(f) = self.rounding_mut() {
+            f.scroll = f.scroll.min(f.rows.len().saturating_sub(vis));
+        }
+    }
+
     fn fillet_paint(&self, c: &mut Canvas) {
         let Some(f) = self.rounding() else { return };
         let (w, h) = self.size;
@@ -424,6 +479,8 @@ pub(crate) static CHAMFER: Panel = Panel {
     press: App::chamfer_press,
     wheel: App::chamfer_wheel,
     paint: App::chamfer_paint,
+    named: App::chamfer_named,
+    reveal: App::edge_reveal,
     // over the panel nothing of the view lights up; the edges belong to the body before this command
     moved: PANEL.moved,
     ran: PANEL.ran,

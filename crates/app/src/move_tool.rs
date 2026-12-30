@@ -11,6 +11,7 @@
 use crate::app::{App, Mode, Tool};
 use crate::doc::short;
 use crate::project::Pose;
+use crate::named::{Kind as Name, Named};
 use crate::panels::{self, Panel};
 use crate::view::{Canvas, CHAR_W};
 
@@ -55,6 +56,7 @@ pub(crate) static PANEL: Panel = Panel {
         true
     },
     paint: App::move_panel_paint,
+    named: App::move_named,
     ..Panel::NONE
 };
 
@@ -518,6 +520,21 @@ impl App {
             v.push((x + 10.0, y + 92.0, 230.0, 22.0, "points"));
         }
         v
+    }
+
+    fn move_named(&self) -> Vec<Named> {
+        let pieces = self.move_pieces().is_some();
+        self.move_boxes().into_iter().filter_map(|(x, y, w, h, what)| {
+            let b = (x, y, w, h);
+            Some(match FIELDS.iter().position(|f| *f == what) {
+                Some(k) if pieces => Named::new(Name::Field, format!("Along {}", ["X", "Y"][k.min(1)]), b),
+                Some(k) if k < 3 => Named::new(Name::Field, format!("Along {}", AXES[k]), b),
+                Some(k) => Named::new(Name::Field, format!("Around {}", AXES[k - 3]), b),
+                None if what == "snap" => Named::new(Name::Button, "Snap", b),
+                None if what == "points" => Named::new(Name::Button, "2 points", b),
+                None => return None,
+            })
+        }).collect()
     }
 
     /// the handle of the tool under the mouse

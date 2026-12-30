@@ -8,6 +8,7 @@
 use super::{App, Pull};
 use crate::doc::{short, Op};
 use crate::model::How;
+use crate::named::{Kind as Name, Named};
 use crate::panels::{self, Panel};
 use crate::view::Canvas;
 
@@ -93,6 +94,8 @@ pub(crate) static PANEL: Panel = Panel {
         app.lean_block_paint(c);
         app.take_paint(c);
     },
+    named: App::pull_named,
+    reveal: |app, k| app.pui.take_top = k,
     ..Panel::NONE
 };
 
@@ -405,9 +408,6 @@ impl App {
         if self.pull_arrow().is_some() {
             self.step_paint(c, "model.drag_round_mm", x, y + self.pull_tall() - crate::arrow_value::STEP_ROW - 2.0);
         }
-        // (with no sketch open the first body of a part has nothing to be added to; a sketch on a face makes no new part)
-        let (open, tied) = (self.project.sketch_open(), self.project.tied(self.project.open).is_some());
-        let can = !self.project.pull_wants().is_empty() && open;
         for (bx, by, bw, bh, what) in self.pull_boxes_now() {
             let (label, on, off) = match what {
                 "minus" | "sminus" | "bminus" | "aminus" | "wminus" | "pminus" | "nminus" => {
@@ -422,17 +422,10 @@ impl App {
                     self.recall(c, (bx, by, bw, bh), self.pull_last(what));
                     continue;
                 }
-                "along" | "against" | "two" | "whole" | "each" => {
-                    let k = crate::pull_ways::WAYS.iter().position(|w| w.1 == what).unwrap_or(0);
-                    (crate::pull_ways::WAYS[k].0, p.way() == k, false)
-                }
-                "new" if p.how == How::Turn => ("New", p.op == Op::New, !first),
-                "add" | "cut" if p.how == How::Turn => (if what == "add" { "Add" } else { "Cut" }, p.op.word() == what, self.pull_onto().is_none() || p.screw[1] != 0.0),
-                "through" => ("Through", self.pui.proposal.through.is_some(), !can && !tied),
-                "new" => ("New part", p.op == Op::New, !can || tied),
-                "add" => ("Add", p.op != Op::Cut, false),
-                "cut" => ("Take away", p.op == Op::Cut, first && !can),
-                _ => continue,
+                _ => match self.pull_box_words(p, what) {
+                    Some(w) => w,
+                    None => continue,
+                },
             };
             // a switch: a box with a mark in it, and its name
             if p.how == How::Pull && matches!(what, "new" | "through") {
@@ -447,6 +440,77 @@ impl App {
                 c.rect(bx + r, by + bh - 3.0, bw - 2.0 * r, 2.0, col(if what == "cut" { "handle_cut" } else { "handle_add" }));
             }
         }
+    }
+
+    /// a button of the panel Extrude or Revolve: its words, is it on, is it dimmed
+    fn pull_box_words(&self, p: Pull, what: &str) -> Option<(&'static str, bool, bool)> {
+        // (with no sketch open the first body of a part has nothing to be added to; a sketch on a face makes no new part)
+        let (open, tied) = (self.project.sketch_open(), self.project.tied(self.project.open).is_some());
+        let can = !self.project.pull_wants().is_empty() && open;
+        let first = self.pull_first();
+        Some(match what {
+            "along" | "against" | "two" | "whole" | "each" => {
+                let k = crate::pull_ways::WAYS.iter().position(|w| w.1 == what).unwrap_or(0);
+                (crate::pull_ways::WAYS[k].0, p.way() == k, false)
+            }
+            "new" if p.how == How::Turn => ("New", p.op == Op::New, !first),
+            "add" | "cut" if p.how == How::Turn => (if what == "add" { "Add" } else { "Cut" }, p.op.word() == what, self.pull_onto().is_none() || p.screw[1] != 0.0),
+            "through" => ("Through", self.pui.proposal.through.is_some(), !can && !tied),
+            "new" => ("New part", p.op == Op::New, !can || tied),
+            "add" => ("Add", p.op != Op::Cut, false),
+            "cut" => ("Take away", p.op == Op::Cut, first && !can),
+            _ => return None,
+        })
+    }
+
+    fn pull_named(&self) -> Vec<Named> {
+        let Some(p) = self.pull() else { return vec![] };
+        let (x, y) = panels::corner(self);
+        let mut all = vec![];
+        for (name, top) in self.pull_fields_all() {
+            let label = match name {
+                "height" => "Height",
+                "shift" => "Shift",
+                "back" => "Back",
+                "angle" => "Angle",
+                "twist" => "Twist",
+                "pitch" => "Pitch",
+                "turns" => "Turns",
+                "lean" => "Lean",
+                "reach" => "Reach",
+                "length" => "Length",
+                _ => "Thickness",
+            };
+            if p.how != How::Sheet || name == "length" {
+                let top = if name == "length" { 86.0 } else { top };
+                all.push(Named::new(Name::Field, label, Self::step_field(x, y + top, 104.0)));
+            }
+        }
+        for (bx, by, bw, bh, what) in self.pull_boxes_now() {
+            let b = (bx, by, bw, bh);
+            match what {
+                "material" => all.push(Named::new(Name::Field, "Material", b)),
+                "thickness" => all.push(Named::new(Name::Field, "Thickness", b)),
+                "side" => all.push(Named::new(Name::Button, "Side", b)),
+                _ => {
+                    if let Some((label, _, off)) = self.pull_box_words(p, what) {
+                        let mut n = Named::new(Name::Button, label, b);
+                        n.off = off.then_some("it is dimmed now");
+                        all.push(n);
+                    }
+                }
+            }
+        }
+        for (bx, by, bw, bh, what) in self.lean_boxes() {
+            let b = (bx, by, bw, bh);
+            match what {
+                "lpick" => all.push(Named::new(Name::Button, "Lean of single sides", b)),
+                "lnone" => all.push(Named::new(Name::Button, "by the angle", b)),
+                _ => {}
+            }
+        }
+        all.extend(self.take_named());
+        all
     }
 
     // the sheet panel: material and thickness from the library, length of a profile, side

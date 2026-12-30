@@ -423,8 +423,8 @@ impl App {
     pub(crate) fn window_title(&self) -> String {
         let program = concat!("CADaster ", env!("CARGO_PKG_VERSION"));
         // (over the last picture of a show nothing is written: how to leave it stands here)
-        if crate::show::stands(self) {
-            return format!("{program} - the lesson has ended: Esc goes back to your project");
+        if let Some(words) = crate::show::title_words(self) {
+            return format!("{program} - {words}");
         }
         match (&self.project_name, self.has_unsaved_work()) {
             (Some(name), false) => format!("{program} - {name}"),

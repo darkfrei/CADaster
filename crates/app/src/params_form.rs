@@ -7,6 +7,7 @@
 //!
 //! The values are changed with commands only: `param:set { name = value }` and `param:reset`. Either runs the code again. After work by
 //! hand the command asks once: it is said again to run, and only then the result of the code takes the place of the project.
+use crate::named::{Kind as Name, Named};
 use crate::app::App;
 use crate::code::{held, Shown};
 use crate::letters::{fit_dots, fit_dots_bold, lines, lines_most, tail, wide};
@@ -340,6 +341,37 @@ impl App {
         match self.home.is_some() || self.building_keeps() {
             true => " (project-old.cadaster keeps it).",
             false => ", and no project file is written in this run: it is lost.",
+        }
+    }
+
+    /// the form of a generator by the names of its parameters; None: the panel shows no such form
+    pub(crate) fn params_named(&self) -> Option<Vec<Named>> {
+        let l = self.params_laid()?;
+        let params = self.code_form()?;
+        let mut all = vec![];
+        for (k, p) in params.iter().enumerate() {
+            match l.rows.iter().find(|r| r.p.name == p.name) {
+                Some(r) => {
+                    all.push(Named::new(Name::Field, p.name.clone(), r.field));
+                    if let Some(b) = r.list.filter(|b| *b != r.field) {
+                        all.push(Named::new(Name::Button, format!("{} list", p.name), b));
+                    }
+                }
+                None => {
+                    let mut n = Named::new(Name::Field, p.name.clone(), (l.x, l.y, 1.0, 1.0));
+                    n.hidden = Some(k);
+                    all.push(n);
+                }
+            }
+        }
+        all.push(Named::new(Name::Button, "All values as in the code", l.reset));
+        Some(all)
+    }
+
+    /// the row of parameter k comes into sight
+    pub(crate) fn params_reveal(&mut self, k: usize) {
+        if self.params_shown() {
+            held(&self.code).form.top = k;
         }
     }
 

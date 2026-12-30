@@ -664,6 +664,13 @@ and what you did that was not needed.
   gui_numbers.rs.
 - Settings files keep the starting values they were written with. A new starting colour or number reaches nobody without a migration (`old_default`, `GONE`): say in the brief of a work that changes starting values that it must write one.
 - About 40 files drew boxes of their own before this work: draw through plates.rs only, so that the next change of the look is one file.
+- A sketch after a pull: the command `extrude` in a script leaves its sketch open; the same pull in the window closes it. A test or a lesson that goes on drawing must say which sketch is open.
+- Keys of the sketch tools: the key a person presses and the letter a test sends are not always the same (Parallel is K in the window, the tests send the inner 'q'). Look the key up in the ribbon's table before you press it under Xvfb.
+- The tabs of the direct ribbon have a width limit: a new button there must be of the size of an icon.
+- A script given by `--open` must end in `.cdf` or `.cdc`; faces light up under the mouse only in the model mode (click a face once, or leave the sketch).
+- Number fields take their keys in several places: the pull (`pull_enter`, `pull_tab`), Move (`move_typed`), a drawing (`draw_typed`, `draw_put`), the forms (`form_command`), Hole and Array panels (the hooks `Panel::confirm` and `Panel::revert`), and the buffer of all of them is typed_entry.rs. Tests that want the picture at every key set `fields.apply each_key`.
+- The check of a version holds the compiler for about an hour (tools/work/release.sh); the lead says when. A build that waits then is not broken. After a build that was cut off, a link can fail with undefined symbols: build once with `CARGO_INCREMENTAL=0`.
+- A scene for a picture: since 0.0.126 the program starts empty (`files.start_with`); a copy older than that opens the last project again, so build the scene with a scratch settings folder there.
 
 ## Tools for a work (since 2026-12-28)
 

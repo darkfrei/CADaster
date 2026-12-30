@@ -20,9 +20,15 @@ impl App {
     }
 
     pub(crate) fn show_paint(&self, c: &mut Canvas) {
-        // (the last picture that stands is the part alone: no cursor, no line of the script)
-        let Some(show) = self.show.as_ref().filter(|s| !s.stands) else { return };
+        let Some(show) = &self.show else { return };
         let s = &show.scene;
+        // (the last picture that stands is the part alone: no cursor, no line of the script; the words of a stop stay)
+        if show.stands {
+            if let Some(w) = &s.words {
+                self.show_words(c, &w.text, w.at, s.cursor);
+            }
+            return;
+        }
         self.show_line(c, s);
         // (a press on something that is no button of the ribbon: a light over it)
         if let Some((r, _)) = s.pressed.filter(|(r, _)| r[1] + r[3] > self.ribbon_drawn_h() || r[1] < self.strip_h()) {

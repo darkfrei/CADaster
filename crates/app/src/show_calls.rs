@@ -10,7 +10,7 @@ use std::collections::VecDeque;
 mod turn;
 
 /// the calls there are
-const CALLS: &[&str] = &["tab", "press", "move", "click", "hold", "release", "drag", "wheel", "type", "key", "wait", "say", "pace", "code", "turn"];
+const CALLS: &[&str] = &["tab", "press", "move", "click", "hold", "release", "drag", "wheel", "type", "key", "wait", "say", "pace", "code", "turn", "window", "expect_refusal"];
 
 /// one small thing of a call
 pub(crate) enum Act {
@@ -31,6 +31,14 @@ pub(crate) enum Act {
     Say(Words),
     Pace(f64),
     Code(Seen),
+    /// the last target was a point of the model: something must be there to be clicked
+    There([f64; 3]),
+    /// the view is turned straight at the open sketch
+    Straight,
+    /// the next step of the lesson must be refused
+    Wanted,
+    /// a frame is dragged round these rows of the tree with this button
+    Frame(Vec<String>, &'static str),
     /// a point of the sketch is taken as it is, not to the grid
     Hold(bool),
     Wait(f64),
@@ -101,7 +109,20 @@ fn place(v: &Value) -> Result<Option<Place>, String> {
     };
     let (tab, group) = (text_field(t, "tab")?, text_field(t, "group")?);
     let line = text_field(t, "line")?;
-    Ok(Some(if let Some(label) = text_field(t, "button")? {
+    let part = text_field(t, "part")?;
+    let numbered = |k: &str| -> Result<Option<usize>, String> {
+        match field(t, k) {
+            Value::Nil => Ok(None),
+            v => number(&v).filter(|n| *n >= 0.0 && n.fract() == 0.0).map(|n| Some(n as usize)).ok_or_else(|| format!("ui: {k} is a whole number, as the program lists them")),
+        }
+    };
+    Ok(Some(if let Some(n) = numbered("face")? {
+        Place::Face(n as u32, part)
+    } else if let Some(n) = numbered("edge")? {
+        Place::Edge(n as u32, part)
+    } else if let Some(h) = text_field(t, "handle")? {
+        Place::Handle(h)
+    } else if let Some(label) = text_field(t, "button")? {
         Place::Button { tab, group, label }
     } else if let Some(l) = line {
         Place::Line(l)
@@ -156,7 +177,6 @@ fn click_acts(button: &'static str, double: bool, lit: Option<[f64; 4]>) -> Vec<
 
 /// what a call of `ui` is made of
 pub(super) fn acts(app: &App, name: &str, a: &Value) -> Result<VecDeque<Act>, String> {
-    let _ = app;
     let mut v: Vec<Act> = vec![];
     let need = |what: &str| format!("ui:{name}: {what}");
     match name {
@@ -216,6 +236,13 @@ pub(super) fn acts(app: &App, name: &str, a: &Value) -> Result<VecDeque<Act>, St
                 v.extend([Act::Hold(matches!(at, Place::Sketch(..))), Act::Go(Target::Stay(at))]);
             }
             v.extend([Act::LetGo, Act::Hold(false), Act::Wait(gn!(show.after_press))]);
+        }
+        "drag" if matches!(a, Value::Table(t) if !field(t, "frame").is_nil()) => {
+            let want = || need("ui:drag{ frame = {\"Part.1\", \"Part.2\"} }: the rows of the parts the frame takes");
+            let Value::Table(t) = a else { return Err(want()) };
+            let Value::Table(rows) = field(t, "frame") else { return Err(want()) };
+            let rows: Vec<String> = rows.sequence_values::<String>().collect::<Result<_, _>>().map_err(|_| want())?;
+            v.push(Act::Frame(rows, mouse(a)?));
         }
         "drag" => {
             let want = || need("ui:drag{from = {at = {0, 0}}, to = {at = {10, 0}}, mouse = \"middle\"}");
@@ -292,6 +319,17 @@ pub(super) fn acts(app: &App, name: &str, a: &Value) -> Result<VecDeque<Act>, St
                 v.push(Act::Wait(seconds));
             }
         }
+        "turn" if matches!(a, Value::Table(t) if field(t, "straight").as_boolean() == Some(true)) => v.extend([Act::Straight, Act::Wait(gn!(show.after_press))]),
+        // (the size was seen to before the first step: show.rs made_for)
+        "window" => {
+            let [w, h] = numbers(a, ["width", "height"])?;
+            if (w as usize, h as usize) != app.size {
+                return Err(need(&format!("the lesson needs a window of {w} x {h}, this one is {} x {}; write ui:window with plain numbers at the head of the lesson", app.size.0, app.size.1)));
+            }
+        }
+        // (a block handed to it would never run)
+        "expect_refusal" if !matches!(a, Value::Nil) => return Err(need("it takes nothing: write it on a line of its own before the step that is to be refused")),
+        "expect_refusal" => v.push(Act::Wanted),
         "turn" => {
             let (right, up) = turn::degrees(a)?;
             v.extend([Act::Go(Target::Stay(Place::Empty)), Act::Wait(gn!(show.before_press)), Act::TurnDown(right, up), Act::Wait(gn!(show.after_press))]);
@@ -321,8 +359,44 @@ fn flash(show: &mut Show, words: &str, kind: char) {
     show.scene.flash = Some(Flash { words: words.to_string(), kind, age: 0.0, at: show.scene.cursor });
 }
 
-/// the first act gets `passed` seconds. Ok(true): it is done and the next may come at once
+// a click at a point of the model with nothing there does not do what it says
+fn there(app: &App, q: [f64; 3], x: f64, y: f64) -> Result<(), String> {
+    if app.hidden_point(&q) {
+        return Err(crate::finder::hidden(&q));
+    }
+    if app.mode != crate::app::Mode::Model || app.tool != crate::app::Tool::Select {
+        return Ok(());
+    }
+    if app.rounding().is_some() {
+        return match app.hover_edge {
+            Some(_) => Ok(()),
+            None => Err(String::from("there is no edge at this point (name it: edge = <number>, part = \"name\", or line = \"edge <number>\")")),
+        };
+    }
+    let none = crate::panels::now(app).is_none() && app.pick_edge(x, y).is_none() && app.pick_front(x, y).is_none() && app.pick_piece(x, y) == crate::app::Sel::None && app.region_under(x, y).is_none();
+    match none {
+        true => Err(String::from("there is nothing at this point (a click on nothing is said with empty = true)")),
+        false => Ok(()),
+    }
+}
+
+/// the first act gets `passed` seconds. Ok(true): it is done and the next may come at once. A press or a key that the program
+/// answers with a refusal is a step that did not do what it says
 pub(super) fn step(show: &mut Show, app: &mut App, passed: f64) -> Result<bool, String> {
+    let presses = matches!(show.acts.front(), Some(Act::Up(_) | Act::LetGo | Act::Double | Act::Key(..) | Act::Letter(_)));
+    let was = presses.then(|| std::mem::take(&mut app.note));
+    let done = one(show, app, passed);
+    if let Some(was) = was {
+        match app.note.strip_prefix("! ") {
+            Some(why) if !why.contains("saved: ") => return Err(why.to_string()),
+            _ if app.note.is_empty() => app.note = was,
+            _ => {}
+        }
+    }
+    done
+}
+
+fn one(show: &mut Show, app: &mut App, passed: f64) -> Result<bool, String> {
     let Some(act) = show.acts.pop_front() else { return Ok(true) };
     let [cx, cy] = show.scene.cursor;
     match act {
@@ -362,16 +436,46 @@ pub(super) fn step(show: &mut Show, app: &mut App, passed: f64) -> Result<bool, 
                     show.acts.push_front(Act::Go(target.clone()));
                     show.acts.push_front(Act::Go(Target::Click(Place::Tab(tab), "left", false)));
                 }
+                Seek::Menu(of) => {
+                    let Place::Button { label: line, .. } = at_place else { return Err(String::from("ui: the menu does not open")) };
+                    let (line, button) = (line.clone(), then.map_or("left", |t| t.0));
+                    show.acts.push_front(Act::Go(Target::Click(Place::Line(line), button, false)));
+                    show.acts.push_front(Act::Go(Target::Click(of, "left", false)));
+                }
                 Seek::Here(f) => {
-                    if let Some((button, double)) = then {
+                    if let (Some(key), Some(_)) = (f.key, then) {
+                        let pressed = [Act::Wait(gn!(show.before_press)), Act::Key(key, String::from("of the button")), Act::Wait(gn!(show.after_press))];
+                        for a in f.lit.map(Act::Lit).into_iter().chain(pressed).collect::<Vec<_>>().into_iter().rev() {
+                            show.acts.push_front(a);
+                        }
+                    } else if let Some((button, double)) = then {
                         for a in click_acts(button, double, f.lit).into_iter().rev() {
                             show.acts.push_front(a);
+                        }
+                        if let Place::Point(q) = at_place {
+                            show.acts.push_front(Act::There(*q));
                         }
                     }
                     let far = (f.at[0] - cx).hypot(f.at[1] - cy);
                     let long = if far < 1.0 { 0.0 } else { (far / gn!(show.speed)).clamp(gn!(show.glide_least), gn!(show.glide_most)) };
                     show.acts.push_front(Act::Glide { from: [cx, cy], to: f.at, long });
                 }
+            }
+        }
+        Act::There(q) => there(app, q, cx, cy)?,
+        Act::Straight => {
+            if app.mode != crate::app::Mode::Sketch {
+                return Err(String::from("ui:turn{straight = true}: no sketch is open"));
+            }
+            let (f, was) = (app.sketch_frame(), app.view.clone());
+            app.view.look_at(&f);
+            app.glide_from(was, false);
+        }
+        Act::Wanted => show.wanted = true,
+        Act::Frame(rows, button) => {
+            let [a, b] = app.frame_places(&rows)?;
+            for act in [Act::Glide { from: [cx, cy], to: a, long: gn!(show.glide_least) }, Act::Wait(gn!(show.before_press)), Act::Down(button), Act::Glide { from: a, to: b, long: gn!(show.glide_most) }, Act::Up(button), Act::Wait(gn!(show.after_press))].into_iter().rev() {
+                show.acts.push_front(act);
             }
         }
         Act::Lit(r) => show.scene.pressed = Some((r, gn!(show.before_press) + gn!(show.press_seconds) + gn!(show.after_press))),

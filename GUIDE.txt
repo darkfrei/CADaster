@@ -1,4 +1,4 @@
-CADaster 0.0.130   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.131   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
@@ -39,6 +39,22 @@ I WANT TO ...                          -> READ
   write a project as code, parameters  -> New in 0.0.99 (CADaster Code)
   watch a lesson, record a video      -> New in 0.0.105 (a show)
   pictures of parts, an atlas          -> guides\pictures.md ; New in 0.0.96 (pictures)
+
+New in 0.0.131: a lesson plays right in every window
+  Names, not       A lesson names what it clicks, not where it lies: a button, a tab, a field or a line of the open panel
+  pixels           (ui:click{ button = "Take away" }, { field = "Radius" }, { tab = "Centre" }, { line = "edge 3" }), a row
+                   of the tree (row = "Part.1"), a face or an edge (face = 2, edge = 5, part = "Part.1"), a point of the
+                   model (point = {x, y, z}) or of the sketch (at = {u, v}), an arrow of Extrude
+                   (ui:hold{ handle = "Height" }). Such a lesson needs no window of one size. In a window much smaller
+                   than the one it was made in a place may lie under a panel: the lesson then stops and says so.
+  A lesson with    A lesson that clicks pixels (screen = {x, y}) says the window it was made for: ui:window{ 1920, 1080 }
+  pixels           (without the line: 1920 x 1080). The window takes that size for the lesson and its old size again after
+                   Esc. A screen that is too small for it does not play the lesson and says so.
+  A step that      A step that does not do what it says stops the lesson: a refused command, a name that is not there, a
+  fails            dimmed button, a point that is hidden. The words "the lesson stopped at step N: ..." stay until Esc.
+                   A lesson that wants a refusal says ui:expect_refusal() before that step.
+  The view         On a stage a new sketch does not turn the view (sketch.look_at_new off): what is pulled stays to be
+                   seen. ui:turn{ straight = true } looks straight at the open sketch where a lesson wants it.
 
 New in 0.0.130: sizes by the mouse, and a typed number counts only when it is confirmed
   Typing a number  The field shows what you type, the model waits. Enter or Tab confirms (so does a click into another field

@@ -234,6 +234,8 @@ mod curves;
 mod curve_tool;
 mod view;
 mod view_places;
+mod named;
+mod finder_places;
 mod glide;
 mod mends;
 mod clipboard;
@@ -370,6 +372,7 @@ impl ApplicationHandler for Win {
         if w.current_monitor().is_some_and(|s| s.size() == LogicalSize::new(w0, h0).to_physical::<u32>(w.scale_factor())) {
             w.set_fullscreen(Some(winit::window::Fullscreen::Borderless(None)));
         }
+        self.app.theatre.screen = w.current_monitor().map(|m| (m.size().width, m.size().height));
         let forced_soft = std::env::var("CADASTER_SOFT").is_ok();
         self.gpu = if forced_soft { None } else { gpu::Gpu::new(w.clone(), self.app.set.n("gpu.wait_for_screen") != 0.0, self.app.set.n("gpu.smooth_edges") as u32) };
         match &self.gpu {

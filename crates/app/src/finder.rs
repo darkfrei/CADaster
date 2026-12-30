@@ -3,12 +3,15 @@
 //! for the commands of scripts and tests: `where <name>`, `hover <name>`, `click|rclick|dclick <name>` (the forms with two
 //! numbers stay as they were). `move` is not one of them: `move row A to B` puts a row of the tree.
 use crate::app::{App, Mode};
+use crate::named::Kind as Name;
 
 #[derive(Clone)]
 pub(crate) enum Place {
     Screen(f64, f64),
     Tab(String),
     Button { tab: Option<String>, group: Option<String>, label: String },
+    /// the corner box of a group of a tab: its list
+    Corner { tab: String, group: String },
     /// the corner arrow of a button
     Arrow { tab: Option<String>, group: Option<String>, label: String },
     /// a line of the list that is open
@@ -20,6 +23,10 @@ pub(crate) enum Place {
     View,
     /// a place of the view where nothing is (view_places.rs)
     Empty,
+    /// a face or an edge of a part, an arrow of the panel Extrude (finder_places.rs)
+    Face(u32, Option<String>),
+    Edge(u32, Option<String>),
+    Handle(String),
 }
 
 /// what was found: the point, and the box that is drawn pressed
@@ -27,12 +34,16 @@ pub(crate) struct Found {
     pub at: [f64; 2],
     /// the box that is drawn pressed by a show
     pub lit: Option<[f64; 4]>,
+    /// a button that a narrow window does not show: its key does what a click would (at: its tab)
+    pub key: Option<char>,
 }
 
 pub(crate) enum Seek {
     Here(Found),
     /// first another tab has to be opened
     OtherTab(String),
+    /// first the corner menu of this button has to be opened: it has the line
+    Menu(Place),
 }
 
 fn tab_of(app: &App, name: &str) -> Result<usize, String> {
@@ -50,14 +61,21 @@ fn button_on(app: &App, tab: usize, group: Option<&str>, label: &str) -> Option<
 /// question (`where`) changes nothing and is refused
 pub(crate) fn seek(app: &mut App, place: &Place, may: bool) -> Result<Seek, String> {
     let (w, h) = (app.size.0 as f64, app.size.1 as f64);
-    let found = |at: [f64; 2], lit| Ok(Seek::Here(Found { at, lit }));
+    let found = |at: [f64; 2], lit| Ok(Seek::Here(Found { at, lit, key: None }));
     let middle = |b: [f64; 4]| [b[0] + b[2] / 2.0, b[1] + b[3] / 2.0];
     match place {
         Place::Screen(x, y) => found([*x, *y], None),
         Place::View => found([(app.tree_w() + w) / 2.0, (app.bar_h() + h) / 2.0], None),
         Place::Empty => found(app.empty_place()?, None),
+        Place::Face(n, part) => found(app.face_place(*n, part.as_deref())?, None),
+        Place::Edge(n, part) => found(app.edge_place(*n, part.as_deref())?, None),
+        Place::Handle(what) => found(app.handle_place(what)?, None),
         Place::Tab(name) => {
-            let k = tab_of(app, name)?;
+            // (a tab of the open panel first, then a tab of the ribbon)
+            if let Some(n) = app.named().into_iter().find(|n| n.kind == Name::Tab && n.is(name)) {
+                return found(middle(n.rect), Some(n.rect));
+            }
+            let k = tab_of(app, name).map_err(|e| format!("{e}; {}", app.open_words()))?;
             if !app.tab_in_view(k) {
                 if !may {
                     return Err(format!("the tab {name} is scrolled out of sight"));
@@ -67,8 +85,24 @@ pub(crate) fn seek(app: &mut App, place: &Place, may: bool) -> Result<Seek, Stri
             let lit = app.tab_rect(k);
             found(middle(lit), Some(lit))
         }
+        Place::Corner { tab, group } => {
+            let on = tab_of(app, tab)?;
+            if on != app.tab_now() || app.ribbon_drawn_h() <= app.strip_h() {
+                return Ok(Seek::OtherTab(tab.clone()));
+            }
+            let (_, spans) = app.ribbon_now();
+            let at = spans.iter().find(|s| &s.name == group).and_then(|s| crate::ribbon_layout::corner_box(s, &app.ribbon_geo())).map(|c| [c.0, c.1, c.2, c.3]).filter(|c| c[0] + c[2] <= w);
+            let lit = at.ok_or_else(|| format!("the list of the group {group} is outside the window: make it wider (size)"))?;
+            found(middle(lit), Some(lit))
+        }
         Place::Button { tab, group, label } | Place::Arrow { tab, group, label } => {
             let arrow = matches!(place, Place::Arrow { .. });
+            // (without tab and group: a button of the open panel first)
+            if !arrow && tab.is_none() && group.is_none() {
+                if let Some(n) = panel_thing(app, Name::Button, label, may)? {
+                    return found(middle(n), Some(n));
+                }
+            }
             let now = app.tab_now();
             let tabs = app.ribbon.layout.tabs.len();
             let on = match tab {
@@ -76,10 +110,16 @@ pub(crate) fn seek(app: &mut App, place: &Place, may: bool) -> Result<Seek, Stri
                 None => std::iter::once(now).chain(0..tabs).find(|&t| button_on(app, t, group.as_deref(), label).is_some()),
             };
             let Some(on) = on else {
+                // (a line of the corner menu of a button: Polygon)
+                if !arrow {
+                    if let Some(of) = in_menu(app, tab.as_deref(), group.as_deref(), label) {
+                        return Ok(Seek::Menu(of));
+                    }
+                }
                 // (the buttons of the tab that was named, else of the open one)
                 let of = tab.as_ref().and_then(|t| tab_of(app, t).ok()).unwrap_or(now);
                 let here: Vec<String> = app.ribbon.shown(app, of).iter().map(|r| r.label.clone()).filter(|l| !l.is_empty()).collect();
-                return Err(format!("there is no button {label}{}: on {} are {}", tab.as_ref().map_or(String::new(), |t| format!(" on the tab {t}")), if tab.is_some() { "it" } else { "the open tab" }, here.join(", ")));
+                return Err(format!("there is no button {label}{}: on {} are {}; {}", tab.as_ref().map_or(String::new(), |t| format!(" on the tab {t}")), if tab.is_some() { "it" } else { "the open tab" }, here.join(", "), app.open_words()));
             };
             if on != now || app.ribbon_drawn_h() <= app.strip_h() {
                 return Ok(Seek::OtherTab(app.ribbon.layout.tabs[on].clone()));
@@ -107,14 +147,25 @@ pub(crate) fn seek(app: &mut App, place: &Place, may: bool) -> Result<Seek, Stri
                 if !b.more && app.on_arrow(b, at[0], at[1]) { [b.x + 6.0, b.y + 6.0] } else { at }
             };
             if at[0] >= w {
-                return Err(format!("the button {label} is outside the window: make it wider (size)"));
+                if arrow {
+                    return Err(format!("the menu of the button {label} is outside the window: make it wider (size)"));
+                }
+                // (a narrow window cuts the ribbon off: the button is pressed by its key, the cursor stays on its tab)
+                let lit = app.tab_rect(on);
+                return Ok(Seek::Here(Found { at: middle(lit), lit: Some(lit), key: Some(b.key) }));
             }
             found(at, Some(lit))
         }
         Place::Line(line) => {
             let row_h = app.row_h();
             let menu = app.popup.as_ref().map(|p| p.kind == "ribbon_menu");
-            let Some(menu) = menu else { return Err(format!("line {line}: no list is open")) };
+            // (no list is open: a line of the list in the panel)
+            let Some(menu) = menu else {
+                return match panel_thing(app, Name::Line, line, may)? {
+                    Some(b) => found(middle(b), Some(b)),
+                    None => Err(format!("line {line}: no list is open and the panel has no such line; {}", app.open_words())),
+                };
+            };
             let same = |s: &str| s.trim().to_lowercase().starts_with(&line.to_lowercase());
             let names: Vec<String> = match menu {
                 true => app.ribbon_menu.iter().map(|e| e.label.clone()).collect(),
@@ -134,28 +185,12 @@ pub(crate) fn seek(app: &mut App, place: &Place, may: bool) -> Result<Seek, Stri
             let lit = [x, y + head + (k - top) as f64 * row_h, pw, row_h];
             found([x + (pw / 2.0).min(90.0), lit[1] + row_h / 2.0], Some(lit))
         }
-        Place::Field(name) => {
-            let same = |s: &str| s.eq_ignore_ascii_case(name);
-            let mut fields: Vec<(String, [f64; 4])> = app.hole_fields_seen().into_iter().map(|(n, b)| (n.to_string(), b)).collect();
-            if fields.is_empty() {
-                if let Some(f) = app.filling() {
-                    for (k, d) in f.tool.modes[f.mode].fields.iter().enumerate() {
-                        let b = app.form_box(k);
-                        fields.push((d.label.to_string(), [b.0, b.1, b.2, b.3]));
-                    }
-                }
-            }
-            if fields.is_empty() {
-                let drawing = !app.draw_fields().is_empty();
-                return Err(match drawing {
-                    true => format!("field {name}: the fields of a shape that is drawn follow the cursor; type at once, ui:key(\"tab\") goes to the next"),
-                    false => format!("field {name}: no panel with fields is open"),
-                });
-            }
-            let all: Vec<&str> = fields.iter().map(|f| f.0.as_str()).collect();
-            let b = fields.iter().find(|f| same(&f.0)).ok_or_else(|| format!("there is no field {name}: there are {}", all.join(", ")))?.1;
-            found(middle(b), Some(b))
-        }
+        Place::Field(name) => match panel_thing(app, Name::Field, name, may)? {
+            Some(b) => found(middle(b), Some(b)),
+            None if !app.draw_fields().is_empty() => Err(format!("field {name}: the fields of a shape that is drawn follow the cursor; type at once, ui:key(\"tab\") goes to the next")),
+            None if app.named().is_empty() => Err(format!("there is no field {name}: no panel with fields is open")),
+            None => Err(format!("there is no field {name}: {}", app.open_words())),
+        },
         Place::Row(name) => {
             let bare = name.trim_matches('"');
             let rows = app.rows();
@@ -194,12 +229,50 @@ pub(crate) fn seek(app: &mut App, place: &Place, may: bool) -> Result<Seek, Stri
     }
 }
 
+/// why a click at a point of the model that is behind a body is refused
+pub(crate) fn hidden(q: &[f64; 3]) -> String {
+    format!("the point ({}, {}, {}) is hidden behind a body in this view: turn the view first, or name a face or an edge", q[0], q[1], q[2])
+}
+
 fn in_view(app: &App, [x, y]: [f64; 2], what: &str) -> Result<(), String> {
-    let inside = x >= app.tree_w() && x < app.size.0 as f64 && y >= app.ribbon_drawn_h() && y < app.size.1 as f64;
-    match inside && !crate::panels::over(app, x, y) {
+    match app.in_sight([x, y]) {
         true => Ok(()),
         false => Err(format!("the {what} is not seen: it is outside the view or under a panel (ui:press(\"Fit\") first)")),
     }
+}
+
+// a thing of the open panel by its name, brought into sight when its list is scrolled away from it
+fn panel_thing(app: &mut App, kind: Name, name: &str, may: bool) -> Result<Option<[f64; 4]>, String> {
+    let pick = |app: &App| app.named().into_iter().find(|n| n.kind == kind && n.is(name));
+    let Some(mut n) = pick(app) else { return Ok(None) };
+    if let Some(k) = n.hidden {
+        if !may {
+            return Err(format!("{name}: it is scrolled out of sight"));
+        }
+        if let Some(p) = crate::panels::now(app) {
+            (p.reveal)(app, k);
+        }
+        n = pick(app).filter(|n| n.hidden.is_none()).ok_or_else(|| format!("{name}: it does not come into sight: the window is too small"))?;
+    }
+    match n.off {
+        Some(why) => Err(format!("{name} cannot be used now: {why}")),
+        None if n.rect[0] + n.rect[2] / 2.0 >= app.size.0 as f64 || n.rect[1] + n.rect[3] / 2.0 >= app.size.1 as f64 => Err(format!("{name} is outside the window: make it larger (size)")),
+        None => Ok(Some(n.rect)),
+    }
+}
+
+// the button whose corner menu has this line
+fn in_menu(app: &App, tab: Option<&str>, group: Option<&str>, line: &str) -> Option<Place> {
+    let same = |s: &str| s.trim().eq_ignore_ascii_case(line.trim());
+    let now = app.tab_now();
+    let tabs = app.ribbon.layout.tabs.len();
+    std::iter::once(now).chain(0..tabs).filter(|&t| tab.is_none_or(|n| app.ribbon.layout.tabs[t].eq_ignore_ascii_case(n))).find_map(|t| {
+        let tab = app.ribbon.layout.tabs[t].clone();
+        let shown = app.ribbon.shown(app, t);
+        let fits = |g: &str| group.is_none_or(|want| g.eq_ignore_ascii_case(want));
+        let button = shown.iter().find(|r| fits(&r.group) && r.menu.iter().any(|e| same(&e.label))).map(|r| Place::Arrow { tab: Some(tab.clone()), group: Some(r.group.clone()), label: r.label.clone() });
+        button.or_else(|| shown.iter().find(|r| fits(&r.group) && app.ribbon.group_lines(t, &r.group).iter().any(|e| same(&e.label))).map(|r| Place::Corner { tab: tab.clone(), group: r.group.clone() }))
+    })
 }
 
 // ---------------------------------------------------------------- names
@@ -269,6 +342,9 @@ fn go(app: &mut App, place: &Place) -> Result<[f64; 2], String> {
     for _ in 0..3 {
         match seek(app, place, true)? {
             Seek::Here(f) => {
+                if let Some(key) = f.key {
+                    app.key(key);
+                }
                 app.moved(f.at[0], f.at[1]);
                 return Ok(f.at);
             }
@@ -276,6 +352,11 @@ fn go(app: &mut App, place: &Place) -> Result<[f64; 2], String> {
                 let at = go(app, &Place::Tab(tab))?;
                 app.press(at[0], at[1], "left");
                 app.release("left");
+            }
+            Seek::Menu(of) => {
+                let Place::Button { label: line, .. } = place else { break };
+                press(app, &of, "click")?;
+                return go(app, &Place::Line(line.clone()));
             }
         }
     }
@@ -286,7 +367,11 @@ fn press(app: &mut App, place: &Place, what: &str) -> Result<(), String> {
     // a point of the sketch is taken as it is, not to the grid
     let held = app.hold;
     app.hold |= matches!(place, Place::Sketch(..));
-    let done = go(app, place).map(|at| match what {
+    let done = go(app, place).and_then(|at| match place {
+        Place::Point(q) if app.hidden_point(q) => Err(hidden(q)),
+        _ => Ok(at),
+    });
+    let done = done.map(|at| match what {
         "dclick" => app.double(at[0], at[1]),
         _ => {
             let b = if what == "rclick" { "right" } else { "left" };
@@ -350,6 +435,8 @@ fn named(app: &mut App, what: &str, words: &[String]) -> Result<(), String> {
             match seek(app, &place, false)? {
                 Seek::Here(f) => app.note = format!("{} {}", f.at[0].round(), f.at[1].round()),
                 Seek::OtherTab(tab) => return Err(format!("not shown: it is on the tab {tab}, which is not open")),
+                Seek::Menu(Place::Arrow { label, .. }) => return Err(format!("not shown: it is a line of the menu of {label}")),
+                Seek::Menu(_) => return Err(String::from("not shown: it is a line of a menu")),
             }
         }
         _ => match (place, line) {

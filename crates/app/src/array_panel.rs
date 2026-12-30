@@ -5,6 +5,7 @@
 // Tab goes from field to field, a click takes one; the ticks below switch single members off and on.
 use crate::app::{App, Mode, Tool};
 use crate::doc::short;
+use crate::named::{Kind as Name, Named};
 use crate::panels::{self, Panel};
 use crate::project::{Kind, Way};
 use crate::view::Canvas;
@@ -119,6 +120,12 @@ pub(crate) static PANEL: Panel = Panel {
     ran: |app, cmd| {
         if !matches!(cmd.split_whitespace().next(), Some("edges" | "list" | "regions" | "measure" | "select")) {
             app.panel.shut();
+        }
+    },
+    named: App::array_named,
+    reveal: |app, k| {
+        if let Some(s) = app.panel.get_mut::<Arraying>() {
+            s.scroll = k;
         }
     },
     ..Panel::NONE
@@ -321,6 +328,34 @@ impl App {
         let room = ((self.size.1 as f64 - self.bar_h() - 60.0 - s.head() - 8.0) / gn!(panel.list_row)).floor().clamp(2.0, gn!(panel.array_rows)) as usize;
         let vis = s.count().saturating_sub(1).min(room);
         (vis, s.head() + vis as f64 * gn!(panel.list_row) + 8.0)
+    }
+
+    fn array_named(&self) -> Vec<Named> {
+        let Some(s) = self.arraying() else { return vec![] };
+        let (x, y) = panels::corner(self);
+        let row = |k: usize| y + s.top() + k as f64 * gn!(panel.field_row);
+        let fields = s.shown().len();
+        let mut all = if s.change { vec![] } else { crate::named::tabs(x, y + 30.0, &NAMES) };
+        all.extend(s.shown().iter().enumerate().map(|(k, f)| Named::new(Name::Field, f.label, (x + 130.0, row(k), 110.0, 22.0))));
+        if matches!(s.kind, 1 | 2) {
+            all.extend(["X", "Y", "Z"].iter().enumerate().map(|(k, n)| Named::new(Name::Button, *n, (x + 130.0 + k as f64 * 34.0, row(fields), 30.0, 22.0))));
+        }
+        let wide = gn!(panel.width) - 18.0;
+        if matches!(s.kind, 0 | 1) {
+            all.push(Named::new(Name::Button, "numbers", (x + 8.0, row(fields + s.kind), wide, 22.0)));
+        }
+        if s.kind == 3 && !s.change {
+            all.push(Named::new(Name::Button, "turned", (x + 8.0, row(s.fields[3].len() + 1), wide, 22.0)));
+        }
+        let (vis, tall) = (self.array_size().0, gn!(panel.list_row));
+        for k in 0..s.count().saturating_sub(1) {
+            let seen = k >= s.scroll && k < s.scroll + vis;
+            let at = y + s.head() + if seen { (k - s.scroll) as f64 * tall } else { 0.0 };
+            let mut n = Named::new(Name::Line, format!("member {}", k + 2), (x + 8.0, at, 100.0, tall));
+            n.hidden = (!seen).then_some(k.min(s.count().saturating_sub(1).saturating_sub(vis)));
+            all.push(n);
+        }
+        all
     }
 
     fn array_spot(&self, sx: f64, sy: f64) -> Option<Spot> {

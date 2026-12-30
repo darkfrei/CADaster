@@ -84,6 +84,9 @@ pub(crate) struct Panel {
     pub paint: fn(&App, &mut Canvas),
     /// a command was carried out while the panel is open
     pub ran: fn(&mut App, &str),
+    /// its buttons, tabs, fields and lines by name (named.rs), and: bring a line that is scrolled out into sight
+    pub named: fn(&App) -> Vec<crate::named::Named>,
+    pub reveal: fn(&mut App, usize),
 }
 
 impl Panel {
@@ -112,6 +115,8 @@ impl Panel {
         wheel: |_, _| false,
         paint: |_, _| {},
         ran: |_, _| {},
+        named: |_| vec![],
+        reveal: |_, _| {},
     };
 
     fn is(&self, other: &Panel) -> bool {

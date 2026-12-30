@@ -8,6 +8,7 @@
 // Nothing here changes the model before OK. The thin lines in the view show the place, the size and the two distances.
 use crate::app::{App, Sel};
 use crate::doc::short;
+use crate::named::{Kind as Name, Named};
 use crate::panels::{self, Panel};
 use crate::project::{self, Kind, Mouth};
 use crate::view::Canvas;
@@ -164,6 +165,7 @@ pub(crate) static PANEL: Panel = Panel {
             app.panel.shut();
         }
     },
+    named: App::hole_named,
     ..Panel::NONE
 };
 
@@ -564,6 +566,23 @@ impl App {
             v.push((b.0, b.1, b.2, 22.0, Box4::Mouth(k)));
         }
         v
+    }
+
+    fn hole_named(&self) -> Vec<Named> {
+        let Some(h) = self.holing() else { return vec![] };
+        let fields = h.fields();
+        self.hole_boxes().into_iter().map(|(x, y, w, tall, what)| {
+            let (kind, name) = match what {
+                Box4::Kind(false) => (Name::Tab, "In this part"),
+                Box4::Kind(true) => (Name::Tab, "Into others"),
+                Box4::Through => (Name::Button, "Through"),
+                Box4::Tip => (Name::Button, "Tip 118 deg"),
+                Box4::Mouth(k) => (Name::Tab, MOUTHS[k]),
+                Box4::Off => (Name::Button, "No hole any more"),
+                Box4::Field(w) => (Name::Field, fields.iter().find(|f| f.0 == w).map_or("", |f| f.1)),
+            };
+            Named::new(kind, name, (x, y, w, tall))
+        }).collect()
     }
 
     fn hole_press(&mut self, sx: f64, sy: f64) -> bool {

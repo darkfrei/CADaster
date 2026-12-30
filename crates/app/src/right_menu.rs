@@ -319,7 +319,7 @@ impl App {
             crate::icons::draw_in(c, icon, r[0] + 10.0, r[1] + 3.0, 22.0, &pal);
             c.letters(r[0] as isize + 40, r[1] as isize + 6, name, self.col("text"));
         }
-        if let Some((top, about)) = tip {
+        if let Some((top, about)) = tip.filter(|_| self.show.is_none()) {
             let wide = crate::letters::wide(about).ceil() + 16.0;
             let x = if m.x + gn!(menu.right_width) + 6.0 + wide < self.size.0 as f64 { m.x + gn!(menu.right_width) + 6.0 } else { (m.x - wide - 6.0).max(4.0) };
             self.tip_box(c, x, top + 1.0, about, self.col("text"));

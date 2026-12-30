@@ -1,7 +1,7 @@
 use super::*;
 use crate::settings::Settings;
 
-const LESSON: &str = include_str!("../../../examples/code/shows/plate-with-four-holes.cdc");
+const LESSON: &str = include_str!("../../../shows/1_plate-with-four-holes.cdc");
 
 fn folder(name: &str) -> PathBuf {
     let d = std::env::temp_dir().join(format!("cadaster-show-{}-{name}", std::process::id()));
@@ -22,6 +22,12 @@ fn state(a: &App) -> String {
     format!("{:?}|{settings:?}|{}|{:?}|{:?}|{}|{:?}", a.project.recipe(), a.tab_now(), a.mode == crate::app::Mode::Sketch, a.view.shift, gn!(window.hints), a.size)
 }
 
+fn names(dir: &Path) -> Vec<String> {
+    let mut all: Vec<String> = std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+    all.sort();
+    all
+}
+
 fn write_script(dir: &Path, text: &str) -> PathBuf {
     let p = dir.join("lesson.cdc");
     std::fs::write(&p, text).unwrap();
@@ -39,11 +45,10 @@ fn the_lesson_plays_and_the_person_gets_the_program_back() {
     assert!((40.0..=65.0).contains(&seconds), "{said}");
     assert_eq!(state(&a), before);
     assert!(a.show.is_none() && jail().is_none());
-    // the project of the lesson was saved into the folder of the show, and nothing else lies beside the script
-    let mut names: Vec<String> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
-    names.sort();
-    assert_eq!(names, ["lesson-show", "lesson.cdc"]);
-    let saved = std::fs::read_to_string(dir.join("lesson-show/projects/plate-four-holes.cdf")).unwrap();
+    // the project of the lesson was saved into the folder outputs, and nothing else lies beside the script
+    assert_eq!(names(&dir), ["lesson.cdc", "outputs"]);
+    assert_eq!(names(&dir.join("outputs")), ["plate-four-holes.cdf"]);
+    let saved = std::fs::read_to_string(dir.join("outputs/plate-four-holes.cdf")).unwrap();
     assert_eq!(saved.matches("Hole").count() >= 4, true, "{saved}");
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -89,26 +94,39 @@ fn a_show_is_stopped_or_ended_by_a_refusal() {
 }
 
 #[test]
-fn a_show_writes_only_into_its_folder() {
+fn a_show_writes_only_into_outputs_and_the_folder_of_its_stage() {
     let dir = folder("jail");
-    let jailed = dir.join("x-show");
-    std::fs::create_dir_all(&jailed).unwrap();
+    let out = dir.join("outputs");
     assert_eq!(placed("/a/b").unwrap(), PathBuf::from("/a/b"));
-    JAIL.with(|j| *j.borrow_mut() = Some(jailed.clone()));
-    assert_eq!(placed("a/b.txt").unwrap(), jailed.join("a/b.txt"));
-    assert_eq!(placed(jailed.join("c.txt")).unwrap(), jailed.join("c.txt"));
-    for no in [dir.join("out.txt"), jailed.join("../out.txt"), PathBuf::from("../out.txt"), std::env::temp_dir()] {
+    let mut a = person();
+    start(&mut a, &write_script(&dir, "ui:wait(1)\n")).unwrap();
+    let home = jail().unwrap();
+    assert!(home.starts_with(std::env::temp_dir()) && !home.starts_with(&dir) && a.folder() == home);
+    for f in [crate::places::projects(&home), crate::places::parts(&home), crate::places::exports(&home)] {
+        assert_eq!(f, out);
+    }
+    assert!(crate::places::work(&home).starts_with(&home) && !out.exists());
+    assert_eq!(placed("a/b.txt").unwrap(), out.join("a/b.txt"));
+    assert_eq!(placed(out.join("c.txt")).unwrap(), out.join("c.txt"));
+    assert_eq!(placed(home.join("d.txt")).unwrap(), home.join("d.txt"));
+    for no in [dir.join("out.txt"), out.join("../out.txt"), PathBuf::from("../out.txt"), std::env::temp_dir()] {
         assert!(placed(&no).is_err(), "{}", no.display());
         assert!(write(&no, "x").is_err() && crate::keeping::write(&no, "x").is_err(), "{}", no.display());
     }
     #[cfg(unix)]
     {
-        std::os::unix::fs::symlink(&dir, jailed.join("way-out")).unwrap();
+        std::os::unix::fs::symlink(&dir, out.join("way-out")).unwrap();
         assert!(placed("way-out/out.txt").is_err());
     }
-    JAIL.with(|j| *j.borrow_mut() = None);
-    assert!(!dir.join("out.txt").exists());
+    stop(&mut a, "");
+    assert!(jail().is_none() && !home.exists() && !dir.join("out.txt").exists());
+    // outputs as a link, or a file, is refused before anything runs
+    let other = folder("jail-2");
+    std::fs::write(other.join("outputs"), "x").unwrap();
+    let e = start(&mut a, &write_script(&other, "ui:wait(1)\n")).unwrap_err();
+    assert!(e.contains("must be a folder") && a.show.is_none(), "{e}");
     let _ = std::fs::remove_dir_all(&dir);
+    let _ = std::fs::remove_dir_all(&other);
 }
 
 #[test]
@@ -157,6 +175,7 @@ fn a_view_that_a_show_changes_glides_in_the_time_of_the_show() {
         }
         // (0.3 seconds at a quarter of the pace)
         assert!(seen.len() as f64 * STEP > 0.8 && seen.len() as f64 * STEP < 1.7, "{line}: {} pictures on the way, {}", seen.len(), a.note);
+        stop(&mut a, "");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -106,7 +106,7 @@ impl App {
     }
 
     // where the panel stands, and how high it is
-    fn mirror_box(&self) -> Option<(f64, f64, f64)> {
+    pub(crate) fn mirror_box(&self) -> Option<(f64, f64, f64)> {
         if self.tool != Tool::Mirror || self.mode != Mode::Sketch || panels::now(self).is_some() {
             return None;
         }

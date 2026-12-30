@@ -1420,7 +1420,7 @@ impl App {
     }
 
     // the edge of a body near the mouse: the node of its part and the edge
-    fn pick_edge(&self, sx: f64, sy: f64) -> Option<(usize, usize)> {
+    pub(crate) fn pick_edge(&self, sx: f64, sy: f64) -> Option<(usize, usize)> {
         let (w, h) = self.size;
         let mut best = (self.set.n("mouse.edge_pixels"), None);
         for (i, node) in self.project.nodes.iter().enumerate() {

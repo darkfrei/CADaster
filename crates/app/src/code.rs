@@ -481,9 +481,9 @@ impl Engine<'_> {
             return Ok(());
         }
         let beside = self.frames.borrow().last().and_then(|f| f.path.parent().map(Path::to_path_buf)).unwrap_or_default();
-        // (a show reads beside itself and writes into its own folder, whatever code.write_anywhere says)
+        // (a show writes into the folder outputs beside itself and reads there first, then beside itself, whatever
+        // code.write_anywhere says)
         let reads = c.verb.starts_with("open");
-        let dir = self.stage.clone().filter(|_| !reads).unwrap_or(beside);
         for (k, _, n) in &mut c.fields.named {
             let Datum::Str(s) = &n.is else { continue };
             if k != "file" {
@@ -497,6 +497,7 @@ impl Engine<'_> {
             if is_code(s) && !reads {
                 return Err(format!("{s}: a .cdc is code, and what is written here is a project: .cdf or .cdg"));
             }
+            let dir = self.stage.as_ref().filter(|out| !reads || out.join(p).is_file()).unwrap_or(&beside);
             n.is = Datum::Str(dir.join(p).display().to_string());
         }
         Ok(())

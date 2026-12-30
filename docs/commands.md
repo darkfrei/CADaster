@@ -1364,6 +1364,19 @@ Lines of a `.cadaster-part` file that are new: `sketch origin .. x_axis .. y_axi
 Keys: a letter with Ctrl held does nothing but: Ctrl with the key of Undo (takes back), Ctrl+C, Ctrl+V; Ctrl+Y and Ctrl+Shift with the key
 of Undo say "there is no redo yet".
 
+## Changed in 0.0.122 (the theatre: one folder outputs, the last picture stays, the view turns by a word)
+
+| What | New |
+|---|---|
+| `ui:turn{ right = <degrees>, up = <degrees> }` | turns the view, -360 to 360 each, one of them may be left out: `ui:turn{ right = 40, up = -55 }` |
+| the place `empty` | `ui:click{ empty = true }`, `ui:move{ empty = true }`; typed: `click empty`, `hover empty`, `where empty`. A spot of the view with nothing there; refused when bodies and panels fill the view |
+| what a show saves or exports | goes into the folder `outputs` beside the lesson file, flat, replacing without a question; the note is `saved: <file name>` |
+| `file:open { file = .. }` in a show | reads from `outputs` first, then beside the lesson, then from `<name>-show\examples` |
+| the end of a show in the window | the last picture stays until Esc; `theatre` without a window ends as before |
+| setting `show.text_scale` | 1.4, 0.5 to 4: the size of the words of `ui:say` against the program's text. `set show.text_scale 1.8` |
+| setting `show.end_seconds` | 4, 0 to 600: the time the standard words of the end stand. It takes the place of the number `numbers.gui.show.end_seconds` |
+| Shell | a click on a face opens it whatever field is marked; faces selected when the tool opens are taken |
+
 ## Changed in 0.0.121 (no work is lost by New, and a save says little)
 
 No new command words, settings or keys.

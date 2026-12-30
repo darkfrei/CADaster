@@ -9,6 +9,9 @@ use crate::panels::{self, Panel};
 use crate::project;
 use crate::view::Canvas;
 
+#[path = "shell_faces.rs"]
+mod open_faces;
+
 /// what a field is and how it goes into the command
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Kind {
@@ -98,6 +101,8 @@ pub(crate) struct Filling {
     now: usize,
     /// the first digit replaces what stands in the field
     fresh: bool,
+    /// the panel itself marked a face field (shell_faces.rs): a number that is typed is not meant for it
+    own_mark: bool,
 }
 
 #[allow(dead_code)]
@@ -177,6 +182,7 @@ impl App {
             self.form_end();
             return;
         }
+        let selected = self.faces_selected();
         panels::leave(self);
         let values = tool.modes.iter().map(|m| m.fields.iter().map(|f| match f.kind {
             Kind::Num(v) | Kind::Need(v) | Kind::Raw(v) => v.to_string(),
@@ -186,7 +192,7 @@ impl App {
             Kind::Plane => self.plane_picked().unwrap_or_default(),
             _ => String::new(),
         }).collect()).collect();
-        panels::open(self, &PANEL, Filling { tool, mode, values, now: 0, fresh: true });
+        panels::open(self, &PANEL, Filling { tool, mode, values, now: 0, fresh: true, own_mark: false });
         // (the lines of a sketch that is drawn in stay what is clicked)
         if !tool.modes.iter().any(|m| m.fields.iter().any(|f| matches!(f.kind, Kind::Line | Kind::Circle | Kind::Helper | Kind::Flat))) {
             (self.mode, self.menu) = (Side::Model, None);
@@ -195,6 +201,7 @@ impl App {
         self.tool(Draw::Select);
         (self.sel, self.sel_more) = (sel, more);
         self.form_mode(mode);
+        self.faces_at_open(&selected);
     }
 
     /// opens a tool at one of its modes, both by name: the lines of corner menus and tests
@@ -408,9 +415,11 @@ impl App {
         let back = self.shift;
         let Some(f) = self.panel.get_mut::<Filling>() else { return false };
         let n = f.tool.modes[f.mode].fields.len();
+        f.number_typed(c);
         match c {
             '\n' | '\x1b' => return false,
             '\t' => {
+                f.own_mark = false;
                 if n > 0 {
                     (f.now, f.fresh) = (if back { (f.now + n - 1) % n } else { (f.now + 1) % n }, true);
                 }
@@ -457,7 +466,7 @@ impl App {
         if let Some(f) = self.panel.get_mut::<Filling>() {
             for (k, v) in v.iter().enumerate().take(f.values[f.mode].len()) {
                 f.values[f.mode][k] = v.clone();
-                (f.now, f.fresh) = (k, true);
+                (f.now, f.fresh, f.own_mark) = (k, true, false);
             }
         }
     }
@@ -499,7 +508,7 @@ impl App {
         let hit = (0..n).find(|k| sy >= self.form_box(*k).1 && sy < self.form_box(*k).1 + 22.0);
         let Some(k) = hit else { return true };
         let Some(f) = self.panel.get_mut::<Filling>() else { return true };
-        (f.now, f.fresh) = (k, true);
+        (f.now, f.fresh, f.own_mark) = (k, true, false);
         let v = &mut f.values[f.mode][k];
         match f.tool.modes[f.mode].fields[k].kind {
             Kind::Flag => *v = String::from(if v == "1" { "" } else { "1" }),
@@ -547,6 +556,11 @@ impl App {
             return false;
         }
         let body = if tree { None } else { self.pick_body_pub(sx, sy) };
+        // (a click on a face is taken by a tool with faces that stay open, whatever field is marked)
+        let (now, d) = match open_faces::next_face(fields, &f.values[mode]) {
+            Some(k) if body.is_some() && !matches!(d.kind, Kind::FaceToo) => (k, &fields[k]),
+            _ => (now, d),
+        };
         let found: Result<Vec<String>, &str> = match d.kind {
             Kind::Row(_) if tree => match self.tree_row(sy) {
                 Some(Some(n)) if sx >= 26.0 => Ok(vec![self.project.nodes[n].name.clone()]),
@@ -589,6 +603,7 @@ impl App {
             _ => return false,
         };
         match found {
+            Ok(mut v) if matches!(d.kind, Kind::FaceToo) => self.face_opened(now, v.remove(0)),
             Ok(v) => {
                 // a point fills all fields of its word, from the first one on
                 let from = fields.iter().position(|x| x.word == d.word && std::mem::discriminant(&x.kind) == std::mem::discriminant(&d.kind)).filter(|_| v.len() > 1).unwrap_or(now);

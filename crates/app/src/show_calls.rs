@@ -6,8 +6,11 @@ use crate::finder::{seek, Place, Seek};
 use mlua::{Table, Value};
 use std::collections::VecDeque;
 
+#[path = "show_turn.rs"]
+mod turn;
+
 /// the calls there are
-const CALLS: &[&str] = &["tab", "press", "move", "click", "hold", "release", "drag", "wheel", "type", "key", "wait", "say", "pace", "code"];
+const CALLS: &[&str] = &["tab", "press", "move", "click", "hold", "release", "drag", "wheel", "type", "key", "wait", "say", "pace", "code", "turn"];
 
 /// one small thing of a call
 pub(crate) enum Act {
@@ -31,6 +34,9 @@ pub(crate) enum Act {
     /// a point of the sketch is taken as it is, not to the grid
     Hold(bool),
     Wait(f64),
+    /// the turning button goes down, and the view is turned by so many degrees (show_turn.rs)
+    TurnDown(f64, f64),
+    Turning(Box<turn::Turning>),
 }
 
 impl Act {
@@ -111,6 +117,8 @@ fn place(v: &Value) -> Result<Option<Place>, String> {
     } else if !field(t, "screen").is_nil() {
         let [x, y] = numbers(&field(t, "screen"), ["x", "y"])?;
         Place::Screen(x, y)
+    } else if field(t, "empty").as_boolean() == Some(true) {
+        Place::Empty
     } else if field(t, "view").as_boolean() == Some(true) {
         Place::View
     } else if let Some(t) = tab {
@@ -284,6 +292,10 @@ pub(super) fn acts(app: &App, name: &str, a: &Value) -> Result<VecDeque<Act>, St
                 v.push(Act::Wait(seconds));
             }
         }
+        "turn" => {
+            let (right, up) = turn::degrees(a)?;
+            v.extend([Act::Go(Target::Stay(Place::Empty)), Act::Wait(gn!(show.before_press)), Act::TurnDown(right, up), Act::Wait(gn!(show.after_press))]);
+        }
         "pace" => v.push(Act::Pace(number(a).filter(|p| (0.25..=8.0).contains(p)).ok_or_else(|| need("ui:pace(1.5), from 0.25 to 8"))?)),
         "code" => v.push(Act::Code(match word(a).as_deref() {
             Some("line") => Seen::Line,
@@ -418,6 +430,11 @@ pub(super) fn step(show: &mut Show, app: &mut App, passed: f64) -> Result<bool, 
             crate::code::held(&app.code).ui.open = seen == Seen::Panel;
         }
         Act::Hold(on) => app.hold = on,
+        Act::TurnDown(right, up) => turn::down(show, app, right, up),
+        Act::Turning(t) => {
+            turn::turning(show, app, t, passed);
+            return Ok(false);
+        }
     }
     Ok(true)
 }

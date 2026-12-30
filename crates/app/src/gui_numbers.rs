@@ -162,7 +162,6 @@ table! {
         after_command = 0.5, "s", 0 .. 10, "a rest after a command of the show";
         say_least = 1.2, "s", 0 .. 20, "the words of ui:say stand at least so long";
         say_letter = 0.04, "s", 0 .. 1, "and so much longer for each letter";
-        end_seconds = 2.0, "s", 0 .. 30, "the last picture stands so long before your project comes back";
         words_width = 420.0, "px", 160 .. 1600, "the widest box of the words";
         line_width = 560.0, "px", 200 .. 1600, "the box with the line of the show that runs";
     }
@@ -206,8 +205,9 @@ pub(crate) const FILE: &str = "settings-numbers-gui.lua";
 /// what stands before area.name in the name of a number
 pub(crate) const PREFIX: &str = "numbers.gui.";
 
-/// numbers of the flat ribbon of up to 0.0.99 pre 3 (its look now: numbers.gui.look.*)
-const GONE: [&str; 4] = ["ribbon.caption", "ribbon.lit_mix", "ribbon.over_mix", "ribbon.edge_mix"];
+/// numbers of the flat ribbon of up to 0.0.99 pre 3 (its look now: numbers.gui.look.*), and the end of a show (now the
+/// setting show.end_seconds)
+const GONE: [&str; 5] = ["show.end_seconds", "ribbon.caption", "ribbon.lit_mix", "ribbon.over_mix", "ribbon.edge_mix"];
 
 /// a number as it is written
 pub(crate) fn shown(e: &Entry, v: f64) -> String {

@@ -37,8 +37,13 @@ The same for every work. The brief (BRIEF.md) holds only the task; this file hol
 11. **Geometry helpers.** Before you write a helper for points or directions, look into `cadaster_kernel::plane` and
     `cadaster_kernel::space` (the table at the top of each file); a missing one is added there (this replaces what rule 6
     says about `geom.rs`).
-12. **Waiting and stops.** Several copies build on this machine; `cargo.sh` lets one in at a time, so a full test run
-    may wait ten minutes or more before it starts: that is no fault. A worker can be stopped from outside at any
+12. **Waiting and stops.** Several copies build on this machine; `cargo.sh` lets one in at a time, and the queue is
+    the slowest thing here (a build is 6 to 8 minutes, a full test run 12 to 30, and five copies wait in turn). So:
+    NO FULL TEST RUN OF YOUR OWN, not even at the end: test by words (`cargo.sh test --profile work <word> <word>`)
+    everything you touched, build the binary and the tests in ONE cargo call where you can, and think before each
+    build. The lead runs all tests once after the merge (`release.sh <logs> hold` takes the lock once for the whole
+    check) and sends a failure back to you. Never copy a `target` folder, and look at `df -h` before any copy
+    larger than 100 MB: the disk was filled once that way and every other worker's build failed. A worker can be stopped from outside at any
     moment: write into `progress.txt` what is proven so far (for example "examples equal", "full run started 23:10,
     not finished") BEFORE every long run, so that whoever takes over does not prove it twice.
 13. **What a test may hold you to.** Some tests check the ORDER of the names of a command (new names go behind the

@@ -18,6 +18,8 @@ pub(crate) enum Place {
     Sketch(f64, f64),
     Point([f64; 3]),
     View,
+    /// a place of the view where nothing is (view_places.rs)
+    Empty,
 }
 
 /// what was found: the point, and the box that is drawn pressed
@@ -53,6 +55,7 @@ pub(crate) fn seek(app: &mut App, place: &Place, may: bool) -> Result<Seek, Stri
     match place {
         Place::Screen(x, y) => found([*x, *y], None),
         Place::View => found([(app.tree_w() + w) / 2.0, (app.bar_h() + h) / 2.0], None),
+        Place::Empty => found(app.empty_place()?, None),
         Place::Tab(name) => {
             let k = tab_of(app, name)?;
             if !app.tab_in_view(k) {
@@ -214,7 +217,7 @@ pub(crate) fn button(named: &str) -> (Place, Option<String>) {
     (Place::Button { tab: parts.pop(), group, label }, line)
 }
 
-const KINDS: [&str; 8] = ["button", "tab", "line", "field", "row", "at", "point", "screen"];
+const KINDS: [&str; 9] = ["button", "tab", "line", "field", "row", "at", "point", "screen", "empty"];
 
 /// is this command one of the named forms: `where ...`, `hover ...`, `click_on ...`, or `click button ...`
 pub(crate) fn is_named(w: &[&str]) -> bool {
@@ -227,7 +230,7 @@ pub(crate) fn is_named(w: &[&str]) -> bool {
 
 // the place the words name, and the line of a corner menu behind a button
 fn parse(w: &[String]) -> Result<(Place, Option<String>), String> {
-    let usage = || String::from("name it: button \"tab | group | label\", tab \"name\", line \"text\", field \"label\", row \"name\", at u v, point x y z, screen x y");
+    let usage = || String::from("name it: button \"tab | group | label\", tab \"name\", line \"text\", field \"label\", row \"name\", at u v, point x y z, screen x y, empty");
     let kind = w.first().map(String::as_str).ok_or_else(usage)?;
     let text = || -> Result<String, String> {
         let t = w[1..].join(" ");
@@ -245,6 +248,7 @@ fn parse(w: &[String]) -> Result<(Place, Option<String>), String> {
             (Place::Screen(v[0], v[1]), None)
         }
         "tab" => (Place::Tab(text()?), None),
+        "empty" if w.len() == 1 => (Place::Empty, None),
         "line" => (Place::Line(text()?), None),
         "field" => (Place::Field(text()?), None),
         "row" => (Place::Row(text()?), None),

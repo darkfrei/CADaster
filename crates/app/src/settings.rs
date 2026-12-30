@@ -24,6 +24,8 @@ const DEFAULTS: &[(&str, &str, &str)] = &[
     ("view.mesh_most", "200000", "a part gets no finer triangles when it would have more than this many"),
     ("view.mesh_unseen", "wait", "wait: a part that is hidden or outside the window gets its triangles for the screen when it is seen; make: at once, in the background"),
     ("view.hover_info", "short", "what stands beside the mouse over a face or an edge: off: nothing; short: what made it and its main numbers; full: also its number, part, area and direction. The same words: measure face <n>, measure edge <n>"),
+    ("show.text_scale", "1.4", "the words of a show (ui:say) are so much larger than the text of the program, 0.5 to 4; 1: as large"),
+    ("show.end_seconds", "4", "at the end of a show without closing words of its own, 'The lesson has ended.' stands so many seconds, 0 to 600; the picture stays until Esc"),
     ("view.arrow_degrees", "5", "the arrow keys turn the view by this much"),
     ("view.mouse", "middle_turns", "middle_turns: a drag with the middle button turns the view, one with the right button moves it; right_turns: the other way round (as up to 0.0.55). A click on one spot stays what it is: middle accepts, right opens the menu"),
     ("view.zoom_percent", "25", "how much one notch of the wheel zooms"),

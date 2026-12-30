@@ -1,6 +1,6 @@
 -- A lesson: a plate with four holes, shown in the window.
 -- Open this file (File > Open) and watch. Space pauses, Esc stops; your project comes back afterwards.
--- Without a window:  cadaster --run "theatre plate-with-four-holes.cdc"
+-- Without a window:  cadaster --run "theatre 1_plate-with-four-holes.cdc"
 
 ribbon:choose { set = "direct" }
 ui:pace(1)
@@ -41,7 +41,5 @@ ui:type("plate-four-holes")
 ui:key("enter")
 
 ui:say{ "Hold the middle button and move: the plate turns", at = "top", wait = false, seconds = 3 }
-ui:hold{ point = { 95, 20, 12 }, mouse = "middle" }
-ui:move{ point = { 70, -25, 12 } }
-ui:release()
+ui:turn{ right = 35, up = 50 }
 ui:say{ text = "That is all: a plate 80 x 50 x 12 with four holes", at = "top", seconds = 2.5 }

@@ -20,7 +20,8 @@ impl App {
     }
 
     pub(crate) fn show_paint(&self, c: &mut Canvas) {
-        let Some(show) = &self.show else { return };
+        // (the last picture that stands is the part alone: no cursor, no line of the script)
+        let Some(show) = self.show.as_ref().filter(|s| !s.stands) else { return };
         let s = &show.scene;
         self.show_line(c, s);
         // (a press on something that is no button of the ribbon: a light over it)
@@ -74,27 +75,89 @@ impl App {
         }
     }
 
-    // the words of the lesson in a plain box
+    // the words of the lesson in a plain box, in letters of the size show.text_scale
     fn show_words(&self, c: &mut Canvas, text: &str, at: Spot, cursor: [f64; 2]) {
         let (w, h) = (self.size.0 as f64, self.size.1 as f64);
-        let room = gn!(show.words_width).min(w - 40.0);
-        let all = lines(text, room);
-        let (wide, tall) = (widest(&all).ceil() + 24.0, 16.0 * all.len() as f64 + 16.0);
-        let left = self.tree_w();
-        let (x, y) = match at {
-            Spot::Top => (left + (w - left - wide) / 2.0, self.bar_h() + 12.0),
-            Spot::Bottom => (left + (w - left - wide) / 2.0, h - tall - 110.0),
-            Spot::Cursor => {
-                let below = cursor[1] + gn!(show.cursor_height) * 2.0 + 12.0;
-                let y = if below + tall < h - 80.0 { below } else { cursor[1] - tall - 16.0 };
-                (cursor[0] + 12.0, y)
-            }
-        };
+        let [x, y, wide, tall] = self.words_box(text, at, cursor, c.words_end);
+        let k = self.set.n("show.text_scale");
+        let all = lines(text, self.words_room(wide - 24.0, k));
         let (x, y) = (x.min(w - wide - 6.0).max(6.0).round(), y.min(h - tall - 6.0).max(6.0).round());
         self.shadow(c, (x - 1.0, y - 1.0, wide + 2.0, tall + 2.0));
         self.note_box(c, (x, y, wide, tall));
-        for (k, l) in all.iter().enumerate() {
-            c.letters(x as isize + 12, y as isize + 8 + 16 * k as isize, l, self.col("text"));
+        for (n, l) in all.iter().enumerate() {
+            c.letters_scaled(x + 12.0, y + 8.0 + 16.0 * k * n as f64, l, self.col("text"), k);
+        }
+    }
+
+    // the room of a line in the pixels of the program's letters, for a box that may be so wide on the screen
+    fn words_room(&self, wide: f64, k: f64) -> f64 {
+        (wide / k + 0.01).max(40.0)
+    }
+
+    // the panels and boxes that are open over the view: x, y, w, h
+    fn open_boxes(&self) -> Vec<[f64; 4]> {
+        let (x, y) = crate::panels::corner(self);
+        let wide = gn!(panel.width);
+        let mut all = vec![];
+        if let Some(tall) = crate::panels::now(self).and_then(|p| (p.tall)(self)) {
+            all.push([x, y, wide, tall]);
+        }
+        if let Some((_, names, _)) = self.ways() {
+            let (x, y, tall) = self.way_box(&names);
+            all.push([x, y, wide, tall]);
+        }
+        if let Some((x, y, tall)) = self.mirror_box() {
+            all.push([x, y, wide, tall]);
+        }
+        if let Some(b) = self.code_box() {
+            all.push([b.0, b.1, b.2, b.3]);
+        }
+        all
+    }
+
+    /// where the box of the words stands: x, y, width, height. `words_end`: where the message lines at the top end. A box
+    /// at the top begins below them; where an open panel is in its way it goes below the panel, or, with no room there,
+    /// stands left of it
+    pub(crate) fn words_box(&self, text: &str, at: Spot, cursor: [f64; 2], words_end: f64) -> [f64; 4] {
+        let (w, h) = (self.size.0 as f64, self.size.1 as f64);
+        let k = self.set.n("show.text_scale");
+        let left = self.tree_w();
+        let size = |most: f64| {
+            let all = lines(text, self.words_room(most, k));
+            (widest(&all).ceil() * k + 24.0, 16.0 * k * all.len() as f64 + 16.0)
+        };
+        let most = (gn!(show.words_width) * k).min(w - left - 36.0);
+        let (wide, tall) = size(most);
+        let (wide, tall) = (wide.ceil(), tall.ceil());
+        let middle = left + (w - left - wide) / 2.0;
+        match at {
+            Spot::Bottom => [middle, h - tall - 110.0, wide, tall],
+            Spot::Cursor => {
+                let below = cursor[1] + gn!(show.cursor_height) * 2.0 + 12.0;
+                let y = if below + tall < h - 80.0 { below } else { cursor[1] - tall - 16.0 };
+                [cursor[0] + 12.0, y, wide, tall]
+            }
+            Spot::Top => {
+                let mut b = [middle, (self.bar_h() + 12.0).max(words_end + 4.0), wide, tall];
+                let low = h - gn!(window.hints) - gn!(window.command_line) - 8.0;
+                for o in self.open_boxes() {
+                    let meets = |b: &[f64; 4]| b[0] < o[0] + o[2] + 6.0 && b[0] + b[2] > o[0] - 6.0 && b[1] < o[1] + o[3] + 6.0 && b[1] + b[3] > o[1] - 6.0;
+                    if !meets(&b) {
+                        continue;
+                    }
+                    if o[1] + o[3] + 8.0 + b[3] <= low {
+                        b[1] = o[1] + o[3] + 8.0;
+                        continue;
+                    }
+                    let room = o[0] - left - 16.0;
+                    if b[2] > room {
+                        let (wide, tall) = size(room - 24.0);
+                        (b[2], b[3]) = (wide.ceil(), tall.ceil());
+                    }
+                    b[0] = (o[0] - 8.0 - b[2]).max(left + 6.0);
+                }
+                b
+            }
         }
     }
 

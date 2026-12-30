@@ -144,6 +144,12 @@ pub(crate) fn on_show_clock(app: &mut App) {
     app.glide.scripted = true;
 }
 
+/// and on the window's clock again: the last picture of a show is turned by the person
+pub(crate) fn on_window_clock(app: &mut App) {
+    finish(app);
+    app.glide.scripted = false;
+}
+
 /// tick <seconds>: the clock of a gliding view goes on (scripts and tests)
 pub(crate) fn tick(app: &mut App, seconds: f64) {
     if !(seconds >= 0.0) {

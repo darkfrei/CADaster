@@ -17,7 +17,7 @@ pub(crate) fn size_of(cmd: &str) -> Option<(f64, f64)> {
 }
 
 impl App {
-    /// the folder of the program: settings, libraries, projects and parts lie beside it. In a show: the folder of the show
+    /// the folder of the program: settings, libraries, projects and parts lie beside it. In a show: the stage's own folder (show.rs)
     pub(crate) fn folder(&self) -> std::path::PathBuf {
         if let Some(jail) = crate::show::jail() {
             return jail;

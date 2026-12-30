@@ -2,6 +2,36 @@
 
 All notable changes to CADaster, newest version first. Russian version: [CHANGELOG.ru.md](CHANGELOG.ru.md).
 
+## 0.0.122
+
+The theatre: one folder for what lessons save, the last picture stays, the view turns by a word.
+
+### Changed
+- **What a lesson saves goes into ONE folder `outputs` beside the lesson, flat** (`shows\outputs\brick-2x2.cdf`, not
+  `shows\2_1_brick-2x2-show\projects\brick-2x2.cdf`). Nothing is asked, a file of the same name is replaced, the note is
+  `saved: brick-2x2.cdf`. What else a stage needs lies in the system's temporary folder and goes with the show.
+- **When a lesson ends in the window its last picture stays**, with nothing written over it, until Esc; then your project is back
+  as it was. Before, the stage went and the project of before appeared. The title of the window says how to leave.
+- Lessons lie in `shows/` beside the program (before: `examples/code/shows/`), named `<course>_<lesson>_<name>.cdc`.
+- A show begins with the person's grid as it is (it showed the grid the settings named). Snap begins on.
+- The words of a lesson are larger (`show.text_scale`, 1.4), stand below the message lines and clear of an open panel; no tip of a
+  button pops up while a show plays.
+
+### Added
+- `ui:turn{ right = .., up = .. }` turns the view in degrees; the place `empty` (`ui:click{ empty = true }`) is a spot of the view with
+  nothing there. Both are the same at every size of the window.
+- A second lesson: `shows/2_1_brick-2x2.cdc`, a toy brick 2 x 2 of full height.
+- Setting `show.end_seconds` (4): how long the standard words of the end stand.
+
+### Fixed
+- A show played a second time stopped at "Replace the file?".
+- Shell: a click on a face did not count until the field "Open face" was clicked. A click on a face opens it whatever field is
+  marked; faces selected when the tool opens are taken.
+
+### Known
+- Lessons made before this version that click screen places need a window of 1920 x 1080 (`size 1920 1080`). In another window they
+  play wrongly and do not stop. Names instead of screen places are the next work of the theatre.
+
 ## 0.0.121
 
 No work is lost by New, and a save says little. Found by a person's hands in the real window of 0.0.118.

@@ -340,6 +340,9 @@ pub(crate) fn command(app: &mut App, rest: &str) -> bool {
     });
     let ok = done.is_ok();
     app.note = crate::stepin::ascii(&done.unwrap_or_else(|e| format!("! {e}")));
+    if let Ok(wish) = parse(rest) {
+        crate::show::said_saved(app, std::path::Path::new(&wish.file), "");
+    }
     ok
 }
 

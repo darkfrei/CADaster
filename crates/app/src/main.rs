@@ -226,6 +226,7 @@ mod curve_words;
 mod curves;
 mod curve_tool;
 mod view;
+mod view_places;
 mod glide;
 mod mends;
 mod clipboard;
@@ -496,7 +497,7 @@ impl Win {
     // the files that other starts of the program were given open here, and the window comes to the front
     fn handed(&mut self) {
         // (not while a button is down, a file window waits or a project is built: they are taken after it)
-        if self.held || self.app.building.is_some() || self.app.show.is_some() {
+        if self.held || self.app.building.is_some() || (self.app.show.is_some() && !show::stands(&self.app)) {
             return;
         }
         if let Some(p) = self.later.take() {
@@ -508,6 +509,8 @@ impl Win {
         if files.is_empty() {
             return;
         }
+        // (a file from outside: a stage that only stands goes first)
+        show::close(&mut self.app);
         for f in &files {
             self.app.open_any(f);
             self.app.record("file handed over by another start");
@@ -539,13 +542,16 @@ impl Win {
     #[cfg(not(windows))]
     fn file_window(&mut self) {}
 
-    // while a show plays the person has Space (pause) and Esc (stop); the mouse and the other keys do nothing
+    // while a show plays the person has Space (pause) and Esc (stop); the mouse and the other keys do nothing. When its last
+    // picture stands, the buttons that turn and move the view work too, and Esc, a file or the tab File brings the project back
     fn show_event(&mut self, el: &ActiveEventLoop, ev: &WindowEvent) -> bool {
         match ev {
             WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed && !event.repeat => {
                 match event.physical_key {
+                    PhysicalKey::Code(KeyCode::Escape) => show::close(&mut self.app),
+                    // (after the script's last line a key ends the pause at once)
+                    _ if show::skip_pause(&mut self.app) => {}
                     PhysicalKey::Code(KeyCode::Space) => show::pause(&mut self.app),
-                    PhysicalKey::Code(KeyCode::Escape) => show::stop(&mut self.app, "the show was stopped; your project is as it was"),
                     _ => {}
                 }
                 self.redraw();
@@ -555,6 +561,15 @@ impl Win {
                 show::stop(&mut self.app, "");
                 el.exit();
                 true
+            }
+            WindowEvent::DroppedFile(_) if show::stands(&self.app) => {
+                show::close(&mut self.app);
+                false
+            }
+            WindowEvent::MouseWheel { .. } | WindowEvent::CursorMoved { .. } | WindowEvent::ModifiersChanged(_) if show::stands(&self.app) => false,
+            WindowEvent::MouseInput { state, button, .. } if show::stands(&self.app) => {
+                self.held = *state == ElementState::Pressed;
+                !button_name(*button).is_some_and(|name| show::standing_button(&mut self.app, name, self.held))
             }
             WindowEvent::DroppedFile(_) | WindowEvent::MouseInput { .. } | WindowEvent::MouseWheel { .. } | WindowEvent::CursorMoved { .. } | WindowEvent::KeyboardInput { .. } | WindowEvent::ModifiersChanged(_) => true,
             _ => false,

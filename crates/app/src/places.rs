@@ -23,6 +23,11 @@
 use crate::addons::ADDONS;
 use std::path::{Path, PathBuf};
 
+// on the stage of a show what is saved, exported and listed lies in ONE folder, outputs beside the script (show.rs)
+fn stage(base: &Path, folder: &str) -> PathBuf {
+    crate::show::stage_outputs(base).unwrap_or_else(|| base.join(folder))
+}
+
 pub fn settings(base: &Path) -> PathBuf {
     base.join("settings")
 }
@@ -40,15 +45,15 @@ pub fn work(base: &Path) -> PathBuf {
 }
 
 pub fn projects(base: &Path) -> PathBuf {
-    base.join("projects")
+    stage(base, "projects")
 }
 
 pub fn parts(base: &Path) -> PathBuf {
-    base.join("parts")
+    stage(base, "parts")
 }
 
 pub fn examples(base: &Path) -> PathBuf {
-    base.join("examples")
+    crate::show::stage_examples(base).unwrap_or_else(|| base.join("examples"))
 }
 
 pub fn logs(base: &Path) -> PathBuf {
@@ -63,16 +68,16 @@ pub fn imports(base: &Path) -> PathBuf {
 
 /// the folder whose STEP files File > Open STEP lists
 pub fn step_files(base: &Path) -> PathBuf {
-    base.join("import-step")
+    stage(base, "import-step")
 }
 
 /// the folder whose STL files File > Mesh for reference lists (underlay.rs)
 pub fn stl_files(base: &Path) -> PathBuf {
-    base.join("import-stl")
+    stage(base, "import-stl")
 }
 
 pub fn exports(base: &Path) -> PathBuf {
-    base.join("exports")
+    stage(base, "exports")
 }
 
 /// a folder by the name the lists of the program use ("projects", "parts", "examples")

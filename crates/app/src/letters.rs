@@ -259,6 +259,48 @@ impl Canvas {
         }
     }
 
+    /// the letters of the window k times as large (the words of a show): the pictures of the atlas are taken between their
+    /// pixels and painted as boxes of one cover, so they are smooth on both painters. x y: the upper left corner of the line,
+    /// which is 16 k high
+    pub(crate) fn letters_scaled(&mut self, x: f64, y: f64, text: &str, color: u32, k: f64) {
+        if (k - 1.0).abs() < 0.01 {
+            return self.letters(x.round() as isize, y.round() as isize, text, color);
+        }
+        let px = &atlas().px;
+        let mut at = x;
+        for c in text.chars() {
+            let Some(l) = letter(0, c) else { continue };
+            let d = l.drawn[0];
+            let (w, h) = (d.w as usize, d.h as usize);
+            let grey = |i: isize, j: isize| -> f64 {
+                if i < 0 || j < 0 || i >= w as isize || j >= h as isize {
+                    return 0.0;
+                }
+                px[(d.v as usize + j as usize) * ATLAS_W + d.u as usize + i as usize] as f64 / 255.0
+            };
+            let (left, top) = (at + d.left as f64 * k, y + (BASE + d.top as f64) * k);
+            for row in top.floor() as isize..(top + h as f64 * k).ceil() as isize {
+                let sy = (row as f64 + 0.5 - top) / k - 0.5;
+                let (mut from, mut cover) = (0isize, 0u8);
+                for col in left.floor() as isize..=(left + w as f64 * k).ceil() as isize {
+                    let sx = (col as f64 + 0.5 - left) / k - 0.5;
+                    let (i, j) = (sx.floor(), sy.floor());
+                    let (a, b) = (sx - i, sy - j);
+                    let (i, j) = (i as isize, j as isize);
+                    let v = grey(i, j) * (1.0 - a) * (1.0 - b) + grey(i + 1, j) * a * (1.0 - b) + grey(i, j + 1) * (1.0 - a) * b + grey(i + 1, j + 1) * a * b;
+                    // (a little harder at the rims; sixteen steps, so neighbours join into one box)
+                    let step = (((v - 0.5) * 1.3 + 0.5).clamp(0.0, 1.0) * 15.0).round() as u8;
+                    if step != cover {
+                        self.veil(from as f64, row as f64, (col - from) as f64, 1.0, color, cover as f64 / 15.0);
+                        (from, cover) = (col, step);
+                    }
+                }
+                self.veil(from as f64, row as f64, ((left + w as f64 * k).ceil() as isize + 1 - from) as f64, 1.0, color, cover as f64 / 15.0);
+            }
+            at += l.wide * k;
+        }
+    }
+
     /// a box with round corners (radius upper left, upper right, lower right, lower left) whose colour falls from top to bottom
     pub(crate) fn fall(&mut self, x: f64, y: f64, w: f64, h: f64, r: [f64; 4], top: u32, bottom: u32) {
         let (x0, y0) = (x.round(), y.round());

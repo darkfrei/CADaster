@@ -584,8 +584,9 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
 
     // the button under the mouse says what it does and which key does the same. The tip lies
     // below the message lines at the top of the view (`words`): it must never cover an answer or an error
-    fn tip(&self, c: &mut Canvas) {
-        if self.tip_off.is_some() {
+    pub(crate) fn tip(&self, c: &mut Canvas) {
+        // (no tip pops up under the resting cursor of a show)
+        if self.tip_off.is_some() || self.show.is_some() {
             return;
         }
         let y = self.ribbon_drawn_h().max(self.bar_h() + 68.0);
@@ -847,7 +848,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
             c.letters(x as isize + 10, Self::line_in(b), crate::letters::fit(&label, w - 14.0), self.col("text"));
         }
         // what the row under the mouse does, beside the menu
-        if let Some((top, about)) = tip {
+        if let Some((top, about)) = tip.filter(|_| self.show.is_none()) {
             let wide = crate::letters::wide(&about).ceil() + 16.0;
             let tx = if x + w + 6.0 + wide < self.size.0 as f64 { x + w + 6.0 } else { (x - wide - 6.0).max(4.0) };
             self.tip_box(c, tx, top - 2.0, &about, self.col("text"));
@@ -910,6 +911,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
             }
             None => {}
         }
+        c.words_end = top;
         let smooth = self.set.s("keys.smooth_end").to_string();
         let spline_hint = [format!("click the first point of the curve; {smooth} instead of the click on the end of a line: the curve goes on from it without a corner"), format!("next points; the first point: close, Enter: end it open, Backspace: one back; {smooth} on the end of a line: end smoothly in it")];
         let mirror_hint = self.mirror_says();
@@ -966,7 +968,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
         // (some panels show it in their field)
         if !self.typed.is_empty() && self.hand.hold.is_none() && self.draw_fields().is_empty() && !crate::panels::now(self).is_some_and(|p| p.shows_typed) {
             let what = self.number_words();
-            self.said_paint(c, left, top, room, &format!("{what}: {}_", self.typed), 1, self.col("preview"));
+            c.words_end = top + self.said_paint(c, left, top, room, &format!("{what}: {}_", self.typed), 1, self.col("preview"));
         }
     }
 

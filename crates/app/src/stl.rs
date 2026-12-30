@@ -304,6 +304,7 @@ impl App {
             Err(e) => format!("! not saved: {e}"),
         };
         if made.is_ok() {
+            crate::show::said_saved(self, &to, "");
             self.note += &warning;
             self.say_thread(node, true);
         }
@@ -355,6 +356,7 @@ impl App {
             Ok(()) => format!("saved {}{there}{warning}", path.display()),
             Err(e) => format!("! not saved: {e}"),
         };
+        crate::show::said_saved(self, path, &warning);
         self.say_thread(node, false);
     }
 

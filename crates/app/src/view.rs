@@ -200,6 +200,8 @@ pub struct Canvas {
     pub w: usize,
     pub h: usize,
     pub look: Look,
+    /// where the message lines at the top of the view end (paint.rs `words`): the box of a show stands below
+    pub(crate) words_end: f64,
 }
 
 /// a mesh the card keeps, and what changes from picture to picture (the layout: gpu_bones.rs)
@@ -239,7 +241,7 @@ pub(crate) fn corner(list: &mut Vec<f32>, p: [f64; 3], color: u32) {
 
 impl Canvas {
     pub fn new(w: usize, h: usize, look: Look) -> Canvas {
-        Canvas { solid: vec![], lines: vec![], over: vec![], mask: vec![], model: vec![], ghost: vec![], on: None, bold: 0.0, glow: vec![], lean: None, moving: None, w, h, look }
+        Canvas { solid: vec![], lines: vec![], over: vec![], mask: vec![], model: vec![], ghost: vec![], on: None, bold: 0.0, glow: vec![], lean: None, moving: None, w, h, look, words_end: 0.0 }
     }
 
     /// lift: how far in front of the body the line is drawn; None draws over everything, or on

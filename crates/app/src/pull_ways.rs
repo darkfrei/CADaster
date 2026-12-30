@@ -181,7 +181,7 @@ impl App {
     /// what a button of the ways or a button "last" says while the mouse is over it
     pub(crate) fn pull_tip(&self, c: &mut Canvas) {
         let ((mx, my), Some(p)) = (self.mouse, self.pull()) else { return };
-        if p.how != How::Pull || self.tip_off.is_some() {
+        if p.how != How::Pull || self.tip_off.is_some() || self.show.is_some() {
             return;
         }
         let Some(b) = self.pull_boxes().into_iter().find(|b| mx >= b.0 && mx < b.0 + b.2 && my >= b.1 && my < b.1 + b.3) else { return };

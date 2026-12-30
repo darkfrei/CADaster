@@ -4,8 +4,16 @@
 # It waits for the lock (another copy is building) and for memory, then runs cargo with the same words.
 # A compiler killed for lack of memory (SIGKILL) is started again, up to 4 times.
 need=${CADASTER_NEED_MB:-2500}
-exec 9>/tmp/cadaster-cargo.lock
-if ! flock -n 9; then echo "cargo.sh: another copy is building, waiting for it" >&2; flock 9; fi
+# CADASTER_LOCK_HELD=1: the caller holds the lock already for several steps in a row (release.sh <logs> hold)
+if [ -z "$CADASTER_LOCK_HELD" ]; then
+  # the check of a version goes first: while /tmp/cadaster-release.wants names a living process, a copy does not
+  # queue for the lock (the lock wakes its waiters in no order, and a release waited an hour behind five copies)
+  while w=$(cat /tmp/cadaster-release.wants 2>/dev/null) && [ -n "$w" ] && kill -0 "$w" 2>/dev/null; do
+    echo "cargo.sh: the check of a version is waiting or running, it goes first; I look again in 30 s" >&2; sleep 30
+  done
+  exec 9>/tmp/cadaster-cargo.lock
+  if ! flock -n 9; then echo "cargo.sh: another copy is building, waiting for it" >&2; flock 9; fi
+fi
 for n in 1 2 3 4; do
   while :; do
     avail=$(awk '/MemAvailable/ {print int($2/1024)}' /proc/meminfo)

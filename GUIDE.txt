@@ -1,4 +1,4 @@
-CADaster 0.0.121   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.122   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
@@ -39,6 +39,32 @@ I WANT TO ...                          -> READ
   write a project as code, parameters  -> New in 0.0.99 (CADaster Code)
   watch a lesson, record a video      -> New in 0.0.105 (a show)
   pictures of parts, an atlas          -> guides\pictures.md ; New in 0.0.96 (pictures)
+
+New in 0.0.122: the theatre: one folder for what lessons save, the last picture stays, the view turns by a word
+  Lessons    lie in the folder shows beside the program: shows\1_plate-with-four-holes.cdc and
+             shows\2_1_brick-2x2.cdc (a toy brick 2 x 2 of full height). Start one: File > Open, or drop it onto the
+             window. Space pauses, Esc stops.
+  Outputs    What a lesson saves or exports goes into ONE folder, shows\outputs, flat: shows\outputs\brick-2x2.cdf.
+             Nothing is asked: a file of the same name is replaced, the note says only "saved: brick-2x2.cdf". The
+             folder is never emptied, so a later lesson can insert what an earlier one saved. Everything else a stage
+             needs lies in the system's temporary folder and goes with the show. Folders <name>-show of older
+             versions are left alone; a file a lesson brings along is still read from <name>-show\examples.
+  The end    When a lesson ends in the window its last picture STAYS: the finished part, to turn and zoom with the
+             mouse, nothing written over it. The words of the end ("The lesson has ended.", or the lesson's own last
+             words) go like every caption. The title of the window says how to leave: Esc goes back to your project,
+             which is as it was. A lesson stopped with Esc gives your project back at once.
+  The grid   A lesson begins with your grid as you have it (key G). Snap begins on, since it decides where a click
+             lands. Your own switches are back when the show ends.
+  Words      The words of a lesson are larger (set show.text_scale 1.8; 1 = the size of the program's text), stand
+             below the message lines and clear of an open panel. No tip of a button pops up while a show plays.
+             How long the standard end words stand: set show.end_seconds 10.
+  Writing    ui:turn{ right = 40, up = -55 } turns the view in degrees. ui:click{ empty = true } and
+             ui:move{ empty = true } find a place of the view with nothing there. Both are the same in every size
+             of the window. file:open reads from outputs first, then beside the lesson.
+  Shell      A click on a face opens it, whatever field is marked; faces that are selected when the tool opens are
+             taken.
+  Not yet    The lessons of course 2 made before this version click screen places of a window of 1920 x 1080:
+             press F4, type  size 1920 1080  and Enter before you play one. Names instead of screen places come next.
 
 New in 0.0.121: no work is lost by New, and a save says little
   New        File > New project with work that is in no file asks first, exactly as Open asks: save it first /
@@ -281,7 +307,8 @@ New in 0.0.105: a show (a code file plays the window), and three things of the c
              the values, as a person would; the line of the script that runs stands at the lower left. It plays on a
              stage of its own: your project and your settings are untouched, and what it saves goes into a folder
              <name>-show beside the file. The mouse does nothing while it plays.
-  A lesson   examples\code\shows\plate-with-four-holes.cdc: a plate 80 x 50 x 12 with four holes, about a minute.
+  A lesson   shows\1_plate-with-four-holes.cdc: a plate 80 x 50 x 12 with four holes, about a minute. (Since 0.0.122
+             the lessons lie in the folder shows and save into shows\outputs: see above.)
   To record  1. Give the window the size of the video: press F4, type  size 1920 1080  and Enter (before the lesson;
                 a size equal to the screen fills it without a title bar).
              2. Start: File > Open the lesson file (or drop it onto the window, or cadaster --open <file>).

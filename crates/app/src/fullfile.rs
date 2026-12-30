@@ -535,6 +535,7 @@ impl App {
             self.project_name = path.file_stem().map(|n| n.to_string_lossy().into_owned());
             self.is_in_file(path);
             self.mark_saved(self.save_target(path).or_else(|| Some(path.to_path_buf())));
+            crate::show::said_saved(self, path, "");
         }
         done.is_ok()
     }

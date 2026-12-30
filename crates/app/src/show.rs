@@ -7,14 +7,16 @@
 //!                 paints in between, nothing sleeps
 //!   the calls     show_calls.rs: what `ui:...` means, where a place is, what is done there
 //!   the picture   show_paint.rs: the cursor, the words, the line of the script
-//!   the stage     a second App in the place of the person's one; that one is kept whole and comes back. Whatever is written
-//!                 while a show plays goes into the folder <name of the script>-show beside it (`placed`), nowhere else
+//!   the stage     a second App in the place of the person's one; that one is kept whole and comes back. What it saves or
+//!                 exports goes into the folder `outputs` beside the script (`placed`) and stays there; what it needs to live
+//!                 is in a folder of its own in the system's temporary folder and goes with the show
 use crate::app::App;
 use crate::code::played::{uses_ui, Played, Wants};
 use crate::code::{self, held, Job};
 use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::path::{Component, Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 #[path = "show_calls.rs"]
@@ -30,26 +32,49 @@ const LONGEST: f64 = 3600.0;
 
 // ---------------------------------------------------------------- where a show may write
 
+// the folder of the stage in the system's temporary folder, and the folder `outputs` beside the script
 thread_local!(pub(crate) static JAIL: RefCell<Option<PathBuf>> = const { RefCell::new(None) });
+thread_local!(static OUTPUTS: RefCell<Option<PathBuf>> = const { RefCell::new(None) });
+// lessons of 0.0.118 that need a file beside them have it in <name of the script>-show/examples: it is read there
+thread_local!(static EXAMPLES: RefCell<Option<PathBuf>> = const { RefCell::new(None) });
 
-/// the folder of the show that is being played on this thread
+/// for places.rs: the folder of examples of the stage whose folder is `base`, when the lesson brings one
+pub(crate) fn stage_examples(base: &Path) -> Option<PathBuf> {
+    EXAMPLES.with(|e| e.borrow().clone()).filter(|_| jail().as_deref() == Some(base))
+}
+
+/// the own folder of the stage of the show that is being played on this thread: its working project, settings and log.
+/// It is what `App::folder` answers there, and it goes when the show ends
 pub(crate) fn jail() -> Option<PathBuf> {
     JAIL.with(|j| j.borrow().clone())
 }
 
-/// where a file that is to be written goes. With no show: where it is named. In a show: a name is in the show's folder, and
-/// whatever lies outside that folder is refused. EVERY write of a file of the person asks here (keeping.rs and the exports)
+/// a show is being played on this thread: its stage has its folder AND its folder `outputs`. (The folder alone is also
+/// given to a program by tests that want a folder of their own: that is no stage, and there a save asks before it replaces)
+pub(crate) fn on_stage() -> bool {
+    jail().is_some() && OUTPUTS.with(|o| o.borrow().is_some())
+}
+
+/// for places.rs: the folder that stands for projects, parts and exports of the stage whose folder is `base`
+pub(crate) fn stage_outputs(base: &Path) -> Option<PathBuf> {
+    OUTPUTS.with(|o| o.borrow().clone()).filter(|_| jail().as_deref() == Some(base))
+}
+
+/// where a file that is to be written goes. With no show: where it is named. In a show: a name is in the folder `outputs`
+/// beside the script; whatever lies outside that folder and the stage's own is refused. EVERY write of a file of the person
+/// asks here (keeping.rs and the exports)
 pub(crate) fn placed(path: impl AsRef<Path>) -> std::io::Result<PathBuf> {
     let path = path.as_ref();
-    let Some(jail) = jail() else { return Ok(path.to_path_buf()) };
-    let no = || std::io::Error::new(std::io::ErrorKind::PermissionDenied, format!("a show writes only into its own folder {}", jail.display()));
-    let to = if path.is_absolute() { path.to_path_buf() } else { jail.join(path) };
-    let Ok(below) = to.strip_prefix(&jail) else { return Err(no()) };
+    let Some(home) = jail() else { return Ok(path.to_path_buf()) };
+    let out = OUTPUTS.with(|o| o.borrow().clone()).unwrap_or_else(|| home.clone());
+    let no = || std::io::Error::new(std::io::ErrorKind::PermissionDenied, format!("a show writes only into the folder {}", out.display()));
+    let to = if path.is_absolute() { path.to_path_buf() } else { out.join(path) };
+    let Some((root, below)) = [&out, &home].into_iter().find_map(|r| Some((r, to.strip_prefix(r).ok()?))) else { return Err(no()) };
     if below.components().any(|c| !matches!(c, Component::Normal(_) | Component::CurDir)) {
         return Err(no());
     }
     // (a link in the folder would lead out of it)
-    let mut at = jail.clone();
+    let mut at = root.clone();
     for part in std::iter::once(None).chain(below.components().map(Some)) {
         if let Some(p) = part {
             at.push(p);
@@ -64,20 +89,31 @@ pub(crate) fn placed(path: impl AsRef<Path>) -> std::io::Result<PathBuf> {
     Ok(to)
 }
 
+/// after a save or an export: on the stage the note is short, the name of the file alone and what warns (the folder there
+/// is always outputs beside the script, and a long path covers the picture)
+pub(crate) fn said_saved(app: &mut App, file: &Path, warning: &str) {
+    if on_stage() && !app.note.starts_with('!') {
+        app.note = format!("saved: {}{warning}", file.file_name().unwrap_or_default().to_string_lossy());
+    }
+}
+
+// a new folder of its own for a stage, in the system's temporary folder
+fn stage_folder() -> Result<PathBuf, String> {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    loop {
+        let dir = std::env::temp_dir().join(format!("cadaster-stage-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
+        // (only a folder that this call made is taken, and later removed)
+        match std::fs::create_dir(&dir) {
+            Ok(()) => return Ok(dir),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(format!("{}: {e}", dir.display())),
+        }
+    }
+}
+
 /// std::fs::write through `placed`
 pub(crate) fn write(path: impl AsRef<Path>, bytes: impl AsRef<[u8]>) -> std::io::Result<()> {
     std::fs::write(placed(path)?, bytes)
-}
-
-// the folders of the show's folder that stayed empty go again
-fn sweep(dir: &Path) {
-    for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
-        if e.file_type().is_ok_and(|t| t.is_dir()) {
-            sweep(&e.path());
-        }
-    }
-    // (only an empty folder can be removed this way)
-    let _ = std::fs::remove_dir(dir);
 }
 
 // ---------------------------------------------------------------- the show
@@ -146,6 +182,7 @@ pub(crate) struct Show {
     /// the program of the person, whole: it comes back when the show is over
     kept: Box<App>,
     script: Played,
+    /// the stage's own folder
     folder: PathBuf,
     pub scene: Scene,
     pub pace: f64,
@@ -160,6 +197,12 @@ pub(crate) struct Show {
     calling: bool,
     /// the script is over: the last seconds
     over: bool,
+    /// the window plays it (`tick`): after a good end the last picture stays
+    live: bool,
+    /// the last picture stands, until Esc
+    stands: bool,
+    /// the last thing the script did was to say something: those are its words of the end
+    closing: bool,
     last: Option<Instant>,
     numbers: (Vec<f64>, Vec<(&'static str, f64)>),
 }
@@ -255,14 +298,18 @@ pub(crate) fn start(app: &mut App, path: &Path) -> Result<(), String> {
     let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let text = std::fs::read_to_string(&path).map_err(|e| format!("{name}: {e}"))?;
     let text = text.trim_start_matches('\u{feff}').to_string();
-    let folder = path.with_file_name(format!("{}-show", path.file_stem().unwrap_or_default().to_string_lossy()));
-    if std::fs::symlink_metadata(&folder).is_ok_and(|m| !m.is_dir()) {
-        return Err(format!("{}: the folder of the show is a link or a file; it must be a folder or nothing", folder.display()));
+    let outputs = path.with_file_name("outputs");
+    if std::fs::symlink_metadata(&outputs).is_ok_and(|m| !m.is_dir()) {
+        return Err(format!("{}: the folder for what shows save is a link or a file; it must be a folder or nothing", outputs.display()));
     }
     let job = Job { path: path.clone(), text: text.clone(), given: app.params.clone(), aloud: !app.theatre.window };
-    let script = Played::new(&job, folder.clone(), app.set.n("code.memory_mb"))?;
+    let script = Played::new(&job, outputs.clone(), app.set.n("code.memory_mb"))?;
+    let folder = stage_folder()?;
     let numbers = (crate::gui_numbers::kept(), crate::numbers_file::kept());
     JAIL.with(|j| *j.borrow_mut() = Some(folder.clone()));
+    OUTPUTS.with(|o| *o.borrow_mut() = Some(outputs));
+    let old = path.with_file_name(format!("{}-show", path.file_stem().unwrap_or_default().to_string_lossy())).join("examples");
+    EXAMPLES.with(|e| *e.borrow_mut() = Some(old).filter(|d| d.is_dir()));
     let mut stage = App::new(app.set.same());
     stage.lib = app.lib.clone();
     stage.theatre.window = app.theatre.window;
@@ -270,6 +317,9 @@ pub(crate) fn start(app: &mut App, path: &Path) -> Result<(), String> {
     (stage.unfold.live, stage.unfold.card) = (app.unfold.live, app.unfold.card);
     crate::ribbon_sets::load_files(&mut stage);
     stage.up_from_settings();
+    // the switches of the view that are only looks are as the person has them now (the grid, key G). Snap is no look: it
+    // decides where a click lands, so a lesson begins with it on
+    (stage.grid, stage.snapping) = (app.grid, true);
     stage.sized(app.size.0, app.size.1);
     crate::glide::on_show_clock(&mut stage);
     stage.note = format!("{name}: Space pauses, Esc stops");
@@ -280,7 +330,7 @@ pub(crate) fn start(app: &mut App, path: &Path) -> Result<(), String> {
     let cursor = [app.size.0 as f64 * 0.55, app.size.1 as f64 * 0.6];
     let kept = std::mem::replace(app, stage);
     let scene = Scene { cursor, flash: None, pressed: None, words: None, seen: Seen::Line, line: 0, name, text, paused: false };
-    app.show = Some(Box::new(Show { kept: Box::new(kept), script, folder, scene, pace: 1.0, held: None, clock: 0.0, acts: VecDeque::new(), spent: 0.0, calling: false, over: false, last: None, numbers }));
+    app.show = Some(Box::new(Show { kept: Box::new(kept), script, folder, scene, pace: 1.0, held: None, clock: 0.0, acts: VecDeque::new(), spent: 0.0, calling: false, over: false, live: false, stands: false, closing: false, last: None, numbers }));
     app.moved(cursor[0], cursor[1]);
     Ok(())
 }
@@ -293,10 +343,56 @@ pub(crate) fn stop(app: &mut App, said: &str) {
     // (the stage goes while its writes are still held in its folder)
     drop(kept);
     JAIL.with(|j| *j.borrow_mut() = None);
+    OUTPUTS.with(|o| *o.borrow_mut() = None);
+    EXAMPLES.with(|e| *e.borrow_mut() = None);
     crate::gui_numbers::put_back(&numbers.0);
     crate::numbers_file::put_back(&numbers.1);
-    sweep(&folder);
+    let _ = std::fs::remove_dir_all(&folder);
     app.note = said.to_string();
+}
+
+/// the script is over and its last picture stands in the window
+pub(crate) fn stands(app: &App) -> bool {
+    app.show.as_ref().is_some_and(|s| s.stands)
+}
+
+/// Esc: the stage goes and the person's program is back
+pub(crate) fn close(app: &mut App) {
+    let said = match &app.show {
+        Some(s) if s.over => over_words(&s.scene.name, s.clock),
+        _ => String::from("the show was stopped; your project is as it was"),
+    };
+    stop(app, &said);
+}
+
+/// another key after the script's last line: the pause before the last picture stays is over
+pub(crate) fn skip_pause(app: &mut App) -> bool {
+    let Some(s) = app.show.as_mut().filter(|s| s.over && !s.stands) else { return false };
+    s.acts.clear();
+    true
+}
+
+/// a button of the mouse while the last picture stands. true: the event goes on, to the stage (the buttons that turn and
+/// move the view) or, for a left press on the row of tabs (File), to the person's program, which is back first
+pub(crate) fn standing_button(app: &mut App, name: &str, pressed: bool) -> bool {
+    if !stands(app) {
+        return false;
+    }
+    let (turns, moves) = app.view_buttons();
+    if name == turns || name == moves {
+        return true;
+    }
+    let (x, y) = app.mouse_at();
+    if name != "left" || !pressed || y >= app.strip_h() {
+        return false;
+    }
+    close(app);
+    app.moved(x, y);
+    true
+}
+
+fn over_words(name: &str, seconds: f64) -> String {
+    format!("the show {name} is over ({seconds:.0} s); your project is as it was")
 }
 
 /// Space
@@ -315,9 +411,10 @@ pub(crate) struct Ended {
     pub prints: Vec<String>,
 }
 
-/// the clock goes on by `dt` seconds. Some: the show ended just now, and the person's program is back
+/// the clock goes on by `dt` seconds. Some: the script ended just now; the person's program is back, or, after a good end
+/// in the window, the last picture stands
 pub(crate) fn advance(app: &mut App, dt: f64) -> Option<Ended> {
-    let mut show = app.show.take()?;
+    let mut show = app.show.take_if(|s| !s.stands)?;
     let end = show.advance(app, dt);
     let (seconds, commands, prints) = (show.clock, show.script.commands(), show.script.prints());
     let name = show.scene.name.clone();
@@ -325,9 +422,19 @@ pub(crate) fn advance(app: &mut App, dt: f64) -> Option<Ended> {
     let failed = end?;
     let said = match &failed {
         Some(why) => format!("! {why}. The show ended there; your project is as it was"),
-        None => format!("the show {name} is over ({seconds:.0} s); your project is as it was"),
+        None => over_words(&name, seconds),
     };
-    stop(app, &said);
+    match app.show.as_mut().filter(|s| failed.is_none() && s.live) {
+        Some(s) => {
+            (s.stands, s.scene.words, s.scene.flash, s.scene.pressed) = (true, None, None, None);
+            // (the person turns and zooms: the view glides on the window's clock again)
+            crate::glide::on_window_clock(app);
+            app.notice.clear();
+            // (nothing is written over the picture: the title of the window says how to leave, window_title)
+            app.note.clear();
+        }
+        None => stop(app, &said),
+    }
     Some(Ended { seconds, commands, failed, prints })
 }
 
@@ -383,11 +490,15 @@ impl Show {
                     Wants::Command { line } => {
                         app.show_short();
                         self.scene.line = line;
+                        self.closing = false;
                         self.acts.push_back(Act::Wait(gn!(show.after_command)));
                     }
                     Wants::Call { name, a, line } => {
                         self.scene.line = line;
                         self.calling = true;
+                        if !matches!(name.as_str(), "wait" | "pace") {
+                            self.closing = name == "say";
+                        }
                         match calls::acts(app, &name, &a) {
                             Ok(all) => self.acts = all,
                             Err(e) => {
@@ -399,7 +510,13 @@ impl Show {
                     }
                     Wants::Done => {
                         self.over = true;
-                        self.acts.push_back(Act::Wait(gn!(show.end_seconds)));
+                        // (show.end_seconds are seconds of the person, whatever pace the script chose)
+                        self.pace = 1.0;
+                        // the words of the end: the script's own last say, else the standard ones; they go like every caption
+                        if !self.closing {
+                            self.scene.words = Some(Words { text: String::from("The lesson has ended."), at: Spot::Top, left: app.set.n("show.end_seconds") });
+                        }
+                        self.acts.push_back(Act::Wait(self.scene.words.as_ref().map_or(0.0, |w| w.left)));
                     }
                     Wants::Failed(line, why) => {
                         self.scene.line = line;
@@ -450,7 +567,8 @@ pub(crate) fn tick(app: &mut App, now: Instant) -> (bool, Option<Instant>) {
         }
     }
     let Some(show) = &mut app.show else { return (draw, None) };
-    if show.scene.paused {
+    show.live = true;
+    if show.scene.paused || show.stands {
         show.last = None;
         return (draw, None);
     }
@@ -470,10 +588,14 @@ pub(crate) fn tick(app: &mut App, now: Instant) -> (bool, Option<Instant>) {
 
 /// without a screen: the whole show on a stepped clock, with a picture every so often
 pub(crate) fn play_through(app: &mut App, path: &Path, every: Option<(f64, PathBuf)>) -> Result<String, String> {
-    if let Some((_, folder)) = &every {
-        std::fs::create_dir_all(folder).map_err(|e| format!("{}: {e}", folder.display()))?;
-    }
     start(app, path)?;
+    // (made after the start: the pictures may go into the folder of the show, which the start empties)
+    if let Some((_, folder)) = &every {
+        if let Err(e) = std::fs::create_dir_all(folder) {
+            stop(app, "");
+            return Err(format!("{}: {e}", folder.display()));
+        }
+    }
     let (mut clock, mut next, mut pictures) = (0.0, 0.0, 0);
     let ended = loop {
         if let Some(e) = advance(app, STEP) {
@@ -516,3 +638,6 @@ fn picture(app: &mut App, file: &Path) -> Result<(), String> {
 #[cfg(test)]
 #[path = "show_tests.rs"]
 mod tests;
+#[cfg(test)]
+#[path = "show2_tests.rs"]
+mod tests_of_the_stage;

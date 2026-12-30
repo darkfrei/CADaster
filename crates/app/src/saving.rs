@@ -229,6 +229,8 @@ impl App {
             "step" => ("STEP file", "exports"),
             _ => ("project", "projects"),
         };
+        // (on the stage of a show everything goes into one folder beside the lesson)
+        let folder = if crate::show::on_stage() { "outputs" } else { folder };
         self.note = match name.is_empty() {
             true => format!("type a name for the {thing} and press Enter (it goes into the folder {folder} beside the program)"),
             false => format!("name: {name}   (Enter saves to the folder {folder}, a typed name takes its place, Esc cancels)"),
@@ -290,7 +292,8 @@ impl App {
             return;
         }
         let there: Vec<PathBuf> = self.files_of(what, name).into_iter().filter(|f| what != "part" && f.is_file()).collect();
-        if there.is_empty() {
+        // (the stage of a show replaces what an earlier play saved: nobody is there to answer)
+        if there.is_empty() || crate::show::on_stage() {
             self.write_named(what, name);
             return;
         }
@@ -334,6 +337,7 @@ impl App {
         }
         self.write_native(if what == "part" { "part" } else { "save" }, &files[0]);
         self.say_short(&files[0]);
+        crate::show::said_saved(self, &files[0], "");
     }
 
     fn write_step(&mut self, files: &[PathBuf]) {
@@ -359,6 +363,7 @@ impl App {
             Ok(()) => format!("saved {} in {}{warning}", file_of(&files[0]), crate::places::exports(&self.folder()).display()),
             Err(e) => format!("! not saved: {e}"),
         };
+        crate::show::said_saved(self, &files[0], &warning);
         self.say_thread(Some(node), false);
     }
 
@@ -410,6 +415,10 @@ impl App {
     /// the title of the window: the name of the project, and a star while there is unsaved work
     pub(crate) fn window_title(&self) -> String {
         let program = concat!("CADaster ", env!("CARGO_PKG_VERSION"));
+        // (over the last picture of a show nothing is written: how to leave it stands here)
+        if crate::show::stands(self) {
+            return format!("{program} - the lesson has ended: Esc goes back to your project");
+        }
         match (&self.project_name, self.has_unsaved_work()) {
             (Some(name), false) => format!("{program} - {name}"),
             (Some(name), true) => format!("{program} - {name} *"),

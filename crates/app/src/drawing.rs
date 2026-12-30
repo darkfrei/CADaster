@@ -536,7 +536,7 @@ impl App {
 
     // ---- modes
 
-    fn ways(&self) -> Option<(&'static str, Vec<&'static str>, usize)> {
+    pub(crate) fn ways(&self) -> Option<(&'static str, Vec<&'static str>, usize)> {
         if self.mode != Mode::Sketch || panels::now(self).is_some() {
             return None;
         }
@@ -554,7 +554,7 @@ impl App {
     }
 
     /// where the tabs of the drawing tool stand, and how high their panel is
-    fn way_box(&self, names: &[&str]) -> (f64, f64, f64) {
+    pub(crate) fn way_box(&self, names: &[&str]) -> (f64, f64, f64) {
         let (x, y) = panels::corner(self);
         // (the line: two rows more, its buttons and what their keys are)
         let more = if self.tool == Tool::Line { 46.0 } else { 0.0 };

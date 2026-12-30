@@ -6,9 +6,9 @@
 - Ctrl+V pastes into the command line and into fields; pasted lines run as several commands. Ctrl+C copies the marked field, the
   answer or the help box. Windows: system clipboard. Linux: needs wl-paste, xclip or xsel.
 - A `.cdc` that uses `ui` is a show: it plays the window (File > Open, drop, `--open`). Space pauses, Esc stops. It plays on a
-  stage of its own: your project and settings are untouched, and what it saves goes into `<name>-show` beside the file.
+  stage of its own: your project and settings are untouched (where what it saves goes: show-2.md).
 - Commands that name a thing instead of its pixels: `where`, `hover`, `click`, `rclick`, `dclick`, `mouse_down`, `mouse_up`.
-- A lesson: examples/code/shows/plate-with-four-holes.cdc (about one minute).
+- A lesson: shows/1_plate-with-four-holes.cdc (about one minute).
 - A show and the wheel's animation have one clock: what `ui:wheel` or a wheel command starts moves in the show's time,
   stands while the show is paused and follows `ui:pace`.
 - The lesson draws its plate with the first corner at the origin (before, around it): the lower edge and the first click
@@ -17,7 +17,7 @@
 ## Guide
 
 - Size the window: press F4 and type `size 1920 1080` (before the lesson; a playing show does not let the size change).
-- Start the lesson: File > Open (or drop onto the window) `examples/code/shows/plate-with-four-holes.cdc`, or `cadaster --open <that file>`.
+- Start the lesson: File > Open (or drop onto the window) `shows/1_plate-with-four-holes.cdc`, or `cadaster --open <that file>`.
 - Stop it: Esc (your project and settings come back). Space pauses and goes on.
 - Slower: change `ui:pace(1)` in the file to `ui:pace(0.5)` (0.25 to 8). There is no step-by-step key yet; Space at any moment is what there is.
 - If a step fails the lesson ends there, your own project comes back, and the message line says the file, the line and why.

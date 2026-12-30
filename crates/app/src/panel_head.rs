@@ -24,6 +24,8 @@ pub(crate) const HEAD_D: f64 = crate::gui_numbers::default::menu::head_button;
 #[derive(Default)]
 pub(crate) struct PanelUi {
     pub help: Option<Help>,
+    /// a number typed and not yet confirmed (typed_entry.rs)
+    pub entry: crate::typed_entry::Entry,
     /// the field of the extrude / sheet panel that takes typed numbers (None: the first one
     /// of the tool, as before)
     pub pull_field: Option<usize>,

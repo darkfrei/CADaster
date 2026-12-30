@@ -85,6 +85,18 @@ impl Project {
         Ok((format!("shell row \"{}\" thickness {t}{open} side {}", self.nodes[i].name, if out { "out" } else { "in" }), said))
     }
 
+    /// what `shell ...` would make of the places of its part; nothing of the project changes
+    pub(crate) fn shell_would(&mut self, cmd: &str) -> Result<Vec<(usize, crate::model::Part)>, String> {
+        let row = ask(&self.shell_form(cmd)?.0)?.row.unwrap_or_default();
+        let model = self.owner(self.find(&row).map_err(|e| format!("shell: {e}"))?);
+        let was = self.was();
+        let done = self.shell_run(cmd);
+        self.settle();
+        let made = done.map(|_| (0..self.nodes.len()).filter(|&r| self.is_place(r) && self.owner(r) == model).filter_map(|r| Some((r, self.placed.get(r)?.clone()?))).collect());
+        self.put_back(was);
+        made
+    }
+
     pub(super) fn shell_run(&mut self, cmd: &str) -> Result<String, String> {
         if self.replaying {
             self.settle();

@@ -1,4 +1,4 @@
-CADaster 0.0.129   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.130   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
@@ -39,6 +39,20 @@ I WANT TO ...                          -> READ
   write a project as code, parameters  -> New in 0.0.99 (CADaster Code)
   watch a lesson, record a video      -> New in 0.0.105 (a show)
   pictures of parts, an atlas          -> guides\pictures.md ; New in 0.0.96 (pictures)
+
+New in 0.0.130: sizes by the mouse, and a typed number counts only when it is confirmed
+  Typing a number  The field shows what you type, the model waits. Enter or Tab confirms (so does a click into another field
+                   or on a button of the panel); Esc puts the value back, a second Esc does what Esc did before. A red frame
+                   says the text is no number ("12," or "abc"): nothing changes. So 123 is taken once, not as 1, 12 and 123.
+                   The old way, where every key counts: set fields.apply each_key
+  Step of the      At the foot of Extrude, Sheet with a profile and Shell: "Step mm 1 | 0.5 | 0.2 | 0.1" (the setting
+  arrow            model.drag_round_mm). The arrow goes in that step; hold the no-snap key for a free value.
+  Step of the      The same row in the panel of Line, Rectangle, Circle and Polygon (the setting sketch.point_step_mm).
+  points           1 is the grid that is drawn (1 mm; far out 5 or 10); a finer step also rounds the radius of a dragged
+                   circle. A point, a line or a corner that is caught still wins.
+  Shell            Drag its arrow for the thickness. With an open face the arrow lies on the rim, closed all round it goes
+                   from the largest face into the body. The hollow body follows the drag while one is made within 0.12 s,
+                   else it comes when you let go.
 
 New in 0.0.129: part, under the mouse, clicked: pale yellow under the mouse, orange when selected
 

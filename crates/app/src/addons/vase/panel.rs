@@ -464,9 +464,11 @@ impl Open {
 
     /// what was typed goes into its field. true: something changed. Err: it is no number for it
     fn take(&mut self) -> Result<bool, String> {
-        let Some(t) = self.typed.take() else { return Ok(false) };
+        let Some(t) = self.typed.clone() else { return Ok(false) };
         let f = self.now;
+        // (a text that is refused stays in the field)
         if t.is_empty() {
+            self.typed = None;
             // an emptied place of the table: no point at this height; an emptied wall: solid
             return match f {
                 Field::Cell(_, 1 | 2) | Field::Wall | Field::Blend => {
@@ -481,6 +483,7 @@ impl Open {
         if (!sign && v < 0.0) || ((matches!(f, Field::Height | Field::Cell(_, 1)) || f == Field::Counter && matches!(self.counter, Second::Ratio(_))) && v == 0.0) {
             return Err(format!("vase: {t} does not go here: above 0"));
         }
+        self.typed = None;
         match f {
             Field::Count => self.count = (v.round() as usize).to_string(),
             Field::Height => self.stretch(v),
@@ -527,6 +530,7 @@ fn commit(app: &mut App) -> bool {
         }
         Err(e) => {
             app.note = format!("! {e}");
+            app.pui.entry.refused = true;
             false
         }
     }

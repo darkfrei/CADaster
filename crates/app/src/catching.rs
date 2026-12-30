@@ -165,6 +165,12 @@ impl App {
         self.ctrl || self.hold
     }
 
+    /// what a free point is rounded to: sketch.point_step_mm below 1 mm, else the step of the grid that is drawn
+    pub(crate) fn point_step(&self) -> f64 {
+        let s = self.set.n("sketch.point_step_mm");
+        if s > 0.0 && s < 1.0 { s } else { self.step() }
+    }
+
     /// the corners of the drawn lines (every end, not only where a line begins)
     fn line_ends(&self) -> Vec<P> {
         let d = self.sketch_doc();
@@ -212,7 +218,7 @@ impl App {
                         if l <= num!(length.same_point.model) {
                             return None;
                         }
-                        let s = self.step();
+                        let s = self.point_step();
                         let mut p = [0.0; 2];
                         if e[0] == 0.0 || e[1] == 0.0 {
                             // along an axis the grid counts
@@ -245,7 +251,7 @@ impl App {
             return None;
         }
         // (along a level or upright one the grid counts)
-        let s = self.step();
+        let s = self.point_step();
         let at = match (d[0] == 0.0, d[1] == 0.0) {
             (true, _) => [p[0], (raw[1] / s).round() * s],
             (_, true) => [(raw[0] / s).round() * s, p[1]],
@@ -350,8 +356,8 @@ impl App {
             return Some((p, Caught::Corner));
         }
         // 4, 5
-        let s = self.step();
-        let grid = raw.map(|v| (v / s).round() * s);
+        let s = self.point_step();
+        let grid = raw.map(|v| crate::move_tool::snap(v, s));
         let Some((t, what)) = ways.first() else { return Some((grid, Caught::Grid)) };
         let along = (raw[0] - last[0]) * t[0] + (raw[1] - last[1]) * t[1];
         let held = [last[0] + t[0] * along, last[1] + t[1] * along];

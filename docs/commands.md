@@ -1364,6 +1364,13 @@ Lines of a `.cadaster-part` file that are new: `sketch origin .. x_axis .. y_axi
 Keys: a letter with Ctrl held does nothing but: Ctrl with the key of Undo (takes back), Ctrl+C, Ctrl+V; Ctrl+Y and Ctrl+Shift with the key
 of Undo say "there is no redo yet".
 
+## Changed in 0.0.130 (sizes by the mouse; a typed number counts only when confirmed)
+
+No new command word. Settings:
+- `set sketch.point_step_mm 1|0.5|0.2|0.1` (1): the step a free point of a drawing lands on; 1 is the grid that is drawn.
+- `set model.drag_round_mm <mm>` (as before): the step of the drag arrows; now chosen in the panels of Extrude, Sheet and Shell.
+- `set fields.apply confirm|each_key` (confirm): does a typed number count at once or when it is confirmed.
+
 ## Changed in 0.0.129 (part, under the mouse, clicked)
 
 | command | meaning | example |

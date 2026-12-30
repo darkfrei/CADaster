@@ -180,7 +180,12 @@ fn a_middle_click_accepts_and_esc_or_a_right_click_puts_all_back() {
         a.script("key 7").unwrap();
         match how {
             "middle" | "right" => click(&mut a, (500.0, 600.0), how),
-            "esc" => a.key('\x1b'),
+            // (the first Esc takes back the typed 7, the second cancels)
+            "esc" => {
+                a.key('\x1b');
+                assert!(a.typed.is_empty() && a.move_open(), "{}", a.note);
+                a.key('\x1b');
+            }
             b => {
                 let p = spot(&a, b);
                 click(&mut a, p, "left");

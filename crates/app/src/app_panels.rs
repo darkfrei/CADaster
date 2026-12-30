@@ -53,6 +53,8 @@ pub(crate) static PANEL: Panel = Panel {
             app.pull_enter();
         }
     },
+    confirm: App::pull_confirm,
+    revert: |app| app.typed_take_back(),
     cancel: App::pull_cancel,
     leave: App::pull_cancel,
     key: App::pull_key,
@@ -60,7 +62,10 @@ pub(crate) static PANEL: Panel = Panel {
         // (the list under the numbers first: pull_press takes every other click on the panel)
         // (while a run of lines is picked the lines come before the arrow that lies over them)
         let run = app.pui.run.is_some() && !panels::over(app, sx, sy);
-        app.typed_before_action(sx, sy);
+        let (x, y) = panels::corner(app);
+        if app.pull_arrow().is_some() && app.step_press("model.drag_round_mm", x, y + app.pull_tall() - crate::arrow_value::STEP_ROW - 2.0, sx, sy) {
+            return true;
+        }
         let used = app.lean_block_press(sx, sy) || app.take_press(sx, sy) || app.pull_shift_press(sx, sy) || run && app.region_press(sx, sy) || app.pull_field_press(sx, sy) || app.pull_press(sx, sy);
         if used {
             app.pull_raw = None;
@@ -157,18 +162,17 @@ impl App {
     }
 
     // Esc and Cancel: the preview goes, and a number that was typed with it
-    /// a number that was typed and not yet entered goes into its field before a click on Add, Take away, New part,
-    /// Through or another way: the click would forget it
-    fn typed_before_action(&mut self, sx: f64, sy: f64) {
-        let action = self.pull_boxes().into_iter().any(|b| matches!(b.4, "add" | "cut" | "new" | "through" | "along" | "against" | "two" | "whole" | "each") && sx >= b.0 && sx < b.0 + b.2 && sy >= b.1 && sy < b.1 + b.3);
-        if !action || self.typed.is_empty() || self.pull().is_none_or(|p| p.how != How::Pull) {
-            return;
+    /// what is typed goes into its field. false: it cannot be read (it stays), or the body cannot be built so
+    pub(crate) fn pull_confirm(&mut self) -> bool {
+        if self.typed.is_empty() {
+            return true;
         }
-        let text = std::mem::take(&mut self.typed);
+        if !self.typed_reads() {
+            return false;
+        }
         let field = self.pull_fields_all().get(self.pull_field_now()).map_or("height", |f| f.0);
-        if let Ok(v) = text.parse::<f64>() {
-            self.pull_put(field, v);
-        }
+        let v = crate::typed_entry::number(&std::mem::take(&mut self.typed));
+        v.is_none_or(|v| self.pull_put(field, v))
     }
 
     fn pull_cancel(&mut self) {
@@ -179,7 +183,7 @@ impl App {
     /// a key while the panel is open. true: used
     fn pull_key(&mut self, c: char) -> bool {
         match c {
-            '0'..='9' | '.' => self.typed.push(c),
+            '0'..='9' | '.' | ',' => self.typed.push(c),
             '-' if self.typed.is_empty() => self.typed.push(c),
             // a run of lines that is being picked: its last piece goes, Esc drops all of it
             '\x08' if self.typed.is_empty() && self.pui.run.is_some() => self.run_back(),
@@ -261,10 +265,7 @@ impl App {
 
     /// Enter in the panel: the typed number goes into its field, then the panel is accepted
     pub(crate) fn pull_enter(&mut self) {
-        let text = std::mem::take(&mut self.typed);
-        let fields = self.pull_fields_all();
-        let field = fields.get(self.pull_field_now()).map_or("height", |f| f.0);
-        if text.parse::<f64>().ok().is_none_or(|v| self.pull_put(field, v)) {
+        if self.pull_confirm() {
             self.pull_end(true);
         }
     }
@@ -277,11 +278,8 @@ impl App {
             return;
         }
         let now = self.pull_field_now();
-        let text = std::mem::take(&mut self.typed);
-        if let Ok(v) = text.parse::<f64>() {
-            if !self.pull_put(fields[now].0, v) {
-                return;
-            }
+        if !self.pull_confirm() {
+            return;
         }
         let n = fields.len();
         self.pui.pull_field = Some(if back { (now + n - 1) % n } else { (now + 1) % n });
@@ -381,8 +379,7 @@ impl App {
                 // what is changed
                 let ops = 56.0 + 28.0 * fields.len() as f64;
                 c.letters(x as isize + 10, (y + ops + 52.0) as isize, &crate::letters::fit_dots(&self.pull_target_words(p), 232.0), dim);
-                let typed = self.typed.parse::<f64>().ok().filter(|_| now == Some("height")).map_or(p.h, |v| if p.pick == 1 { 0.0 - v.abs() } else { v });
-                c.letters(x as isize + 10, (y + ops + 69.0) as isize, &crate::letters::fit_dots(&self.pull_way_words(p, if self.typed == "-" { -1.0 } else { typed }), 232.0), dim);
+                c.letters(x as isize + 10, (y + ops + 69.0) as isize, &crate::letters::fit_dots(&self.pull_way_words(p, p.h), 232.0), dim);
             }
             How::Chamfer => {
                 field(c, "angle", "Angle deg", 30.0, p.angle);
@@ -404,6 +401,9 @@ impl App {
                 c.letters(x as isize + 10, y as isize + 152, "of the sketch origin;", dim);
                 c.letters(x as isize + 10, y as isize + 168, "turns 0: one full turn", dim);
             }
+        }
+        if self.pull_arrow().is_some() {
+            self.step_paint(c, "model.drag_round_mm", x, y + self.pull_tall() - crate::arrow_value::STEP_ROW - 2.0);
         }
         // (with no sketch open the first body of a part has nothing to be added to; a sketch on a face makes no new part)
         let (open, tied) = (self.project.sketch_open(), self.project.tied(self.project.open).is_some());

@@ -128,7 +128,8 @@ fn at_a_distance_from_a_plane() {
         click(&mut a, [25.0, 20.0, 20.0]);
         assert!(a.new_plane().is_err() && a.note.starts_with("From: face"), "{}", a.note);
         typed.chars().for_each(|c| a.key(c));
-        assert_eq!(a.new_value(1), typed);
+        // (0.0.130: a typed number waits for its confirmation: the field shows it, the form does not hold it yet)
+        assert!(a.new_value(1).is_empty() && a.pui.entry.shown(true, "") == typed, "{:?}", a.pui.entry.text);
         a.frame();
         a.script("key enter").unwrap();
         made(&a, [25.0, 20.0, z], [0.0, 0.0, 1.0]);

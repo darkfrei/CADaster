@@ -63,6 +63,8 @@ const DEFAULTS: &[(&str, &str, &str)] = &[
     ("sketch.free_round_mm", "0.01", "without snap a clicked point is rounded to this"),
     ("sketch.grid_min_pixels", "4", "the grid step (1, 5, 10, 50, 100 mm) is the smallest that is this wide"),
     ("sketch.polygon_sides", "6", "the Polygon tool draws this many sides"),
+    ("fields.apply", "confirm", "a typed number counts: confirm = after Enter, Tab or a click (Esc takes it back); each_key = with every key, as before"),
+    ("sketch.point_step_mm", "1", "a free point of a drawing lands on this step: 1 = the grid that is drawn (1 mm; far out 5, 10 ...), below 1 = that step (the choice in the panel of the drawing tool writes it)"),
     ("sketch.circle_step_mm", "0.5", "the radius of a drawn circle is rounded to this"),
     ("sketch.circle_typed", "diameter", "a number typed while a circle is drawn is its diameter or its radius (set sketch.circle_typed diameter|radius)"),
     ("sketch.typed_angle", "axis", "a number typed as the angle of a line that is drawn counts from: axis = the X of the sketch; last = the line before it (set sketch.typed_angle axis|last)"),
@@ -485,7 +487,7 @@ const LIGHT: &[(&str, &str)] = &[
 const MODELING: &[&str] = &[
     "parts.on_one", "parts.count", "model.default_height_mm", "model.up_axis", "import.ask_over_mb", "export.up_axis", "export.failed_cut", "export.tools", "cut.keeps", "loft.between", "loft.match", "sweep.seat", "sweep.keep", "offset.corners", "model.precision_zero", "boolean.zero_between", "run.refused", "code.open_shows", "code.keep_on_error", "code.steps", "code.seconds", "code.memory_mb", "code.write_anywhere", "code.reload", "sketch.direction_axes", "text.stroke", "text.spacing", "shell.side", "mesh.fit", "mesh.path", "mesh.within_mm", "recognise.kinds", "recognise.angle_deg", "recognise.within_mm", "recognise.several", "boolean.way", "boolean.proof", "boolean.proof_behind", "sketch.over_edge", "negative.follow", "move.cut", "model.height_step_mm", "model.angle_step_deg", "model.chamfer_angle_deg", "model.chamfer_circle_part", "model.fillet_tolerance",
     "model.drag_round_mm", "model.chord_part_of_size", "model.chord_min_mm", "sketch.free_round_mm",
-    "sketch.after_pull", "sketch.tool_at_start", "sketch.polygon_sides", "sketch.circle_step_mm", "detail.holes", "detail.countersinks", "detail.hole_chamfer_mm", "stl.deviation_mm", "stl.angle_deg", "stl.warn_mb", "stl.chord_mm", "stl.mesh", "stl.grade", "stl.vase_mesh", "stl.edge_mm", "stl.flat_faces", "stl.pose", "sketch.circle_typed", "sketch.typed_angle", "stl.fastener_threads", "stl.thread_clearance_mm",
+    "sketch.after_pull", "sketch.tool_at_start", "sketch.polygon_sides", "sketch.circle_step_mm", "sketch.point_step_mm", "detail.holes", "detail.countersinks", "detail.hole_chamfer_mm", "stl.deviation_mm", "stl.angle_deg", "stl.warn_mb", "stl.chord_mm", "stl.mesh", "stl.grade", "stl.vase_mesh", "stl.edge_mm", "stl.flat_faces", "stl.pose", "sketch.circle_typed", "sketch.typed_angle", "stl.fastener_threads", "stl.thread_clearance_mm",
 ];
 
 fn file_of(key: &str) -> usize {

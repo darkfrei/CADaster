@@ -3061,7 +3061,7 @@ impl App {
     }
 
     fn enter(&mut self) {
-        if self.typed.is_empty() {
+        if self.typed.is_empty() || !self.typed_reads() {
             return;
         }
         let v = std::mem::take(&mut self.typed);

@@ -155,8 +155,8 @@ impl App {
     }
 
     pub(crate) fn draw_value(&self, v: Value) -> Option<f64> {
-        // (the number that is being typed counts already: the shape shows it)
-        if !self.typed.is_empty() && self.draw_fields().get(self.draw_field_now()) == Some(&v) {
+        // (only what was confirmed: the number that is being typed stands in its field and nowhere else. fields.apply each_key: it counts)
+        if self.acts_each_key() && !self.typed.is_empty() && self.draw_fields().get(self.draw_field_now()) == Some(&v) {
             return self.typed.parse().ok().filter(|x: &f64| x.is_finite() && *x != 0.0 || matches!(v, Value::X | Value::Y | Value::Dx | Value::Dy | Value::Angle));
         }
         self.draw_now()?.typed.iter().find(|t| t.0 == v).map(|t| t.1)
@@ -164,7 +164,7 @@ impl App {
 
     /// a number is typed for the piece that is drawn: from now on the mouse gives only what is not typed, as it stands (catching.rs)
     pub(crate) fn draw_typed(&self) -> bool {
-        !self.draw_fields().is_empty() && (!self.typed.is_empty() || self.draw_now().is_some_and(|d| !d.typed.is_empty()))
+        !self.draw_fields().is_empty() && (self.acts_each_key() && !self.typed.is_empty() || self.draw_now().is_some_and(|d| !d.typed.is_empty()))
     }
 
     pub(crate) fn draw_field_now(&self) -> usize {
@@ -241,26 +241,25 @@ impl App {
         self.draw_value(Value::Diameter).map(|d| d / 2.0).or(self.draw_value(Value::Radius)).unwrap_or_else(|| {
             // (a point that was caught lies on the circle: the step is for a free place)
             let step = self.catch(self.mouse.0, self.mouse.1).is_none_or(|c| c.1 == crate::catching::Caught::Grid || (c.1 == crate::catching::Caught::Free && !self.hold));
-            let round = self.set.n("sketch.circle_step_mm");
-            if step { (dist(first, m) / round).round() * round } else { clean(dist(first, m)) }
+            // (a step of points below 1 mm is that of the radius too)
+            let fine = self.set.n("sketch.point_step_mm");
+            let round = if fine > 0.0 && fine < 1.0 { fine } else { self.set.n("sketch.circle_step_mm") };
+            if step { crate::move_tool::snap(dist(first, m), round) } else { clean(dist(first, m)) }
         })
     }
 
     // the typed text goes into its field; false: it is no number, or one the field cannot take
     fn draw_put(&mut self) -> bool {
+        if !self.typed_reads() {
+            return false;
+        }
         let text = std::mem::take(&mut self.typed);
         if text.is_empty() {
             return true;
         }
         let fields = self.draw_fields();
         let field = fields.get(self.draw_field_now()).copied().unwrap_or(Value::X);
-        let v = match text.parse::<f64>() {
-            Ok(v) if v.is_finite() => v,
-            _ => {
-                self.note = format!("! {text} is no number");
-                return false;
-            }
-        };
+        let Some(v) = crate::typed_entry::number(&text) else { return false };
         // (the radius and the turn of an arc may be below 0: it bends the other way)
         let arc = self.tool == Tool::Line && matches!(field, Value::Radius | Value::Turn);
         let above = !arc && matches!(field, Value::Length | Value::Distance | Value::Diameter | Value::Radius | Value::Across | Value::Side);
@@ -564,7 +563,7 @@ impl App {
         let (x, y) = panels::corner(self);
         // (the line: two rows more, its buttons and what their keys are)
         let more = if self.tool == Tool::Line { 46.0 } else { 0.0 };
-        (x, y, 27.0 + mode_tabs(x, y, names).1 + 6.0 + more)
+        (x, y, 27.0 + mode_tabs(x, y, names).1 + 6.0 + more + crate::arrow_value::STEP_ROW)
     }
 
     /// a click on the small panel of the drawing tool. true: used
@@ -574,6 +573,16 @@ impl App {
         if self.popup.is_some() || self.menu.is_some() || sx < x || sx >= x + panels::WIDE || sy < y || sy >= y + tall {
             return false;
         }
+        // (a click on the panel confirms what is typed)
+        if !self.typed.is_empty() && !self.draw_fields().is_empty() && !self.draw_put() {
+            self.click = None;
+            return true;
+        }
+        if self.step_press("sketch.point_step_mm", x, y + tall - crate::arrow_value::STEP_ROW - 2.0, sx, sy) {
+            self.click = None;
+            return true;
+        }
+        let tall = tall - crate::arrow_value::STEP_ROW;
         if self.tool == Tool::Line {
             self.click = None;
             if let Some(k) = tab_at(x, y + 27.0, &names, sx, sy) {
@@ -615,6 +624,8 @@ impl App {
         self.window_box(c, (x, y, panels::WIDE - 2.0, tall - 2.0), 23.0);
         c.letters_bold(x as isize + 10, y as isize + 4, title, self.col("text"));
         self.tabs_paint(c, x, y + 27.0, &names, now);
+        self.step_paint(c, "sketch.point_step_mm", x, y + tall - crate::arrow_value::STEP_ROW - 2.0);
+        let tall = tall - crate::arrow_value::STEP_ROW;
         if self.tool != Tool::Line {
             return;
         }

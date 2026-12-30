@@ -415,17 +415,17 @@ impl App {
         }).collect()
     }
 
-    /// the way of the drag that runs, or of the number that is typed
+    /// the way of the drag that runs (a typed number moves only when it is confirmed)
     pub(crate) fn piece_way(&self) -> P {
         if self.move_two() {
             return self.move_two_way().map_or([0.0; 2], |(a, b, _)| [b[0] - a[0], b[1] - a[1]]);
         }
         let mut by = [0.0; 2];
         let k = self.mv.axis.unwrap_or(0).min(1);
-        by[k] = match self.typed.parse::<f64>() {
-            Ok(v) if v.is_finite() => v - self.move_total(k),
-            _ if self.mv.drag => self.mv.done,
-            _ => 0.0,
+        by[k] = match crate::typed_entry::number(&self.typed).filter(|_| self.acts_each_key()) {
+            Some(v) => v - self.move_total(k),
+            None if self.mv.drag => self.mv.done,
+            None => 0.0,
         };
         by
     }

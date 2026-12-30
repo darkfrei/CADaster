@@ -275,6 +275,8 @@ fn touch_the_lines_are_tied_to_nothing_and_read_back_from_a_file() {
 #[test]
 fn touch_window_a_line_at_an_angle_by_typed_numbers_and_clicks() {
     let mut a = app("line from 60 -60 to 60 60; circle at -40 0 radius 10; ui sketch.line_angle");
+    // (the line shown by numbers that are not confirmed yet: the old way)
+    a.set.put_quiet("fields.apply", "each_key");
     assert_eq!(a.touch_way(), Some(Own::Angle));
     // the angle is the first field, the length the next
     click(&mut a, [0.0, 0.0]);
@@ -346,6 +348,8 @@ fn touch_window_a_line_at_an_angle_by_typed_numbers_and_clicks() {
 #[test]
 fn touch_window_at_an_angle_to_the_side_of_the_mouse_and_parallel() {
     let mut a = app("circle at 0 0 radius 10; line from -60 40 to 60 60; ui sketch.line_touch_angle");
+    // (the line shown by numbers that are not confirmed yet: the old way)
+    a.set.put_quiet("fields.apply", "each_key");
     // a number before the circle is refused, and a click beside it says what is wanted
     keys(&mut a, "3");
     assert!(a.note.contains("click the circle or arc first") && a.typed.is_empty(), "{}", a.note);

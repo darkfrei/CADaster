@@ -25,6 +25,8 @@ pub(crate) static PANEL: Panel = Panel {
     shows_typed: true,
     title: |_| Some((String::from("Move"), "place")),
     tall: |_| Some(PANEL_H),
+    confirm: App::move_typed,
+    revert: |app| app.typed_take_back(),
     accept: |app| app.move_end(true),
     cancel: |app| app.move_end(false),
     // another tool: what was moved stays moved (every movement is a line of the log already)
@@ -412,15 +414,12 @@ impl App {
     // the typed number is what its field shall show: the rows go the rest of the way.
     // false: it is no number or there is nothing to move
     fn move_typed(&mut self) -> bool {
-        let text = std::mem::take(&mut self.typed);
-        if text.is_empty() {
-            return true;
-        }
-        let k = self.mv.axis.unwrap_or(0);
-        let Ok(v) = text.parse::<f64>() else {
-            self.note = format!("! {text} is not a number");
+        if !self.typed_reads() {
             return false;
-        };
+        }
+        let text = std::mem::take(&mut self.typed);
+        let k = self.mv.axis.unwrap_or(0);
+        let Some(v) = crate::typed_entry::number(&text) else { return text.is_empty() };
         if self.mover().is_none() && self.move_pieces().is_none() {
             self.note = String::from("! nothing is selected: click a part first");
             return false;

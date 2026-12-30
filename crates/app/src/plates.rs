@@ -201,7 +201,15 @@ impl App {
         self.sunk(c, b, cursor);
         let room = b.2 - 14.0;
         let shown = crate::letters::tail(text, room);
-        c.letters((b.0 + 7.0) as isize, Self::line_in(b), shown, color);
+        let refused = cursor && self.pui.entry.refused;
+        c.letters((b.0 + 7.0) as isize, Self::line_in(b), shown, if refused { self.col("handle_cut") } else { color });
+        if refused {
+            // (a number that was not taken)
+            let red = self.col("handle_cut");
+            for (x, y, w, h) in [(b.0, b.1, b.2, 2.0), (b.0, b.1 + b.3 - 2.0, b.2, 2.0), (b.0, b.1, 2.0, b.3), (b.0 + b.2 - 2.0, b.1, 2.0, b.3)] {
+                c.rect(x, y, w, h, red);
+            }
+        }
         if cursor {
             c.rect((b.0 + 8.0 + crate::letters::wide(shown)).round().min(b.0 + b.2 - 4.0), b.1 + 4.0, 1.0, b.3 - 8.0, self.col("text"));
         }

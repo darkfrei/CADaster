@@ -411,7 +411,8 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
             self.line_marks(c, if word.is_empty() { crate::catching::Caught::Free } else { caught });
         }
         // a helper line follows the mouse, or waits at its point for the angle
-        let degrees = self.typed.parse::<f64>().unwrap_or(0.0);
+        // (a typed angle shows when it is confirmed)
+        let degrees = crate::typed_entry::number(&self.typed).filter(|_| self.acts_each_key()).unwrap_or(0.0);
         if let Some(d) = self.helper_direction(degrees) {
             let far = self.plane_half() * 3.0;
             let p = self.pending.first().copied().unwrap_or(m);
@@ -1156,7 +1157,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
             // (a vase whose numbers are being changed: the new one)
             let unfolding = crate::addons::sheet::unfold_play::picture(self, i);
             let unfolds = unfolding.is_some();
-            let unfolding = unfolding.or_else(|| crate::addons::vase::panel::picture(self, i)).or_else(|| crate::addons::gears::panel::picture(self, i)).or_else(|| self.hold_picture(i));
+            let unfolding = unfolding.or_else(|| crate::addons::vase::panel::picture(self, i)).or_else(|| crate::addons::gears::panel::picture(self, i)).or_else(|| self.hold_picture(i)).or_else(|| self.shell_picture(i));
             c.lean = crate::addons::vase::tint_of(self, i, dark);
             let p = unfolding.as_deref().unwrap_or(p);
             if !unfolds && !self.in_window(i) {

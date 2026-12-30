@@ -32,6 +32,8 @@ mod saving;
 #[cfg(test)]
 mod saving2_tests;
 mod typed_number;
+mod typed_entry;
+mod arrow_value;
 mod touching;
 mod line_twins;
 mod ctrl_keys;

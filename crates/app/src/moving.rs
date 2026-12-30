@@ -548,13 +548,18 @@ impl App {
         if !on {
             return false;
         }
+        self.pui.entry.refused = false;
         match c {
             '0'..='9' | '.' => self.typed.push(c),
             '-' if self.typed.is_empty() => self.typed.push(c),
             '\x08' => {
                 self.typed.pop();
             }
+            '\x1b' if !self.typed.is_empty() => self.typed.clear(),
             '\n' => {
+                if !self.typed_reads() {
+                    return true;
+                }
                 let text = std::mem::take(&mut self.typed);
                 let Ok(v) = text.parse::<f64>() else {
                     self.note = String::from("! type the way in mm first (Esc puts it back)");

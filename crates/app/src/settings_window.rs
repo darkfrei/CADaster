@@ -521,6 +521,7 @@ pub(crate) fn check_value(key: &str, default: &str, typed: &str) -> Result<Strin
         "export.up_axis" => one_of(&["same", "y", "z"]),
         "view.mesh_lines" => one_of(&["off", "stl", "screen"]),
         "stl.pose" => one_of(&["own", "project"]),
+        "fields.apply" => one_of(&["confirm", "each_key"]),
         "sketch.circle_typed" => one_of(&["diameter", "radius"]),
         "sketch.typed_angle" => one_of(&["axis", "last"]),
         "measure.angle_unit" => one_of(&["deg", "deg_min_sec", "rad"]),

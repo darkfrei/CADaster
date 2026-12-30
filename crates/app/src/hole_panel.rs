@@ -74,7 +74,6 @@ pub(crate) struct Holing {
     mouth: usize,
     values: Vec<(What, String)>,
     now: What,
-    fresh: bool,
     pub spot: Option<Spot>,
     /// a hole that is there is changed: its row, and what the panel began with
     change: Option<Before>,
@@ -143,6 +142,8 @@ pub(crate) static PANEL: Panel = Panel {
     title: |app| Some((app.hole_title(), if app.holing().is_some_and(|h| h.carried) { "hole" } else { "negative" })),
     tall: |app| app.holing().map(|h| TOP + h.fields().len() as f64 * gn!(panel.field_row) + 56.0),
     shows_typed: true,
+    confirm: App::hole_confirm,
+    revert: |app| app.pui.entry.text.take().is_some(),
     accept: App::hole_ok,
     cancel: |app| {
         app.panel.shut();
@@ -216,7 +217,7 @@ impl App {
         (self.face, self.picks) = (face, row);
         let v = |w: What, n: f64| (w, short(n));
         let values = vec![v(What::Diameter, 6.0), v(What::Depth, 10.0), v(What::From, 0.0), v(What::Sink, 12.0), v(What::Angle, 90.0), v(What::Bore, 11.0), v(What::BoreDepth, 4.0), v(What::Round, 1.0)];
-        panels::open(self, &PANEL, Holing { carried: false, through: true, tip: false, mouth: 0, values, now: What::Diameter, fresh: true, spot: None, change: None });
+        panels::open(self, &PANEL, Holing { carried: false, through: true, tip: false, mouth: 0, values, now: What::Diameter, spot: None, change: None });
         self.note = String::from("hole: click the place on a flat face, then type the numbers (Tab: the next one); Enter makes it, Esc cancels");
         if let Some((node, tri)) = face {
             // from the menu of a face: where the mouse is, when that lies on it, else the middle of the face
@@ -375,7 +376,7 @@ impl App {
         let side = |along: V3, inward: V3| Side { at, along, inward };
         let spot = Spot { node: part, normal, at, sides: [side(b.frame.n, b.frame.u), side(b.frame.u, b.frame.n)], edges: false };
         values.extend([v(What::One, 0.0), v(What::Two, 0.0)]);
-        panels::open(self, &PANEL, Holing { carried: false, through: b.through, tip, mouth, values, now: What::Diameter, fresh: true, spot: Some(spot), change: None });
+        panels::open(self, &PANEL, Holing { carried: false, through: b.through, tip, mouth, values, now: What::Diameter, spot: Some(spot), change: None });
         if let Some(tri) = self.face_round_mouth(part, at, normal) {
             self.hole_place(part, tri, at, true);
         }
@@ -489,28 +490,36 @@ impl App {
         }
     }
 
+    // what is typed goes into the marked field, and the hole follows
+    fn hole_confirm(&mut self) -> bool {
+        let Some(h) = self.holing() else { return true };
+        let (now, label) = (h.now, h.fields().iter().find(|f| f.0 == h.now).map_or("hole", |f| f.1));
+        let Ok(text) = self.entry_take(label) else { return false };
+        if let (Some(t), Some(h)) = (text, self.panel.get_mut::<Holing>()) {
+            h.put(now, t);
+            self.hole_follow();
+        }
+        true
+    }
+
     fn hole_key(&mut self, c: char) -> bool {
+        if c == '\t' && !self.hole_confirm() {
+            return true;
+        }
         let Some(h) = self.panel.get_mut::<Holing>() else { return false };
         let fields = h.fields();
         let at = fields.iter().position(|f| f.0 == h.now).unwrap_or(0);
         h.now = fields[at].0;
         match c {
-            '0'..='9' | '.' | ',' | '-' => {
-                let mut text = if std::mem::take(&mut h.fresh) { String::new() } else { h.text(h.now).to_string() };
-                text.push(if c == ',' { '.' } else { c });
-                h.put(h.now, text);
-            }
-            '\x08' => {
-                h.fresh = false;
-                let mut text = h.text(h.now).to_string();
-                text.pop();
-                h.put(h.now, text);
+            '0'..='9' | '.' | ',' | '-' | '\x08' => {
+                let value = h.text(h.now).to_string();
+                self.pui.entry.key(&value, if c == ',' { '.' } else { c });
             }
             '\t' => {
                 let n = fields.len();
                 let back = self.shift;
                 if let Some(h) = self.panel.get_mut::<Holing>() {
-                    (h.now, h.fresh) = (fields[if back { (at + n - 1) % n } else { (at + 1) % n }].0, true);
+                    h.now = fields[if back { (at + n - 1) % n } else { (at + 1) % n }].0;
                 }
                 return true;
             }
@@ -577,11 +586,11 @@ impl App {
         let hit = self.hole_boxes().into_iter().find(|b| sx >= b.0 && sx < b.0 + b.2 && sy >= b.1 && sy < b.1 + b.3).map(|b| b.4);
         let Some(h) = self.panel.get_mut::<Holing>() else { return true };
         match hit {
-            Some(Box4::Kind(c)) => (h.carried, h.mouth, h.now, h.fresh) = (c, if h.mouth < 3 { h.mouth } else { 0 }, What::Diameter, true),
-            Some(Box4::Field(w)) => (h.now, h.fresh) = (w, true),
+            Some(Box4::Kind(c)) => (h.carried, h.mouth, h.now) = (c, if h.mouth < 3 { h.mouth } else { 0 }, What::Diameter),
+            Some(Box4::Field(w)) => h.now = w,
             Some(Box4::Through) => h.through = !h.through,
             Some(Box4::Tip) => (h.tip, h.through) = (!h.tip || h.through, false),
-            Some(Box4::Mouth(k)) => (h.mouth, h.fresh) = (k, true),
+            Some(Box4::Mouth(k)) => h.mouth = k,
             Some(Box4::Off) => {
                 self.run("hole off");
             }
@@ -615,7 +624,7 @@ impl App {
                 Box4::Field(w) => {
                     let name = fields.iter().find(|f| f.0 == w).map_or("", |f| f.1);
                     c.letters(x as isize + 10, by as isize + 4, name, col("text"));
-                    self.field(c, (bx, by, bw, bh), h.text(w), w == now, col("text"));
+                    self.field(c, (bx, by, bw, bh), self.pui.entry.shown(w == now, h.text(w)), w == now, col("text"));
                     continue;
                 }
             };

@@ -52,7 +52,6 @@ pub(crate) struct Arraying {
     pub fields: [Vec<Number>; 4],
     now: usize,
     /// the first digit replaces the number
-    fresh: bool,
     /// the numbers of the members that are off
     pub skip: Vec<usize>,
     scroll: usize,
@@ -109,6 +108,8 @@ pub(crate) static PANEL: Panel = Panel {
     open: |app, _| app.array_open(None),
     title: |_| Some((String::from("Array"), "array")),
     tall: |app| Some(app.array_size().1),
+    confirm: App::array_confirm,
+    revert: |app| app.pui.entry.text.take().is_some(),
     accept: App::array_ok,
     cancel: App::array_cancel,
     key: App::array_key,
@@ -190,7 +191,6 @@ impl App {
                 vec![number("count", "Count", 6.0), number("from", "From (0..1)", 0.0), number("to", "To (0..1)", 1.0)],
             ],
             now: 0,
-            fresh: true,
             skip: vec![],
             scroll: 0,
             edge: None,
@@ -231,10 +231,18 @@ impl App {
         panels::open(self, &PANEL, s);
     }
 
-    /// the one command the panel stands for
+    /// the one command the panel stands for: with what is typed into the marked field, as OK would take it
     pub(crate) fn array_command(&self) -> Result<String, String> {
+        self.array_command_of(true)
+    }
+
+    // typed_too false: the confirmed numbers only (the preview)
+    fn array_command_of(&self, typed_too: bool) -> Result<String, String> {
         let s = self.arraying().ok_or("no array panel is open")?;
-        let fields = s.shown();
+        let mut fields = s.shown().to_vec();
+        if let (true, Some(t), Some(f)) = (typed_too, &self.pui.entry.text, fields.get_mut(s.now)) {
+            f.value = t.clone();
+        }
         if let Some(f) = fields.iter().find(|f| f.value.replace(',', ".").parse::<f64>().is_err()) {
             return Err(format!("array: {} needs a number", f.label));
         }
@@ -354,7 +362,7 @@ impl App {
         match spot {
             Spot::Kind(k) => {
                 (s.kind, s.grid) = (k.saturating_sub(1), k == 1);
-                (s.now, s.fresh, s.scroll) = (0, true, 0);
+                (s.now, s.scroll) = (0, 0);
                 s.set_whole(s.kind == 1);
                 if s.grid && s.fields[0].get(4).is_some_and(|f| f.value == "1") {
                     s.fields[0][4].value = String::from("2");
@@ -363,7 +371,7 @@ impl App {
             Spot::Whole => s.set_whole(!s.whole),
             Spot::Axis(k) => s.axis = k,
             Spot::Turned => s.turned = !s.turned,
-            Spot::Field(k) => (s.now, s.fresh) = (k, true),
+            Spot::Field(k) => s.now = k,
             Spot::Member(n) => match s.skip.iter().position(|x| *x == n) {
                 Some(at) => {
                     s.skip.remove(at);
@@ -417,22 +425,29 @@ impl App {
         true
     }
 
+    // what is typed goes into the marked field
+    fn array_confirm(&mut self) -> bool {
+        let Some(s) = self.arraying() else { return true };
+        let label = s.fields[s.kind].get(s.now).map_or("array", |f| f.label);
+        let Ok(text) = self.entry_take(label) else { return false };
+        if let (Some(t), Some(s)) = (text, self.panel.get_mut::<Arraying>()) {
+            s.fields[s.kind][s.now].value = t;
+        }
+        true
+    }
+
     fn array_key(&mut self, c: char) -> bool {
+        if c == '\t' && !self.array_confirm() {
+            return true;
+        }
         let Some(s) = self.panel.get_mut::<Arraying>() else { return false };
         let n = s.shown().len();
         match c {
-            '0'..='9' | '.' | ',' | '-' => {
-                let f = &mut s.fields[s.kind][s.now];
-                if std::mem::take(&mut s.fresh) {
-                    f.value.clear();
-                }
-                f.value.push(if c == ',' { '.' } else { c });
+            '0'..='9' | '.' | ',' | '-' | '\x08' => {
+                let value = &s.fields[s.kind][s.now].value;
+                self.pui.entry.key(value, if c == ',' { '.' } else { c });
             }
-            '\x08' => {
-                s.fresh = false;
-                s.fields[s.kind][s.now].value.pop();
-            }
-            '\t' => (s.now, s.fresh) = ((s.now + 1) % n, true),
+            '\t' => s.now = (s.now + 1) % n,
             // the button once more
             KEY => self.array_cancel(),
             '\n' | '\x1b' => return false,
@@ -460,7 +475,7 @@ impl App {
 
     // the places of the members as thin outlines; of very many: a cross each
     fn array_preview(&self, c: &mut Canvas) -> Option<String> {
-        let cmd = self.array_command().ok()?;
+        let cmd = self.array_command_of(false).ok()?;
         let (src, places) = match self.project.array_would(&cmd) {
             Ok(x) => x,
             Err(e) => return Some(e),
@@ -524,7 +539,7 @@ impl App {
         for (k, f) in s.shown().iter().enumerate() {
             let ry = y + s.top() + k as f64 * gn!(panel.field_row);
             c.letters(x as isize + 10, ry as isize + 4, f.label, col("text"));
-            self.field(c, (x + 130.0, ry, 110.0, 22.0), &f.value, s.now == k, col("text"));
+            self.field(c, (x + 130.0, ry, 110.0, 22.0), self.pui.entry.shown(s.now == k, &f.value), s.now == k, col("text"));
         }
         if matches!(s.kind, 1 | 2) {
             let ry = y + s.top() + s.shown().len() as f64 * gn!(panel.field_row);

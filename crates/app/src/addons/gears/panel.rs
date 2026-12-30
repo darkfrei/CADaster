@@ -236,7 +236,10 @@ fn commit(app: &mut App) -> bool {
         Err(_) => t.is_empty() && o.now == Field::Partner,
     };
     if !good {
-        app.note = format!("! gears: {} does not go here", if t.is_empty() { "an empty field" } else { &t });
+        let why = format!("! gears: {} does not go here", if t.is_empty() { "an empty field" } else { &t });
+        // (it stays in the field, marked; Esc takes it back)
+        o.typed = Some(t);
+        (app.note, app.pui.entry.refused) = (why, true);
         return false;
     }
     o.values[o.now as usize] = t;

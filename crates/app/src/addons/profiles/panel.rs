@@ -36,6 +36,7 @@ pub(crate) static PANEL: Panel = Panel {
     shows_typed: true,
     title: |_| Some((String::from("Profiles"), "profiles.bar")),
     tall: |_| Some(HEIGHT),
+    confirm: take_typed,
     accept: |app| make(app, true),
     cancel: close,
     leave: close,
@@ -190,6 +191,9 @@ fn press(app: &mut App, sx: f64, sy: f64) -> bool {
 fn take_typed(app: &mut App) -> bool {
     if app.bars().is_none() || app.typed.is_empty() {
         return true;
+    }
+    if !app.typed_reads() {
+        return false;
     }
     match std::mem::take(&mut app.typed).parse::<f64>() {
         Ok(x) if x > 0.0 && x.is_finite() => {

@@ -82,7 +82,9 @@ impl Pull {
 impl App {
     /// the height of the panel without its lower blocks: the ways, the field Shift and a second height make it taller
     pub(crate) fn pull_tall(&self) -> f64 {
-        Self::PULL_PANEL.1 + match self.pull() {
+        // (the choice of the step of the arrow has a row at the foot)
+        let step = if self.pull_arrow().is_some() { crate::arrow_value::STEP_ROW } else { 0.0 };
+        step + Self::PULL_PANEL.1 + match self.pull() {
             Some(p) if p.how == How::Pull => if p.way() == 2 { 82.0 } else { 54.0 },
             _ => 0.0,
         }
@@ -214,9 +216,7 @@ impl App {
             let b = Self::step_field(x, y + f.1, 104.0);
             sx >= b.0 && sx < b.0 + b.2 - 1.0 && sy >= b.1 && sy < b.1 + b.3
         }) else { return false };
-        let was = self.pull_fields_all().get(self.pull_field_now()).map_or("height", |f| f.0);
-        let text = std::mem::take(&mut self.typed);
-        if text.parse::<f64>().ok().is_none_or(|v| self.pull_put(was, v)) {
+        if self.pull_confirm() {
             self.pui.pull_field = self.pull_fields_all().iter().position(|f| f.0 == name);
         }
         true
@@ -349,8 +349,7 @@ impl App {
         let far = Handle::new(base, dir, 0).along(&self.view, self.size, dx, dy) * if p.stand.even && p.grab != Grab::Shift { 2.0 } else { 1.0 };
         let raw = self.pull_raw.unwrap_or(now) + far;
         self.pull_raw = Some(raw);
-        let round = if self.steps_off() { 0.0 } else { self.set.n("model.drag_round_mm") };
-        let want = if round > 0.0 { (raw / round).round() * round } else { raw };
+        let want = self.drag_rounded(raw);
         match p.grab {
             Grab::Shift => self.pull_stand_put("shift", want),
             Grab::Back if p.way() == 2 => self.pull_stand_put("back", want.max(0.0)),

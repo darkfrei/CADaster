@@ -271,9 +271,10 @@ impl App {
     /// the line as it would lie, with its degrees at the mouse
     pub(crate) fn helper_turn_paint(&self, c: &mut Canvas) {
         let (Some(at), Some(l)) = (self.pending.first().copied(), self.sketch_doc().helper(self.turning)) else { return };
-        let by = match self.typed.parse::<f64>() {
-            Ok(v) if v.is_finite() => Some((v, "")),
-            _ => self.turn_aim().map(|(a, what)| (a - degrees_of(l.1), what.word())),
+        // (a typed number turns when it is confirmed)
+        let by = match crate::typed_entry::number(&self.typed).filter(|_| self.acts_each_key()) {
+            Some(v) => Some((v, "")),
+            None => self.turn_aim().map(|(a, what)| (a - degrees_of(l.1), what.word())),
         };
         let q = self.px(at);
         c.rect(q[0] - 3.0, q[1] - 3.0, 6.0, 6.0, self.col("preview"));

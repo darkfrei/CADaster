@@ -25,6 +25,9 @@ const KEY_Z: char = '\u{e006}';
 
 /// what the slot of the tool panel (panels.rs) needs to know. The panel is open as long as sides
 /// can be picked; it is drawn while one is chosen
+#[path = "panel_typed.rs"]
+mod typed;
+
 pub(crate) static PANEL: Panel = Panel {
     name: "flange",
     opens: |_, c| c == KEY_L || c == KEY_Z,
@@ -32,6 +35,8 @@ pub(crate) static PANEL: Panel = Panel {
     owner: |_| "sheet",
     title: |app| app.flange().filter(|f| f.side.is_some()).map(|_| (String::from("Flange"), "sheet.flange")),
     tall: |app| app.flange().filter(|f| f.side.is_some()).map(Flanging::height),
+    confirm: App::flange_commit,
+    revert: |app| app.flange_mut().is_some_and(|f| !std::mem::take(&mut f.typed).is_empty()),
     accept: |app| {
         if app.flange_check() {
             app.flange_ok();
@@ -701,17 +706,6 @@ impl App {
             }
             self.project.settle();
         }
-    }
-
-    // the typed digits go into their row
-    fn flange_commit(&mut self) {
-        let t = self.flange_slit_start();
-        let Some(f) = self.flange_mut() else { return };
-        let text = std::mem::take(&mut f.typed);
-        let Some(v) = text.parse::<f64>().ok().filter(|v| v.is_finite()) else { return };
-        let row = f.row;
-        f.set(row, v, t);
-        self.flange_try();
     }
 
     /// the ONE command of the panel, always the word form: `flange <side>[,<side>...] <words>`

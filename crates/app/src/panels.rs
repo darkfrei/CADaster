@@ -58,6 +58,10 @@ pub(crate) struct Panel {
     pub title: fn(&App) -> Option<(String, &'static str)>,
     /// the height of what it draws at the right edge; None: nothing at the moment
     pub tall: fn(&App) -> Option<f64>,
+    /// what is typed and not confirmed goes into its field (before a click, OK and Enter). false: it cannot be read and stays.
+    /// revert: Esc takes it back. true: there was something
+    pub confirm: fn(&mut App) -> bool,
+    pub revert: fn(&mut App) -> bool,
     /// OK, Enter, the middle click; Cancel, Esc
     pub accept: fn(&mut App),
     pub cancel: fn(&mut App),
@@ -94,6 +98,8 @@ impl Panel {
         shows_typed: false,
         title: |_| None,
         tall: |_| None,
+        confirm: |_| true,
+        revert: |_| false,
         accept: |_| {},
         cancel: |_| {},
         leave: |app| app.panel.shut(),
@@ -149,6 +155,7 @@ pub(crate) fn none_open(app: &App) -> bool {
 /// opens a panel: the one before is closed first
 pub(crate) fn open<T: Any>(app: &mut App, panel: &'static Panel, state: T) {
     leave(app);
+    app.pui.entry = Default::default();
     app.panel.open = Some((panel, Box::new(state)));
 }
 
@@ -203,6 +210,7 @@ fn head(app: &App, sx: f64, sy: f64) -> Option<&'static str> {
 
 /// a key. true: used
 pub(crate) fn key(app: &mut App, c: char) -> bool {
+    app.pui.entry.refused = false;
     let open = now(app);
     // the button of another panel
     if let Some(n) = PANELS.iter().copied().find(|p| (p.opens)(app, c)).filter(|n| open.is_none_or(|p| !p.is(n))) {
@@ -211,11 +219,23 @@ pub(crate) fn key(app: &mut App, c: char) -> bool {
         return true;
     }
     let Some(p) = open.filter(|p| !(p.busy)(app)) else { return false };
+    if c == '\x1b' && !app.acts_each_key() && (p.revert)(app) {
+        return true;
+    }
     if (p.key)(app, c) {
+        // (fields.apply each_key: what stands in a field of a form, hole or array panel acts at once; the typing goes on)
+        if let Some(t) = app.pui.entry.text.clone().filter(|t| app.acts_each_key() && c != '\t' && crate::typed_entry::number(t).is_some()) {
+            (p.confirm)(app);
+            app.pui.entry.text = Some(t);
+        }
         return true;
     }
     match c {
-        '\n' => (p.accept)(app),
+        '\n' => {
+            if (p.confirm)(app) {
+                (p.accept)(app);
+            }
+        }
         '\x1b' => (p.cancel)(app),
         c if (p.opens)(app, c) => (p.open)(app, c),
         _ => return false,
@@ -226,7 +246,9 @@ pub(crate) fn key(app: &mut App, c: char) -> bool {
 /// a middle click on one spot says yes. true: used
 pub(crate) fn middle(app: &mut App) -> bool {
     let Some(p) = now(app).filter(|p| !(p.busy)(app)) else { return false };
-    (p.accept)(app);
+    if (p.confirm)(app) {
+        (p.accept)(app);
+    }
     true
 }
 
@@ -234,10 +256,15 @@ pub(crate) fn middle(app: &mut App) -> bool {
 pub(crate) fn press(app: &mut App, sx: f64, sy: f64) -> bool {
     let Some(p) = now(app) else { return false };
     match head(app, sx, sy) {
-        Some("ok") => (p.accept)(app),
+        Some("ok") => {
+            if (p.confirm)(app) {
+                (p.accept)(app);
+            }
+        }
         Some("help") => app.help_toggle(),
         Some(_) => (p.cancel)(app),
-        None => return (p.press)(app, sx, sy) || over(app, sx, sy),
+        // (a click confirms what is typed first; a text that cannot be read holds a click on the panel)
+        None => return !(p.confirm)(app) && over(app, sx, sy) || (p.press)(app, sx, sy) || over(app, sx, sy),
     }
     true
 }

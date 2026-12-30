@@ -2,6 +2,36 @@
 
 All notable changes to CADaster, newest version first. Russian version: [CHANGELOG.ru.md](CHANGELOG.ru.md).
 
+## 0.0.130
+
+Sizes by the mouse, and a typed number counts only when it is confirmed. The owner: "yes, all three: graphic input is simply
+pleasant. But wait for the confirmation of the input: if I type 123, not first 1, then 12, and only then 123. Not confirmed: does
+not count."
+
+### Changed
+- **A typed number counts when it is confirmed**: Enter, Tab, or a click into another field or on a button of the panel. Until
+  then only the field changes. Esc takes the typing back (a second Esc does what Esc did). A text that is no number changes
+  nothing and the field gets a red frame. In: Extrude and Sheet, Move, the sizes beside the mouse in a sketch, a held face,
+  profiles, the flange, the forms (Shell and the others), Hole, Array. `set fields.apply each_key` gives the old way back.
+
+### Added
+- **The step of the arrow is chosen in the panel**: Extrude, Sheet with a profile and Shell show "Step mm 1 | 0.5 | 0.2 | 0.1"
+  (`model.drag_round_mm`).
+- **The step of a drawn point is chosen in the panel** of Line, Rectangle, Circle and Polygon: 1 | 0.5 | 0.2 | 0.1
+  (`sketch.point_step_mm`, starts at 1: the grid that is drawn). Below 1 the free points and the radius of a dragged circle land
+  on that step; what is caught still wins.
+- **Shell has an arrow**: drag it for the thickness, the hollow body follows.
+
+### Known
+- Blend and Chamfer are not in this version: their panels are being rebuilt (edges picked by the mouse) and get the arrow and
+  the confirmation with that work.
+- Move and the arrow of a held face have no choice of the step: their step follows the zoom already.
+- The settings window and the editor of a table row write on Enter or OK as before.
+- The step row stands at the foot of the panel; whether that is near enough to the number is for the owner's eye.
+- Seen in a real window: 1, 2, 3 typed and the body stands still, Tab changes it once; a drag with the step 0.2 gives 19.4; the
+  step is kept over a restart; a circle dragged to D9.6; a Shell dragged to 6.8. Not tested one by one: Esc and a wrong text in
+  Move, the held face, profiles, the flange, gears and the vase.
+
 ## 0.0.129
 
 Part, under the mouse, clicked. The owner, with a drawing of the three: "the selection in blue is against intuition. Let it be so:

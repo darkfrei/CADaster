@@ -536,7 +536,9 @@ impl App {
     /// the line under the buttons: which key is which
     pub(crate) fn line_key_words(&self) -> String {
         if self.touch_way().is_some() {
-            let enter = if self.touch_wants_length() { "length" } else { "let go" };
+            // (an angle that is typed and waits: Enter confirms it and goes on to the length)
+            let waits = !self.typed.is_empty() && self.draw_fields().get(self.draw_field_now()) == Some(&crate::drawing::Value::Angle);
+            let enter = if self.touch_wants_length() || waits { "length" } else { "let go" };
             return format!("Shift: catch nothing   Enter: {enter}");
         }
         format!("{}: line / arc   {}: close   Enter: end open", self.set.s("keys.line_arc"), self.set.s("keys.close_chain"))

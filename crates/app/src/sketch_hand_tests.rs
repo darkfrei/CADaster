@@ -171,7 +171,8 @@ fn an_arc_by_typed_numbers() {
     typed(&mut a, "25\n");
     a.script("key enter").unwrap();
     assert!((a.sketch_doc().arc_radius(0).unwrap() - 25.0).abs() < 1e-9, "{}", last(&a));
-    // a number shows while it is typed
+    // a number shows while it is typed (the old way, fields.apply each_key)
+    a.set.put_quiet("fields.apply", "each_key");
     at(&mut a, 0.0, 30.0);
     typed(&mut a, "12");
     assert_eq!(a.draw_target([40.0, 30.0]), [12.0, 30.0]);

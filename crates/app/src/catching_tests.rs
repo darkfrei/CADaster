@@ -194,6 +194,7 @@ fn a_typed_number_is_taken_as_typed_and_the_rest_follows_the_mouse() {
     assert!(near(a.pending[1], [long / 2f64.sqrt(); 2]), "{:?}", a.pending);
     // X typed: Y is that of the mouse. Typed and taken back: it catches again
     let mut a = app(cross);
+    a.set.put_quiet("fields.apply", "each_key");
     click(&mut a, [0.0, 0.0]);
     a.script(&format!("move {} {}", q.0 + 4.0, q.1 + 3.0)).unwrap();
     "\t\t\t\t12.5".chars().for_each(|c| a.key(c));
@@ -203,6 +204,7 @@ fn a_typed_number_is_taken_as_typed_and_the_rest_follows_the_mouse() {
     assert_eq!(a.catch(a.mouse_at().0, a.mouse_at().1).unwrap().1, Caught::Crossing);
     // a rectangle: its width is typed, its height is that of the mouse
     let mut a = app(cross);
+    a.set.put_quiet("fields.apply", "each_key");
     a.key('r');
     click(&mut a, [0.0, 0.0]);
     a.script(&format!("move {} {}", q.0 + 4.0, q.1 + 3.0)).unwrap();

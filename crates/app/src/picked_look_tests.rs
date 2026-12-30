@@ -51,17 +51,20 @@ const CORNER: [f64; 3] = [40.0, 0.0, 3.0];
 const SIDE_LOW: [f64; 3] = [40.0, 20.0, 0.0];
 
 #[test]
-fn a_selected_face_is_outlined_and_filled_and_the_last_one_is_yellow() {
+fn a_selected_face_is_outlined_and_filled_and_the_last_one_can_be_told() {
     let mut a = plate();
+    // (the last one starts with the colour of the others: a colour of its own shows which it is)
+    let started = (a.col("selected"), a.col("selected_last"), a.set.n("view.selected_opacity"), a.set.n("view.selected_last_opacity"));
+    assert_eq!(started, (0xff8a1a, 0xff8a1a, 0.4, 0.4));
+    go(&mut a, "set colors.selected_last #ffd800");
     let before = picture(&a);
     let (orange, yellow, green) = (a.col("selected"), a.col("selected_last"), a.col("active"));
-    assert_eq!(yellow, 0xffd800);
     click(&mut a, TOP);
     let px = picture(&a);
-    // one face: it is the last one. Its outline and 5 % over it; the other edges of the part stay green
+    // one face: it is the last one. Its outline and the layer over it; the other edges of the part stay green
     assert_eq!(at(&a, &px, TOP_BACK), yellow);
     assert_eq!(at(&a, &px, TOP_FRONT), yellow);
-    assert!(near(at(&a, &px, TOP), blend(at(&a, &before, TOP), yellow, 0.05)), "{:06x} {:06x}", at(&a, &px, TOP), at(&a, &before, TOP));
+    assert!(near(at(&a, &px, TOP), blend(at(&a, &before, TOP), yellow, 0.4)), "{:06x} {:06x}", at(&a, &px, TOP), at(&a, &before, TOP));
     assert_eq!(at(&a, &px, SIDE_LOW), green);
     assert_eq!(at(&a, &px, FRONT), at(&a, &before, FRONT));
     // two faces: the first turns orange, the edge they share is yellow
@@ -71,8 +74,8 @@ fn a_selected_face_is_outlined_and_filled_and_the_last_one_is_yellow() {
     assert_eq!(at(&a, &px, TOP_BACK), orange);
     assert_eq!(at(&a, &px, TOP_FRONT), yellow);
     assert_eq!(at(&a, &px, CORNER), yellow);
-    assert!(near(at(&a, &px, TOP), blend(at(&a, &before, TOP), orange, 0.05)));
-    assert!(near(at(&a, &px, FRONT), blend(at(&a, &before, FRONT), yellow, 0.05)));
+    assert!(near(at(&a, &px, TOP), blend(at(&a, &before, TOP), orange, 0.4)));
+    assert!(near(at(&a, &px, FRONT), blend(at(&a, &before, FRONT), yellow, 0.4)));
     // the last one is taken out: the one before it is yellow again
     click(&mut a, FRONT);
     assert_eq!(a.chosen.faces.len(), 1, "{}", a.note);
@@ -96,8 +99,9 @@ fn the_settings_of_the_outline_and_of_the_last_layer_act() {
 }
 
 #[test]
-fn of_whole_parts_the_last_is_yellow_and_a_face_and_a_part_go_together() {
+fn of_whole_parts_the_last_can_be_told_and_a_face_and_a_part_go_together() {
     let mut a = plate();
+    go(&mut a, "set colors.selected_last #ffd800");
     go(&mut a, "part name Second; rect from 60 0 to 90 30; extrude height 10; hide row Sketch.2; select off");
     a.mode = Mode::Model;
     go(&mut a, "view fit");

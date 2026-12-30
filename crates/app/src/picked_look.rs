@@ -1,6 +1,7 @@
-// WHICH is selected: every selected face has its own outline and a thin layer of orange, the one
-// selected LAST outline and layer of yellow (colors.selected_last). With whole parts the same: the
-// last part is yellow. A part of which only faces are selected is NOT marked as a whole. A child
+// WHICH is selected: every selected face has its own outline and a layer of orange. The one
+// selected LAST (it decides what the tools do) has a wider outline when more than one thing is
+// selected (view.selected_last_outline_pixels; its colour and layer have settings of their own,
+// which start the same as the others). With whole parts the same. A part of which only faces are selected is NOT marked as a whole. A child
 // of selection.rs; paint.rs calls it for every body and draws the face outlines after all bodies,
 // so that no edge of a neighbour lies over them.
 use super::{mixed, Marks, LIFT};
@@ -9,6 +10,9 @@ use crate::model::Part;
 use crate::view::{Canvas, Glow};
 use std::collections::{HashMap, HashSet};
 
+#[path = "hover_look.rs"]
+mod hover_look;
+
 /// what was added to the selection last
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(crate) enum Last {
@@ -16,13 +20,21 @@ pub(crate) enum Last {
     Row(usize),
 }
 
+/// what a line of an outline belongs to; the later one is drawn over the earlier
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Of {
+    Selected,
+    Last,
+    Mouse,
+}
+
 /// a line of an outline that is drawn after all bodies: its ends on the screen, the width it has
-/// more than a thin line, and whether it belongs to what was selected last
+/// more than a thin line, and what it belongs to
 pub(crate) struct Rim {
     a: [f64; 3],
     b: [f64; 3],
     wider: f64,
-    last: bool,
+    of: Of,
 }
 
 impl App {
@@ -68,11 +80,11 @@ impl App {
         Marks { selected: false, active: shown && node == self.project.part }
     }
 
-    /// the colour of the edges of a body: yellow on the part that was selected last
-    pub(crate) fn edges_shown(&self, node: usize, m: Marks, hovered: bool) -> u32 {
+    /// the colour of the edges of a body: the part that was selected last has its own
+    pub(crate) fn edges_shown(&self, node: usize, m: Marks) -> u32 {
         match m.selected && self.in_last_row(node) {
             true => mixed(self.col("edge"), self.col("selected_last"), self.edge_setting("selected").1),
-            false => self.marked_edges(m, hovered),
+            false => self.marked_edges(m),
         }
     }
 
@@ -92,34 +104,53 @@ impl App {
         v
     }
 
+    // how much wider than the others the outline of what was selected last is: nothing when it is
+    // the only thing selected, there is no other to tell it from
+    fn last_wider(&self) -> f64 {
+        if self.picks.len() < 2 && self.chosen.faces.len() < 2 {
+            return 0.0;
+        }
+        (self.set.n("view.selected_last_outline_pixels") - self.set.n("view.selected_outline_pixels")).max(0.0)
+    }
+
     /// keeps the lines to be drawn after all bodies: the outline of every selected face of this
-    /// body, and the outline of the body when it is the part selected last. `whole`: the body,
-    /// `shown`: what the picture shows of it
+    /// body and of the face under the mouse, and the outline of the body when it is the part
+    /// selected last. `whole`: the body, `shown`: what the picture shows of it
     pub(crate) fn rims_of(&self, c: &Canvas, node: usize, m: Marks, whole: &Part, shown: &Part, rims: &mut Vec<Rim>) {
         let (w, h) = (c.w, c.h);
         if m.selected && self.in_last_row(node) {
-            let wider = self.edge_setting("selected").0;
-            rims.extend(self.silhouette(whole).into_iter().map(|[a, b]| Rim { a: self.view.at(&a, w, h), b: self.view.at(&b, w, h), wider, last: true }));
+            let wider = self.edge_setting("selected").0 + self.last_wider();
+            rims.extend(self.silhouette(whole).into_iter().map(|[a, b]| Rim { a: self.view.at(&a, w, h), b: self.view.at(&b, w, h), wider, of: Of::Last }));
         }
-        let faces = self.faces_of(node);
-        if faces.is_empty() {
+        let (faces, mouse) = (self.faces_of(node), self.hover_face_of(node));
+        if faces.is_empty() && mouse.is_none() {
             return;
         }
         let wider = self.set.n("view.selected_outline_pixels") - self.set.n("sketch.thin_line_pixels");
-        let newest = self.last_selected();
+        let (newest, last_wider) = (self.last_selected(), self.last_wider());
+        let at = |i: u32| self.view.at(&shown.points[i as usize], w, h);
         for (face, [a, b]) in borders(shown, &faces.into_iter().collect()) {
-            let at = |i: u32| self.view.at(&shown.points[i as usize], w, h);
-            rims.push(Rim { a: at(a), b: at(b), wider, last: newest == Some(Last::Face(node, face)) });
+            let last = newest == Some(Last::Face(node, face));
+            let (wider, of) = if last { (wider + last_wider, Of::Last) } else { (wider, Of::Selected) };
+            rims.push(Rim { a: at(a), b: at(b), wider, of });
+        }
+        for (_, [a, b]) in borders(shown, &mouse.into_iter().collect()) {
+            rims.push(Rim { a: at(a), b: at(b), wider, of: Of::Mouse });
         }
     }
 
-    /// draws what was kept: orange first, yellow over it (an edge that two faces share is yellow)
+    /// draws what was kept: the selected ones, the last one over them, the mouse over all
     pub(crate) fn rims_paint(&self, c: &mut Canvas, mut rims: Vec<Rim>) {
-        rims.sort_by_key(|r| r.last);
+        rims.sort_by_key(|r| r.of);
         let lift = Some(c.look.lift + LIFT);
         for r in rims {
             c.bold = r.wider;
-            c.line(r.a, r.b, self.col(if r.last { "selected_last" } else { "selected" }), lift, false);
+            let color = match r.of {
+                Of::Selected => "selected",
+                Of::Last => "selected_last",
+                Of::Mouse => "hover_edge",
+            };
+            c.line(r.a, r.b, self.col(color), lift, false);
         }
         c.bold = 0.0;
     }

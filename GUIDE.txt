@@ -1,4 +1,4 @@
-CADaster 0.0.128   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.129   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
@@ -39,6 +39,35 @@ I WANT TO ...                          -> READ
   write a project as code, parameters  -> New in 0.0.99 (CADaster Code)
   watch a lesson, record a video      -> New in 0.0.105 (a show)
   pictures of parts, an atlas          -> guides\pictures.md ; New in 0.0.96 (pictures)
+
+New in 0.0.129: part, under the mouse, clicked: pale yellow under the mouse, orange when selected
+
+  A face has three looks:
+
+    the part            its own colour, thin dark edges
+    under the mouse     a pale yellow layer over that face alone, a yellow
+                        outline round it, and the short note beside the mouse
+    clicked (selected)  an orange layer and an orange outline, and the arrow
+                        of the tool
+
+  The colour under the mouse lies OVER the face, so a face in shadow stays
+  darker than a lit one. Nothing else of the part changes under the mouse.
+  A clicked face with the mouse on it stays orange and gets the yellow
+  outline.
+
+  All selected things have the same orange. When more than one is selected,
+  the one selected LAST (tools act on it) has a wider outline. It is no
+  longer yellow: yellow now means "under the mouse".
+
+  A whole part gets the pale yellow layer all over when the mouse is on its
+  row in the tree, and while a field of a tool asks for a part by a click.
+
+  Settings: view.hover_opacity (0.45), view.selected_opacity (0.4),
+  view.selected_last_opacity (0.4), view.selected_outline_pixels (3),
+  view.selected_last_outline_pixels (5), colors.hover_face,
+  colors.hover_edge, colors.selected, colors.selected_last, and colors.draft
+  (the blue of a vase or gear that is offered and not made yet).
+  A setting that you changed yourself stays as it is.
 
 New in 0.0.128: drawing by construction: a tool on a face, the middle by Ctrl+Shift, parallels to an edge, the polygon
   Tool on a face   Click a flat face, then press a tool of the sketch (Line, Rectangle, Circle, Polygon, Spline,

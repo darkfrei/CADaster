@@ -1364,6 +1364,19 @@ Lines of a `.cadaster-part` file that are new: `sketch origin .. x_axis .. y_axi
 Keys: a letter with Ctrl held does nothing but: Ctrl with the key of Undo (takes back), Ctrl+C, Ctrl+V; Ctrl+Y and Ctrl+Shift with the key
 of Undo say "there is no redo yet".
 
+## Changed in 0.0.129 (part, under the mouse, clicked)
+
+| command | meaning | example |
+|---|---|---|
+| `set colors.hover_face`, `view.hover_opacity` | the layer over the face or the part under the mouse: its colour (#ffe98a) and how much of it lies there (0.45) | `set view.hover_opacity 0.45` |
+| `set colors.hover_edge` | the outline of the face under the mouse, an edge under the mouse, the note beside the mouse | `set colors.hover_edge #ffe066` |
+| `set colors.selected`, `view.selected_opacity` | what is selected: its colour (#ff8a1a) and layer (0.4) | `set view.selected_opacity 0.4` |
+| `set colors.selected_last`, `view.selected_last_opacity` | the one selected last; starts as the others (#ff8a1a, 0.4) | `set colors.selected_last #ff8a1a` |
+| `set view.selected_last_outline_pixels` | width of the outline of the one selected last when more than one is selected (5) | `set view.selected_last_outline_pixels 5` |
+| `set colors.draft` | a new vase or gear while its numbers are typed, a line a run can go on with (#4f7fb8, was colors.hover_face) | `set colors.draft #4f7fb8` |
+
+These rows replace the row of `set colors.selected_last` of 0.0.93.
+
 ## Changed in 0.0.128 (drawing by construction)
 
 - `middle of edge <n> ["<row>"]`, `centre of edge <n> ["<row>"]`, `middle of line <n>`, `centre of line <n>` (an arc),

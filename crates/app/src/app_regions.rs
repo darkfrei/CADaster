@@ -600,10 +600,10 @@ impl App {
         if let Some(run) = self.pui.run.as_ref().and_then(|r| r.states.last()) {
             draw(c, &d.net().walk(run), self.col("selected"));
             for i in self.run_ways() {
-                draw(c, &line(i), self.col("hover_face"));
+                draw(c, &line(i), self.col("draft"));
                 let q = self.px(d.line_middle(i));
                 let mark = format!("line {i}?");
-                c.text(q[0] as isize - (mark.len() * crate::view::CHAR_W / 2) as isize, q[1] as isize - 8, &mark, self.col("hover_face"));
+                c.text(q[0] as isize - (mark.len() * crate::view::CHAR_W / 2) as isize, q[1] as isize - 8, &mark, self.col("draft"));
             }
         }
         if let Some(i) = self.pui.line.filter(|i| *i < d.line_count()) {

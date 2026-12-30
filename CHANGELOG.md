@@ -2,6 +2,36 @@
 
 All notable changes to CADaster, newest version first. Russian version: [CHANGELOG.ru.md](CHANGELOG.ru.md).
 
+## 0.0.129
+
+Part, under the mouse, clicked. The owner, with a drawing of the three: "the selection in blue is against intuition. Let it be so:
+the part, pointed at, clicked (selected)."
+
+### Changed
+- **The face under the mouse gets a pale yellow layer and a yellow outline** round that face alone; it was painted blue. The layer
+  lies over the face's own shaded colour, so a face in shadow stays darker than a lit one. Nothing else of the part changes.
+- **What is selected is orange**: an orange layer (0.4) and an orange outline. All selected things have the same orange; the one
+  selected last (tools act on it) has a wider outline when more than one is selected. It is no longer yellow: yellow means "under
+  the mouse" now.
+- A clicked face with the mouse on it stays orange and gets the yellow outline.
+- The blue of a vase or a gear that is offered and not made yet, and of a line a run can go on with, is a setting of its own
+  (`colors.draft`): these would have turned yellow with the layer under the mouse.
+
+### Added
+- A whole part gets the pale yellow layer when the mouse is on its row in the tree, and while a field of a tool asks for a part.
+- Settings `view.hover_opacity` (0.45), `view.selected_last_outline_pixels` (5), `colors.draft`.
+
+### Known
+- A settings file written by an older version gets the new starting colours; a colour you set yourself stays. One who had typed
+  exactly an old starting value by hand gets the new one too.
+- The active part keeps its green edges; on it the face under the mouse and the clicked face look as on any part.
+- Light theme: the dark gold outline of a clicked face under the mouse is weaker than in the dark theme.
+- The outline of a cylinder under the mouse is its two circles, without lines down its sides. Selected lines of a sketch are
+  orange too.
+- Seen in a real window with the processor's painter, both themes. Not seen: the painter of the video card, a face with a thread,
+  the section view, the rows of an assembly.
+- Seen and not changed here: an edge hidden behind another face still lights up under the mouse.
+
 ## 0.0.128
 
 Drawing by construction. The owner: "try not to type coordinates: only geometric construction: a line parallel to an edge, offsets,

@@ -175,6 +175,11 @@ impl App {
         self.panel.get()
     }
 
+    /// the marked field of the open tool takes a part by a click (hover_look.rs lights it whole)
+    pub(crate) fn row_asked(&self) -> bool {
+        self.filling().is_some_and(|f| f.tool.modes[f.mode].fields.get(f.now).is_some_and(|d| matches!(d.kind, Kind::Row(_))))
+    }
+
     /// opens a tool at one of its modes
     pub(crate) fn form_open(&mut self, tool: &'static FormTool, mode: usize) {
         if self.filling().is_some_and(|f| f.tool.id == tool.id && f.mode == mode) {

@@ -1288,7 +1288,7 @@ impl App {
             let tip = if f.sides.is_empty() { "click to bend it" } else { "click: only this one; Shift+click: add it" };
             c.text(self.mouse.0 as isize + 14, self.mouse.1 as isize + 14, &format!("side {side}: {tip}"), self.col_of("hover_edge"));
         } else if let Some((_, side)) = f.hover {
-            c.text(self.mouse.0 as isize + 14, self.mouse.1 as isize + 14, &format!("side {side}"), self.col_of("hover_face"));
+            c.text(self.mouse.0 as isize + 14, self.mouse.1 as isize + 14, &format!("side {side}"), self.col_of("draft"));
         }
         if f.side.is_none() {
             return;

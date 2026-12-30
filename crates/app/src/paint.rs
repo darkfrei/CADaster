@@ -1138,17 +1138,18 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
             }
             let Some(p) = self.part_of(i).filter(|_| self.project.visible(i)) else { continue };
             let dark = self.brightness_of(i);
-            let hovered = !sketch && self.hover.is_some_and(|h| h.0 == i);
             // what is selected or active keeps its colour under a thin layer of orange or green (selection.rs)
             let marks = self.marks_shown(i);
-            let edge = self.edges_shown(i, marks, hovered);
+            let edge = self.edges_shown(i, marks);
             c.glow = self.layers_shown(i, marks);
             c.bold = self.bold_of(marks);
-            // the face under the mouse
-            let mut marked = vec![];
-            marked.extend(self.hover.filter(|_| hovered && self.hover_edge.is_none()).map(|f| (p.face_of[f.1], self.col("hover_face"))));
+            let mut marked: Vec<(u32, u32)> = vec![];
+            // (the card draws an unfolding sheet with one layer on a face only: there the face under
+            // the mouse is given its mixed colour)
+            let mouse = self.hover_face_of(i);
+            let on_card: Vec<(u32, u32)> = mouse.map(|f| (f, crate::view::blend(shade(self.color_of(i), dark), self.col("hover_face"), self.set.n("view.hover_opacity").clamp(0.0, 1.0)))).into_iter().collect();
             // a sheet part that unfolds or is shown flat: its picture instead of the body
-            if crate::addons::sheet::unfold_play::paint(self, i, &mut c, shade(self.color_of(i), dark), edge, &marked) {
+            if crate::addons::sheet::unfold_play::paint(self, i, &mut c, shade(self.color_of(i), dark), edge, &on_card) {
                 c.bold = 0.0;
                 continue;
             }
@@ -1162,6 +1163,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
                 (c.bold, c.glow, c.lean) = (0.0, vec![], None);
                 continue;
             }
+            self.hover_layers(&mut c.glow, i, marks.selected);
             // the triangles that fit its size on the screen (screen.rs)
             let screen = if unfolds { None } else { self.screen_part(i, &self.view, self.size) };
             let p = screen.as_deref().unwrap_or(p);
@@ -1181,7 +1183,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
             };
             let threaded = (!tags.is_empty()).then(|| {
                 let zones: Vec<crate::model::Zone> = tags.iter().map(|t| crate::model::Zone { start: put(t.start), axis: crate::project::apply(&turn, t.axis), radius: t.radius, length: t.length, inside: t.inside }).collect();
-                let keep: Vec<u32> = marked.iter().map(|m| m.0).collect();
+                let keep: Vec<u32> = marked.iter().map(|m| m.0).chain(mouse).collect();
                 p.threaded(&zones, &keep)
             });
             if threaded.is_some() {

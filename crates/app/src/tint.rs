@@ -9,8 +9,8 @@
 //   panel, tab_strip, button, text, text_dim, text_hidden, text_box, icon, grid, ribbon, captions,
 //   tree, strip, frame, chosen.
 // DERIVED by the accent (only when view.accent is not its starting value): colors.active_mark
-//   (the accent itself), colors.highlight and colors.hover_face (hue and saturation of the
-//   accent, their own lightness).
+//   (the accent itself), colors.highlight, colors.hover_face and colors.draft (hue and
+//   saturation of the accent, their own lightness).
 // LINES (view.lines, only when it is a color): edge, selected, sketch, helper_line,
 //   plane, preview, section, size_set, thread_line are all painted in that one color.
 // LEFT ALONE: warning, the sketch colors (sketch, preview, helper_line, plane,
@@ -27,7 +27,7 @@ pub const TINTED: [&str; 16] = [
     "colors.background", "colors.panel", "colors.tab_strip", "colors.button", "colors.text", "colors.text_dim", "colors.text_hidden", "colors.text_box", "colors.icon", "colors.grid",
     "colors.ribbon", "colors.captions", "colors.tree", "colors.strip", "colors.frame", "colors.chosen",
 ];
-pub const ACCENTED: [&str; 3] = ["colors.active_mark", "colors.highlight", "colors.hover_face"];
+pub const ACCENTED: [&str; 4] = ["colors.active_mark", "colors.highlight", "colors.hover_face", "colors.draft"];
 
 /// the lines of the drawing area that view.lines paints in ONE color when it is not "theme"
 /// (the Print preset: black lines for a black-and-white printer); the axes and the bodies keep theirs
@@ -205,7 +205,7 @@ pub fn derive(t: &Tint, base: &dyn Fn(&str) -> u32, hand: &dyn Fn(&str) -> Optio
         }
     }
     out.push(("colors.active_mark", mark));
-    for k in ["colors.highlight", "colors.hover_face"] {
+    for k in ["colors.highlight", "colors.hover_face", "colors.draft"] {
         let c = match (hand(k), accented) {
             (Some(c), _) => c,
             (None, false) => base(k),

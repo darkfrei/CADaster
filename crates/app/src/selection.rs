@@ -153,13 +153,13 @@ impl App {
         }
     }
 
-    /// the colour of the edges of a body inside its outline: the selection counts first, then the mouse
-    pub(crate) fn marked_edges(&self, m: Marks, hovered: bool) -> u32 {
+    /// the colour of the edges of a body inside its outline: the selection counts first (the mouse
+    /// changes no edges, hover_look.rs)
+    pub(crate) fn marked_edges(&self, m: Marks) -> u32 {
         let marked = |kind: &str| mixed(self.col("edge"), self.col(kind), self.edge_setting(kind).1);
-        match (m, hovered) {
-            (Marks { selected: true, .. }, _) => marked("selected"),
-            (_, true) => self.col("hover_face"),
-            (Marks { active: true, .. }, _) => marked("active"),
+        match m {
+            Marks { selected: true, .. } => marked("selected"),
+            Marks { active: true, .. } => marked("active"),
             _ => self.col("edge"),
         }
     }

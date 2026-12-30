@@ -868,7 +868,7 @@ fn paint(app: &App, c: &mut Canvas) {
     let (words, dim) = (col("text"), col("text_dim"));
     // the new vase stands where it will stand
     if let (None, Some(p)) = (&o.row, &o.picture) {
-        c.part(p, &app.view, col("hover_face"), col("edge"), &[], None, false);
+        c.part(p, &app.view, col("draft"), col("edge"), &[], None, false);
     }
     let (x, y) = panels::corner(app);
     let ph = height(app, o);

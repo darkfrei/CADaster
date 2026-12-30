@@ -40,9 +40,11 @@ const DEFAULTS: &[(&str, &str, &str)] = &[
     ("view.corner_tip_degrees", "23", ""),
     ("view.other_parts_brightness", "0.55", "parts that are not the active one are drawn this much darker (1 = same)"),
     ("view.sketch_body_brightness", "0.45", "the bodies while a sketch is edited"),
-    ("view.selected_opacity", "0.05", "how much of the color colors.selected lies over the faces of what is selected: 0 = none, 1 = nothing else is seen"),
-    ("view.selected_last_opacity", "0.05", "how much of the color colors.selected_last lies over the face or the part that was selected last: 0 = none, 1 = nothing else is seen"),
+    ("view.selected_opacity", "0.4", "how much of the color colors.selected lies over the faces of what is selected: 0 = none, 1 = nothing else is seen"),
+    ("view.selected_last_opacity", "0.4", "how much of the color colors.selected_last lies over the face or the part that was selected last: 0 = none, 1 = nothing else is seen"),
     ("view.selected_outline_pixels", "3", "width of the outline round every selected face in pixels, 1 to 20"),
+    ("view.selected_last_outline_pixels", "5", "width of the outline of what was selected last, when more than one thing is selected, in pixels, 1 to 20; not less than view.selected_outline_pixels"),
+    ("view.hover_opacity", "0.45", "how much of the color colors.hover_face lies over the face or the part under the mouse: 0 = none, 1 = nothing else is seen"),
     ("view.right_menu", "tools", "the right click on what is selected: tools = buttons with icons (Cut, Move, ...); list = the menu of words of before"),
     ("view.active_outline", "on", "on: the active part (the one the changing commands go to) has an outline, edges and a thin layer in the color colors.active; off: only the tree shows which part is active. Never while a sketch is edited, nor when view.lines gives all lines one color"),
     ("view.active_edge_pixels", "0", "width of the edges and the outline of the active part in pixels; 0: one more than other edges (2.5 at the start)"),
@@ -274,10 +276,11 @@ const DEFAULTS: &[(&str, &str, &str)] = &[
     ("colors.size_set", "#ffd070", "a size the person has set"),
     ("colors.edge", "#10141a", ""),
     ("colors.active", "#30e070", "the active part in the view: its outline, its edges and a thin layer over its faces (how thick: view.active_opacity)"),
-    ("colors.selected", "#ff6a00", "what is selected: its outline, its edges and a thin layer over its faces (how thick: view.selected_opacity)"),
-    ("colors.selected_last", "#ffd800", "the face or the part that was selected last: its outline, its edges and a thin layer over it (how thick: view.selected_last_opacity)"),
-    ("colors.hover_face", "#4f7fb8", "the face and the edge under the mouse"),
-    ("colors.hover_edge", "#ffe066", ""),
+    ("colors.selected", "#ff8a1a", "what is selected: its outline, its edges and a thin layer over its faces (how thick: view.selected_opacity)"),
+    ("colors.selected_last", "#ff8a1a", "the face or the part that was selected last: its outline, its edges and a layer over it (how thick: view.selected_last_opacity)"),
+    ("colors.hover_face", "#ffe98a", "the layer over the face or the part under the mouse (how thick: view.hover_opacity)"),
+    ("colors.hover_edge", "#ffe066", "the outline of the face under the mouse, an edge under the mouse and the short note beside the mouse"),
+    ("colors.draft", "#4f7fb8", "what is offered and not made yet: a new vase or gear while its numbers are typed, a line a run can go on with"),
     ("colors.measure", "#ff66cc", ""),
     ("colors.handle", "#f2a33a", "the arrow that faces and parts are dragged by"),
     ("colors.handle_add", "#4fc36a", "the arrow of a pull that adds material"),
@@ -457,8 +460,10 @@ const LIGHT: &[(&str, &str)] = &[
     ("colors.size_set", "#9a5b00"),
     ("colors.edge", "#20262e"),
     ("colors.active", "#008a35"),
-    ("colors.selected", "#f04a00"),
-    ("colors.hover_face", "#6f9fd8"),
+    ("colors.selected", "#ff7a00"),
+    ("colors.selected_last", "#ff7a00"),
+    ("colors.hover_face", "#ffe98a"),
+    ("colors.draft", "#6f9fd8"),
     ("colors.hover_edge", "#b07a00"),
     ("colors.measure", "#c0208a"),
     ("colors.handle", "#d98200"),
@@ -560,6 +565,19 @@ fn old_default(key: &str, text: &str, group: &[(String, crate::luaml::Value)], f
     }
     if FLAT.iter().any(|f| f.0 == key && text.eq_ignore_ascii_case(f.1)) {
         return without("ribbon");
+    }
+    // (the looks of up to 0.0.121: blue under the mouse, a yellow line and 5 % on what was clicked;
+    // the setting of the layer under the mouse came with the new ones)
+    let before_looks = || !file.iter().any(|g| g.0 == "view" && matches!(&g.1, crate::luaml::Value::Table(t) if t.named.iter().any(|n| n.0 == "hover_opacity")));
+    let was = |old: &str| text.eq_ignore_ascii_case(old) && before_looks();
+    if match key {
+        "colors.selected" => was("#ff6a00"),
+        "colors.selected_last" => was("#ffd800"),
+        "colors.hover_face" => was("#4f7fb8"),
+        "view.selected_opacity" | "view.selected_last_opacity" => text.replace(',', ".").parse::<f64>() == Ok(0.05) && before_looks(),
+        _ => false,
+    } {
+        return true;
     }
     match key {
         "colors.selected" => text.eq_ignore_ascii_case("#30e070") && without("active"),

@@ -422,7 +422,7 @@ fn paint(app: &App, c: &mut Canvas) {
     let (words, dim) = (col("text"), col("text_dim"));
     if o.row.is_none() {
         for p in &o.picture {
-            c.part(p, &app.view, col("hover_face"), col("edge"), &[], None, false);
+            c.part(p, &app.view, col("draft"), col("edge"), &[], None, false);
         }
     }
     let (x, y) = panels::corner(app);

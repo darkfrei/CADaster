@@ -466,7 +466,7 @@ fn make_own_in_the_window() {
             }
             false => tree_click(&mut a, "Plate.1.1", "rclick"),
         }
-        // (a part selected as a whole has the button, a face of it has the line under More)
+        // (a part selected as a whole has the button; a face has no such line under More)
         let find = |a: &App, b| a.tool_boxes().into_iter().find(|x| x.0 == b).map(|x| x.1);
         use crate::app::right_menu::Button;
         if let Some(r) = find(&a, Button::Own) {
@@ -475,8 +475,13 @@ fn make_own_in_the_window() {
             let r = find(&a, Button::More).unwrap_or_else(|| panic!("{}", a.note));
             a.script(&format!("click {} {}", r[0] + 20.0, r[1] + 10.0)).unwrap();
             let on = a.menu.unwrap().0;
-            assert!(a.menu_shown(on).iter().any(|l| l == crate::through_panel::OWN), "{:?}", a.menu_shown(on));
-            a.menu_do(on, crate::through_panel::OWN);
+            assert!(!a.menu_shown(on).iter().any(|l| l == crate::through_panel::OWN), "{:?}", a.menu_shown(on));
+            // (the row of the part in the tree has the button)
+            a.key('\x1b');
+            a.script("select off").unwrap();
+            tree_click(&mut a, "Plate.1.1", "rclick");
+            let r = find(&a, Button::Own).unwrap_or_else(|| panic!("{:?} {}", a.tool_buttons(), a.note));
+            a.script(&format!("click {} {}", r[0] + 20.0, r[1] + 10.0)).unwrap();
         }
         assert!(a.project.at_label("Plate.2").is_some(), "{}", a.note);
         assert!(!a.menu_items(crate::app::On::Node(row(&a, "Plate.2"))).iter().any(|l| l == crate::through_panel::OWN));

@@ -1364,6 +1364,10 @@ Lines of a `.cadaster-part` file that are new: `sketch origin .. x_axis .. y_axi
 Keys: a letter with Ctrl held does nothing but: Ctrl with the key of Undo (takes back), Ctrl+C, Ctrl+V; Ctrl+Y and Ctrl+Shift with the key
 of Undo say "there is no redo yet".
 
+## Changed in 0.0.135 (the menu "More ..." of a right click is a context menu)
+
+No new command, setting or key. `view.right_menu list` keeps its words; its menu stays inside the window now.
+
 ## Changed in 0.0.134 (Fillet and Chamfer: the size by an arrow, and a typed number that waits)
 
 No new command, setting or key. In a show: `ui:hold{ handle = "Radius" | "Size" | "Size 2" }` holds the arrow of the open panel

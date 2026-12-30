@@ -1,4 +1,4 @@
-CADaster 0.0.134   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.135   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
@@ -39,6 +39,17 @@ I WANT TO ...                          -> READ
   write a project as code, parameters  -> New in 0.0.99 (CADaster Code)
   watch a lesson, record a video      -> New in 0.0.105 (a show)
   pictures of parts, an atlas          -> guides\pictures.md ; New in 0.0.96 (pictures)
+
+New in 0.0.135: the menu "More ..." of a right click is a context menu
+  More ...         Holds only what fits what was clicked, with a picture on every line. A face: History, Cut (by a sketch),
+                   Cone cut, New part, Hole and, where they apply, Thread, Axis section, Flange. A part (a row of the
+                   tree): History, Flat pattern, Flange, Activate, Copy, Instance, Array, Negative, Fix, Join, Rename,
+                   Export. Empty space: Sketch XY, XZ, YZ, New part, New assembly, Export. An edge: History.
+  History, Export  One line each; a click opens the list beside the menu. A step reads "Step 2: extrude 12 add"; the step
+                   that made the clicked face stands first and is marked.
+  In the window    A menu opens downward, else upward, else it is as high as the window and turns by the wheel; a list
+                   beside it opens to the right, else to the left.
+  Empty space      A right click on empty space opens the lines of the project (it opened nothing before).
 
 New in 0.0.134: Fillet and Chamfer: the size by an arrow, and a typed number that waits
 Pick an edge. An arrow stands at the middle of the edge picked last and points out of the body. Drag it: out is larger.

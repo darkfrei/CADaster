@@ -1,4 +1,5 @@
 // the menu of tools of the right click (0.0.91), by clicks and keys
+use crate::app::right_menu::context_menu::{picture, words};
 use crate::app::right_menu::Button;
 use crate::app::{App, Tool};
 use crate::settings::Settings;
@@ -145,7 +146,8 @@ fn more_holds_the_rest_and_the_setting_keeps_the_old_menu() {
     press(&mut a, Button::More);
     let on = a.menu.unwrap().0;
     let rest = a.menu_shown(on);
-    assert!(rest.iter().any(|l| l == "Activate this part") && rest.iter().any(|l| l == "Delete this part") && !rest.iter().any(|l| l == crate::deleting::MENU), "{rest:?}");
+    // (the lines of the face: nothing of the whole part, and nothing a button does)
+    assert!(rest.iter().any(|l| l == crate::hole_panel::HERE) && !rest.iter().any(|l| l.contains("Activate") || l.contains("Delete")), "{rest:?}");
     a.key('\x1b');
     run(&mut a, "set view.right_menu list");
     click(&mut a, "rclick", top);
@@ -153,11 +155,26 @@ fn more_holds_the_rest_and_the_setting_keeps_the_old_menu() {
 }
 
 #[test]
-fn a_right_click_on_the_empty_view_is_as_before() {
+fn a_right_click_on_the_empty_view_offers_what_belongs_to_the_project() {
     let mut a = app();
     plate(&mut a);
+    a.mode = crate::app::Mode::Model;
     click(&mut a, "rclick", (1200.0, 700.0));
-    assert!(a.tool_buttons().is_empty() && a.menu.is_none() && a.tool == Tool::Select);
+    assert!(a.tool_buttons().is_empty() && a.tool == Tool::Select);
+    let on = a.menu.unwrap().0;
+    assert_eq!(a.menu_shown(on), ["New sketch on XY", "New sketch on XZ", "New sketch on YZ", "New part", "New assembly", "Export"]);
+    assert_eq!(a.menu_side(on, "Export"), ["Save STEP of the whole project (one file)", crate::menus::STL_ALL]);
+    every_line_has_a_picture(&a);
+    // (from inside an open sketch too: the right click leaves the drawing, as it did)
+    a.key('\x1b');
+    a.mode = crate::app::Mode::Sketch;
+    click(&mut a, "rclick", (1200.0, 700.0));
+    assert!(a.menu.is_some_and(|m| m.0 == crate::app::On::Root), "{}", a.note);
+    // (the menu of words of before had none there)
+    a.key('\x1b');
+    run(&mut a, "set view.right_menu list");
+    click(&mut a, "rclick", (1200.0, 700.0));
+    assert!(a.menu.is_none());
 }
 
 #[test]
@@ -191,4 +208,198 @@ fn the_edges_of_the_active_and_the_selected_part_follow_their_settings() {
     }
     assert!(!a.run("set view.active_edge_brightness 2"));
     std::fs::remove_dir_all(dir).ok();
+}
+
+// every line of the open list menu, the lines beside too: once, and with a picture that exists
+fn every_line_has_a_picture(a: &App) {
+    let on = a.menu.expect("a menu").0;
+    let mut lines = a.menu_shown(on);
+    lines.extend(["History", "Export"].iter().flat_map(|g| a.menu_side(on, g)));
+    for (k, l) in lines.iter().enumerate() {
+        assert!(!lines[..k].contains(l), "twice: {l} in {lines:?}");
+        assert!(picture(l).is_some_and(crate::icons::known), "no picture: {l}");
+    }
+}
+
+/// a click on the line of the open menu that starts so
+fn line(a: &mut App, start: &str) {
+    let boxes = a.menu_boxes();
+    let r = boxes.iter().find(|x| x.0.starts_with(start)).unwrap_or_else(|| panic!("no line {start}: {boxes:?}")).1;
+    click(a, "click", (r[0] + 20.0, r[1] + r[3] / 2.0));
+}
+
+fn labels(a: &App, group: &str) -> Vec<String> {
+    a.menu_side(a.menu.unwrap().0, group).iter().map(|l| words(l).0).collect()
+}
+
+/// the plate with its upright edge at the far corner chamfered, seen from the corner
+fn chamfered(a: &mut App) {
+    plate(a);
+    let edge = place(a, [40.0, 0.0, 5.0]);
+    click(a, "rclick", edge);
+    press(a, Button::Chamfer);
+    for c in "3\n".chars() {
+        a.key(c);
+    }
+    assert!(a.project.nodes.iter().filter_map(|n| n.kind.part()).any(|d| d.sketches().0.len() == 2), "{}", a.note);
+    a.script("select off").unwrap();
+    a.mode = crate::app::Mode::Model;
+}
+
+#[test]
+fn more_of_a_face_holds_what_is_done_on_it_and_the_history() {
+    let mut a = app();
+    chamfered(&mut a);
+    let top = place(&a, [12.0, 17.0, 10.0]);
+    click(&mut a, "rclick", top);
+    press(&mut a, Button::More);
+    let on = a.menu.unwrap().0;
+    let mut want = vec!["History", "Cut material here (sketch)", "Cone cut on this face", "New part on this face (sketch)", crate::hole_panel::HERE];
+    want.retain(|l| crate::model::CONES || !l.starts_with("Cone"));
+    assert_eq!(a.menu_shown(on), want);
+    every_line_has_a_picture(&a);
+    // each step is named; the one that made the face is first and marked
+    assert_eq!(labels(&a, "History"), ["Step 1: extrude 10 new", "Step 2: chamfer 3"]);
+    assert!(a.menu_side(on, "History").iter().map(|l| a.is_made(l)).eq([true, false]));
+    assert_eq!(a.menu_boxes().len(), want.len());
+    line(&mut a, "History");
+    assert_eq!(a.menu_boxes().len(), want.len() + 2, "the steps beside");
+    line(&mut a, "History");
+    assert_eq!(a.menu_boxes().len(), want.len(), "and shut again");
+    line(&mut a, "History");
+    line(&mut a, "Change step 1 ");
+    assert!(a.menu.is_none() && a.pull().is_some(), "{}", a.note);
+}
+
+#[test]
+fn the_step_that_made_the_face_stands_first() {
+    let mut a = app();
+    chamfered(&mut a);
+    // the flat face the chamfer left
+    let cut = place(&a, [38.5, 1.5, 5.0]);
+    click(&mut a, "rclick", cut);
+    press(&mut a, Button::More);
+    assert_eq!(labels(&a, "History"), ["Step 2: chamfer 3", "Step 1: extrude 10 new"], "{}", a.note);
+}
+
+#[test]
+fn more_of_a_part_holds_what_is_done_with_it_and_more_of_an_edge_the_history() {
+    let mut a = app();
+    plate(&mut a);
+    a.mode = crate::app::Mode::Model;
+    let y = a.bar_h() + 8.0 + (a.line_of(a.project.find("Part.1").unwrap()).unwrap() as f64 + 1.5) * a.row_h();
+    click(&mut a, "rclick", (90.0, y));
+    press(&mut a, Button::More);
+    let on = a.menu.unwrap().0;
+    assert_eq!(a.menu_shown(on), ["History", "Activate (make it the active part)", "Copy (a part of its own)", "Instance (the same part once more)", crate::menus::ARRAY, "Rename", "Export"]);
+    assert_eq!(a.menu_side(on, "Export"), [crate::menus::STL, crate::menus::STL_PLACED, "Save STEP"]);
+    every_line_has_a_picture(&a);
+    a.key('\x1b');
+    // the row of the tree while a face of the part is selected: the lines of the part
+    let top = place(&a, [12.0, 17.0, 10.0]);
+    click(&mut a, "click", top);
+    click(&mut a, "rclick", (90.0, y));
+    press(&mut a, Button::More);
+    let on = a.menu.unwrap().0;
+    assert!(a.menu_shown(on).iter().any(|l| l == "Rename") && !a.menu_shown(on).iter().any(|l| l == crate::hole_panel::HERE), "{:?}", a.menu_shown(on));
+    a.key('\x1b');
+    a.script("select off").unwrap();
+    let edge = place(&a, [13.0, 0.0, 10.0]);
+    click(&mut a, "rclick", edge);
+    press(&mut a, Button::More);
+    assert_eq!(a.menu_shown(a.menu.unwrap().0), ["History"]);
+}
+
+#[test]
+fn the_rows_that_keep_their_own_menu_have_pictures_too() {
+    let mut a = app();
+    plate(&mut a);
+    run(&mut a, "rect from 100 0 to 110 10");
+    for i in 0..a.project.nodes.len() {
+        a.menu = Some((crate::app::On::Node(i), 100.0, 100.0));
+        every_line_has_a_picture(&a);
+    }
+}
+
+// no column and no row of an open menu leaves the window
+fn all_inside(a: &App, how: &str) {
+    let (w, h) = (a.size.0 as f64, a.size.1 as f64);
+    let mut boxes: Vec<[f64; 4]> = a.menu_columns().iter().map(|(c, _)| [c.x, c.y, c.w, c.h]).collect();
+    boxes.extend(a.menu_boxes().iter().map(|b| b.1));
+    boxes.extend(a.tool_boxes().iter().map(|b| b.1));
+    assert!(!boxes.is_empty(), "{how}");
+    for r in boxes {
+        assert!(r[0] >= 0.0 && r[1] >= 0.0 && r[0] + r[2] <= w && r[1] + r[3] <= h, "{how}: {r:?} in {w} x {h}");
+    }
+}
+
+#[test]
+fn no_menu_leaves_the_window_wherever_it_is_opened() {
+    for size in ["size 1600 1200", "size 800 600", "size 800 240"] {
+        let mut a = app();
+        chamfered(&mut a);
+        a.script(size).unwrap();
+        a.script("view fit").unwrap();
+        let top = place(&a, [12.0, 17.0, 10.0]);
+        click(&mut a, "click", top);
+        let (w, h) = (a.size.0 as f64 - 1.0, a.size.1 as f64 - 1.0);
+        for at in [(0.0, 0.0), (w, 0.0), (0.0, h), (w, h), (w / 2.0, h / 2.0)] {
+            assert!(a.tools_open(at, None), "{}", a.note);
+            all_inside(&a, &format!("{size} tools {at:?}"));
+            a.tools_menu = None;
+            for list in ["tools", "list"] {
+                run(&mut a, &format!("set view.right_menu {list}"));
+                a.menu_more = Default::default();
+                let part = a.project.find("Part.1").unwrap();
+                a.menu = Some((crate::app::On::Node(part), at.0, at.1));
+                all_inside(&a, &format!("{size} {list} {at:?}"));
+                if list == "tools" {
+                    for group in ["History", "Export"] {
+                        // (in a low window the line may first have to be turned to)
+                        for _ in 0..20 {
+                            if a.menu_boxes().iter().any(|b| b.0 == group) {
+                                break;
+                            }
+                            a.wheel(-1.0);
+                        }
+                        line(&mut a, group);
+                        assert_eq!(a.menu_columns().len(), 2, "{size} {at:?} {group}");
+                        all_inside(&a, &format!("{size} {group} beside {at:?}"));
+                        line(&mut a, group);
+                    }
+                }
+                a.menu = None;
+            }
+            run(&mut a, "set view.right_menu tools");
+        }
+    }
+}
+
+#[test]
+fn a_menu_higher_than_the_window_turns_with_the_wheel() {
+    let mut a = app();
+    plate(&mut a);
+    a.script("size 800 200").unwrap();
+    let part = a.project.find("Part.1").unwrap();
+    for list in ["tools", "list"] {
+        run(&mut a, &format!("set view.right_menu {list}"));
+        a.menu = Some((crate::app::On::Node(part), 300.0, 100.0));
+        a.menu_more = Default::default();
+        let all = a.menu_shown(crate::app::On::Node(part));
+        let first = a.menu_boxes()[0].0.clone();
+        assert!(a.menu_boxes().len() < all.len() && first == all[0], "{list}: {:?}", a.menu_boxes());
+        for _ in 0..40 {
+            a.wheel(-1.0);
+        }
+        assert_eq!(a.menu_boxes().last().unwrap().0, *all.last().unwrap(), "{list}");
+        for _ in 0..40 {
+            a.wheel(1.0);
+        }
+        assert_eq!(a.menu_boxes()[0].0, first, "{list}");
+        // the mark under the rows turns it too
+        let col = a.menu_columns()[0].0;
+        click(&mut a, "click", (col.x + col.w / 2.0, col.y + col.h - 8.0));
+        assert!(a.menu.is_some() && a.menu_boxes()[0].0 == all[1], "{list}: {:?}", a.menu_boxes());
+        a.menu = None;
+    }
 }

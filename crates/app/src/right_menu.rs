@@ -4,6 +4,11 @@
 use super::{App, Mode, On, Op, Tool};
 use crate::view::Canvas;
 
+#[path = "context_menu.rs"]
+pub(crate) mod context_menu;
+pub(crate) use context_menu::Open;
+use context_menu::Column;
+
 #[allow(dead_code)]
 const WIDE: f64 = crate::gui_numbers::default::menu::right_width;
 #[allow(dead_code)]
@@ -18,6 +23,8 @@ pub(crate) struct ToolMenu {
     pub(crate) y: f64,
     /// whose words More shows
     under: On,
+    // (a menu higher than the window: the first button shown)
+    top: usize,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -96,6 +103,11 @@ impl App {
         (faces, whole)
     }
 
+    /// no tool, panel or pull is at work, and the menu of tools is wanted: a right click on empty space has a menu
+    pub(crate) fn nothing_at_work(&self) -> bool {
+        self.tool == Tool::Select && self.pull().is_none() && crate::panels::none_open(self) && self.set.s("view.right_menu") != "list"
+    }
+
     // the row, or an assembly or array it lies in, is selected
     fn row_is_selected(&self, row: usize) -> bool {
         let chosen = |i: usize| if self.picks.is_empty() { self.picked == Some(i) } else { self.picks.contains(&i) };
@@ -131,15 +143,10 @@ impl App {
     /// the tools for the selected edges, at the place of the right click; `node`: the row of the edge under it
     pub(crate) fn tools_open_edges(&mut self, at: (f64, f64), node: usize) -> bool {
         self.menu = None;
-        self.tools_place(ToolMenu { x: at.0, y: at.1, under: On::Node(node) })
+        self.tools_place(ToolMenu { x: at.0, y: at.1, under: On::Node(node), top: 0 })
     }
 
-    // (the whole of the menu stays in the window)
-    fn tools_place(&mut self, mut m: ToolMenu) -> bool {
-        self.tools_menu = Some(m);
-        let tall = gn!(menu.right_head) + self.tool_buttons().len() as f64 * gn!(menu.right_row);
-        m.x = m.x.min(self.size.0 as f64 - gn!(menu.right_width) - 2.0).max(0.0);
-        m.y = m.y.min(self.size.1 as f64 - tall - 2.0).max(0.0);
+    fn tools_place(&mut self, m: ToolMenu) -> bool {
         self.tools_menu = Some(m);
         true
     }
@@ -153,11 +160,12 @@ impl App {
         let first = faces.first().map(|f| f.0).or(whole.first().copied()).unwrap_or(0);
         let face = faces.first().and_then(|&(n, id)| Some(On::Face(n, self.triangle_of(n, id)?)));
         let under = match under {
-            Some(On::Node(n)) if whole.contains(&n) => On::Node(n),
+            // (a row of the tree speaks of the part, also while a face of it is what is selected)
+            Some(On::Node(n)) if whole.contains(&n) || faces.iter().any(|f| f.0 == n) => On::Node(n),
             _ => face.unwrap_or(On::Node(first)),
         };
         self.menu = None;
-        self.tools_place(ToolMenu { x: at.0, y: at.1, under })
+        self.tools_place(ToolMenu { x: at.0, y: at.1, under, top: 0 })
     }
 
     fn triangle_of(&self, node: usize, id: u32) -> Option<usize> {
@@ -166,11 +174,17 @@ impl App {
 
     /// the buttons of the open menu, from the top
     pub(crate) fn tool_buttons(&self) -> Vec<Button> {
-        if self.tools_menu.is_none() {
-            return vec![];
-        }
+        let Some(m) = self.tools_menu else { return vec![] };
+        // (More only when a line of it fits what was clicked)
+        let more = |mut v: Vec<Button>| {
+            v.push(Button::More);
+            if self.more_for(m.under, &v).is_empty() {
+                v.pop();
+            }
+            v
+        };
         if !self.picked_edges().is_empty() {
-            return vec![Button::Fillet, Button::Chamfer, Button::Measure, Button::More];
+            return more(vec![Button::Fillet, Button::Chamfer, Button::Measure]);
         }
         let (faces, whole) = self.selection_kinds();
         let mut v = vec![Button::Cut];
@@ -206,21 +220,42 @@ impl App {
                 v.push(Button::Properties);
             }
         }
-        v.push(Button::More);
-        v
+        more(v)
     }
 
-    /// x, y, width, height of every button
+    // the place of the open menu of tools
+    fn tools_column(&self) -> Option<Column> {
+        let m = self.tools_menu?;
+        let (w, row, head) = (gn!(menu.right_width), gn!(menu.right_row), gn!(menu.right_head));
+        let x = if m.x + w <= self.size.0 as f64 - 2.0 || m.x < w { m.x } else { m.x - w };
+        Some(Column::new(x, m.y, m.y, w, head, 2.0, row, self.tool_buttons().len(), m.top, self.size))
+    }
+
+    /// the wheel over a menu of tools higher than the window
+    fn tools_turn(&mut self, by: i32) {
+        let top = self.tools_column().map_or(0, |c| c.turned(by));
+        if let Some(m) = &mut self.tools_menu {
+            m.top = top;
+        }
+    }
+
+    /// x, y, width, height of every button that is shown
     pub(crate) fn tool_boxes(&self) -> Vec<(Button, [f64; 4])> {
-        let Some(m) = self.tools_menu else { return vec![] };
-        self.tool_buttons().into_iter().enumerate().map(|(k, b)| (b, [m.x, m.y + gn!(menu.right_head) + k as f64 * gn!(menu.right_row), gn!(menu.right_width), gn!(menu.right_row)])).collect()
+        let Some(col) = self.tools_column() else { return vec![] };
+        let buttons = self.tool_buttons();
+        (0..col.shown).map(|k| (buttons[col.first + k], col.at(k))).collect()
     }
 
-    /// a press while the menu is open: it closes, and a button under the mouse does its work. false: no menu was open
+    /// a press while the menu is open: it closes, and a button under the mouse does its work (the mark of a menu that scrolls
+    /// turns it). false: no menu was open
     pub(crate) fn tools_press(&mut self, sx: f64, sy: f64, button: &str) -> bool {
-        let hit = self.tool_boxes().into_iter().find(|(_, r)| sx >= r[0] && sx < r[0] + r[2] && sy >= r[1] && sy < r[1] + r[3]);
+        if let Some(by) = self.tools_column().and_then(|c| c.mark(sx, sy)).filter(|_| button == "left") {
+            self.tools_turn(by);
+            return true;
+        }
+        let hit = self.tools_column().and_then(|c| c.row_under(sx, sy)).map(|k| self.tool_boxes()[k].0);
         let Some(m) = self.tools_menu.take() else { return false };
-        if let Some((b, _)) = hit.filter(|_| button == "left") {
+        if let Some(b) = hit.filter(|_| button == "left") {
             self.tool_do(m, b);
         }
         true
@@ -300,7 +335,7 @@ impl App {
             Button::Vase => crate::addons::vase::panel::open(self, whole.first().copied()),
             Button::Properties => self.key('\u{e0b1}'),
             Button::More => {
-                self.menu_rest = buttons;
+                self.menu_more = self.more_open(m.under, buttons);
                 self.menu = Some((m.under, m.x, m.y));
             }
         }
@@ -324,38 +359,22 @@ impl App {
         }
     }
 
-    /// the lines of the open list menu: under More without those that have a button
-    pub(crate) fn menu_shown(&self, on: On) -> Vec<String> {
-        let mut v = self.menu_items(on);
-        if !self.menu_rest.is_empty() {
-            v.retain(|l| !a_tool(l, &self.menu_rest));
-        }
-        v
-    }
-
     pub(crate) fn tools_paint(&self, c: &mut Canvas) {
-        let Some(m) = self.tools_menu else { return };
-        let boxes = self.tool_boxes();
-        let tall = gn!(menu.right_head) + boxes.len() as f64 * gn!(menu.right_row);
-        self.window_box(c, (m.x, m.y, gn!(menu.right_width), tall + 2.0), gn!(menu.right_head) - 1.0);
-        let head = crate::letters::fit_dots(&self.selected_words(), gn!(menu.right_width) - 16.0);
-        c.letters(m.x as isize + 9, m.y as isize + 3, &head, self.col("text_dim"));
+        let Some(col) = self.tools_column() else { return };
+        self.window_box(c, (col.x, col.y, col.w, col.h), gn!(menu.right_head) - 1.0);
+        let head = crate::letters::fit_dots(&self.selected_words(), col.w - 16.0);
+        c.letters(col.x as isize + 9, col.y as isize + 3, &head, self.col("text_dim"));
         let mut tip = None;
-        for (b, r) in boxes {
+        for (b, r) in self.tool_boxes() {
             let (name, icon, about) = b.words();
-            let under = self.under_mouse((r[0], r[1], r[2], r[3]));
-            let kind = if under { crate::plates::Plate::Over } else { crate::plates::Plate::Plain };
-            self.plate_on(c, (r[0] + 3.0, r[1] + 1.0, r[2] - 6.0, r[3] - 2.0), kind, self.col("panel"));
-            if under {
+            if self.menu_row(c, r, Some(icon), name, false) {
                 tip = Some((r[1], about));
             }
-            let pal = self.palette(self.plate_ground(kind, self.col("panel")));
-            crate::icons::draw_in(c, icon, r[0] + 10.0, r[1] + 3.0, 22.0, &pal);
-            c.letters(r[0] as isize + 40, r[1] as isize + 6, name, self.col("text"));
         }
+        self.menu_marks(c, &col);
         if let Some((top, about)) = tip.filter(|_| self.show.is_none()) {
             let wide = crate::letters::wide(about).ceil() + 16.0;
-            let x = if m.x + gn!(menu.right_width) + 6.0 + wide < self.size.0 as f64 { m.x + gn!(menu.right_width) + 6.0 } else { (m.x - wide - 6.0).max(4.0) };
+            let x = if col.x + col.w + 6.0 + wide < self.size.0 as f64 { col.x + col.w + 6.0 } else { (col.x - wide - 6.0).max(4.0) };
             self.tip_box(c, x, top + 1.0, about, self.col("text"));
         }
     }

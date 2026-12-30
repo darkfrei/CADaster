@@ -139,16 +139,29 @@ fn enter(a: &mut App, text: &str) {
     go(a, "key enter");
 }
 
+/// a click on the line of the open list menu that fits
+fn click_line(a: &mut App, fits: &dyn Fn(&str) -> bool) {
+    let boxes = a.menu_boxes();
+    let r = boxes.iter().find(|x| fits(&x.0)).unwrap_or_else(|| panic!("no such line: {boxes:?}")).1;
+    go(a, &format!("click {} {}", r[0] + 20.0, r[1] + r[3] / 2.0));
+}
+
 /// a right click at a point in space or on a row, then the line with this label
 fn menu(a: &mut App, line: &str) {
     // (the menu of tools holds these lines under More)
     if let Some((_, r)) = a.tool_boxes().into_iter().find(|x| x.0 == crate::app::right_menu::Button::More) {
         go(a, &format!("click {} {}", r[0] + 20.0, r[1] + 10.0));
     }
-    let (on, x, y) = a.menu.unwrap_or_else(|| panic!("no menu is open for {line}: {}", a.note));
+    let (on, ..) = a.menu.unwrap_or_else(|| panic!("no menu is open for {line}: {}", a.note));
+    // (a step or a way of saving stands in the list its group line opens)
+    let named = |l: &str| crate::app::right_menu::context_menu::words(l).0 == line || App::menu_words(l).0 == line;
     let items = a.menu_shown(on);
-    let k = items.iter().position(|l| App::menu_words(l).0 == line).unwrap_or_else(|| panic!("no line {line}: {items:?}"));
-    go(a, &format!("click {} {}", x + 20.0, y + (k as f64 + 0.5) * a.row_h()));
+    if !items.iter().any(|l| named(l)) {
+        if let Some(group) = items.iter().find(|g| a.menu_side(on, g).iter().any(|l| named(l))) {
+            click_line(a, &|l| l == group);
+        }
+    }
+    click_line(a, &named);
 }
 
 fn row_y(a: &App, name: &str) -> f64 {
@@ -979,7 +992,14 @@ fn a_sketch_on_the_side_of_a_block_cuts_and_adds() {
         go(&mut a, "rect from 0 0 to 80 50; extrude height 20; key esc; view corner; view fit");
         let q = seen(&a, [40.0, 0.0, 10.0]);
         go(&mut a, &format!("rclick {} {}", q[0], q[1]));
-        menu(&mut a, word);
+        match word {
+            // (a new sketch on a face that adds is the button, so More has no line for it)
+            "Add" => {
+                let r = a.tool_boxes().into_iter().find(|x| x.0 == crate::app::right_menu::Button::Sketch).unwrap().1;
+                go(&mut a, &format!("click {} {}", r[0] + 20.0, r[1] + 10.0));
+            }
+            _ => menu(&mut a, word),
+        }
         good(&a);
         // the sketch as it lies: the point 40 0 10 of space in it
         let f = a.sketch_frame();

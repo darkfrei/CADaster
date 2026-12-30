@@ -2,6 +2,26 @@
 
 All notable changes to CADaster, newest version first. Russian version: [CHANGELOG.ru.md](CHANGELOG.ru.md).
 
+## 0.0.135
+
+The menu "More ..." of a right click is a context menu. The owner, with a picture: "it does not look like a context menu (not all the
+tools, only those that fit the context), it has no pictures, it does not fit on the screen."
+
+### Changed
+- **"More ..." holds only what fits what was clicked**: a face, a part (a row of the tree), an edge, or empty space; a line that a
+  button of the menu above already gives is not repeated; "More ..." is hidden when it would be empty.
+- **The steps of the history are one line "History"**, the ways of saving one line "Export": a click opens the list beside the menu.
+  A step says what it is ("Step 2: extrude 12 add"); the step that made the clicked face stands first and is marked.
+- **A picture on every line.**
+- **No menu leaves the window**: downward, else upward, else as high as the window and turned by the wheel; a list beside opens to
+  the right, else to the left. This holds for `view.right_menu list` too.
+- A right click on empty space opens the lines of the project (Sketch XY, XZ, YZ, New part, New assembly, Export); it opened nothing.
+
+### Known
+- On a face "Cut" is both the button of the scissors and, under More, the cut by a sketch: the names are not changed yet.
+- Activate, Rename, Export, History and Make own borrow pictures of other tools.
+- A lesson cannot name the lines of these menus yet. Tried in a real window at 1600 x 1000; 800 x 600 and the wheel by tests only.
+
 ## 0.0.134
 
 Fillet and Chamfer: the size by an arrow, and a typed number that waits (what 0.0.130 and 0.0.133 left to each other).

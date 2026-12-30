@@ -838,30 +838,6 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
         }
     }
 
-    fn menu(&self, c: &mut Canvas) {
-        let Some((on, x, y)) = self.menu else { return };
-        let (w, row_h) = (self.set.n("layout.menu_width") * 0.62, self.row_h());
-        let items = self.menu_shown(on);
-        self.window_box(c, (x, y - 3.0, w, items.len() as f64 * row_h + 6.0), 0.0);
-        let mut tip = None;
-        for (n, text) in items.iter().enumerate() {
-            let top = y + n as f64 * row_h;
-            let (label, about) = Self::menu_words(text);
-            let b = (x, top, w, row_h);
-            if self.under_mouse(b) {
-                self.row_bar(c, (x + 2.0, top, w - 4.0, row_h), true, self.col("panel"));
-                tip = Some((top, about));
-            }
-            c.letters(x as isize + 10, Self::line_in(b), crate::letters::fit(&label, w - 14.0), self.col("text"));
-        }
-        // what the row under the mouse does, beside the menu
-        if let Some((top, about)) = tip.filter(|_| self.show.is_none()) {
-            let wide = crate::letters::wide(&about).ceil() + 16.0;
-            let tx = if x + w + 6.0 + wide < self.size.0 as f64 { x + w + 6.0 } else { (x - wide - 6.0).max(4.0) };
-            self.tip_box(c, tx, top - 2.0, &about, self.col("text"));
-        }
-    }
-
     fn words(&self, c: &mut Canvas) {
         let sketch = self.mode == Mode::Sketch;
         let (top, left) = (self.bar_h() + 8.0, self.tree_w() + 8.0);
@@ -1319,7 +1295,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
         self.cline_paint(&mut c);
         self.tip(&mut c);
         self.pull_tip(&mut c);
-        self.menu(&mut c);
+        self.menu_paint(&mut c);
         self.tools_paint(&mut c);
         self.code_paint(&mut c);
         self.params_tip(&mut c);

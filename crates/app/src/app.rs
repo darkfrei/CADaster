@@ -174,7 +174,7 @@ pub struct App {
     pub(crate) chosen: crate::deleting::Chosen,
     /// the menu of tools of a right click (right_menu.rs), and whether the list shown is its More
     pub(crate) tools_menu: Option<right_menu::ToolMenu>,
-    pub(crate) menu_rest: Vec<right_menu::Button>,
+    pub(crate) menu_more: right_menu::Open,
     /// what the mouse moves of the selection, and the arrow under it (moving.rs)
     pub(crate) hand: crate::moving::Hand,
     pub shift: bool,
@@ -352,7 +352,7 @@ impl App {
             ctrl: false,
             chosen: Default::default(),
             tools_menu: None,
-            menu_rest: vec![],
+            menu_more: Default::default(),
             hand: Default::default(),
             shift: false,
             hover: None,
@@ -1863,8 +1863,8 @@ impl App {
             if !self.in_panel(sx, sy) && crate::panels::right(self) {
                 return;
             }
-            let at = (sx.min(self.size.0 as f64 - self.set.n("layout.menu_width")), sy);
-            (self.menu_rest, self.tools_menu) = (vec![], None);
+            let at = (sx, sy);
+            (self.menu_more, self.tools_menu) = (Default::default(), None);
             if sx < self.tree_w() && sy >= self.bar_h() {
                 if let Some(on) = self.tree_menu(sy) {
                     self.menu = Some((on, at.0, at.1));
@@ -1916,6 +1916,9 @@ impl App {
                 } else if let Some((_, node, _)) = self.pick_front(sx, sy) {
                     // the face of a cut: the menu of the part
                     self.menu = Some((On::Node(node), at.0, at.1));
+                } else if self.nothing_at_work() {
+                    // empty space: what belongs to the project
+                    self.menu = Some((On::Root, at.0, at.1));
                 }
             }
     }
@@ -2855,13 +2858,7 @@ impl App {
             self.click = None;
             return;
         }
-        if let Some((on, mx, my)) = self.menu.take() {
-            let n = ((sy - my) / self.row_h()).floor();
-            if button == "left" && sx >= mx && sx < mx + self.set.n("layout.menu_width") * 0.62 && n >= 0.0 {
-                if let Some(what) = self.menu_shown(on).get(n as usize).cloned() {
-                    self.menu_do(on, &what);
-                }
-            }
+        if self.menu_press(sx, sy, button) {
             self.click = None;
             return;
         }
@@ -3027,7 +3024,7 @@ impl App {
         if self.popup.is_none() && self.code_wheel(notches) {
             return;
         }
-        if self.popup_wheel(notches) {
+        if self.popup_wheel(notches) || self.menu_wheel(notches) {
             return;
         }
         if self.strip_wheel(notches) {

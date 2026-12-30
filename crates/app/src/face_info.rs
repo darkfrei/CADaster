@@ -240,7 +240,7 @@ impl App {
     }
 
     pub(crate) fn face_hover_paint(&self, c: &mut Canvas) {
-        let Some(text) = self.hover_face_words() else { return };
+        let Some(text) = self.hover_face_words().filter(|_| !self.tie_speaks()) else { return };
         let mouse = self.mouse_at();
         // a long line stays inside the window
         let wide = (text.len() * CHAR_W) as f64;

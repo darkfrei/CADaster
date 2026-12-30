@@ -67,7 +67,7 @@ pub(crate) static PANEL: Panel = Panel {
         if app.pull_arrow().is_some() && app.step_press("model.drag_round_mm", x, y + app.pull_tall() - crate::arrow_value::STEP_ROW - 2.0, sx, sy) {
             return true;
         }
-        let used = app.lean_block_press(sx, sy) || app.take_press(sx, sy) || app.pull_shift_press(sx, sy) || run && app.region_press(sx, sy) || app.pull_field_press(sx, sy) || app.pull_press(sx, sy);
+        let used = app.lean_block_press(sx, sy) || app.take_press(sx, sy) || app.pull_shift_press(sx, sy) || run && app.region_press(sx, sy) || app.pull_field_press(sx, sy) || app.pull_press(sx, sy) || app.tie_press(sx, sy);
         if used {
             app.pull_raw = None;
         }

@@ -1,4 +1,4 @@
-CADaster 0.0.137   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.138   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
@@ -39,6 +39,30 @@ I WANT TO ...                          -> READ
   write a project as code, parameters  -> New in 0.0.99 (CADaster Code)
   watch a lesson, record a video      -> New in 0.0.105 (a show)
   pictures of parts, an atlas          -> guides\pictures.md ; New in 0.0.96 (pictures)
+
+New in 0.0.138: pull to a thing; a new part is active, not selected; no grid in a sketch
+  PULL TO A THING
+  While a pull is being set, click a face, an edge or a vertex of any body: the end of the pull lands at its height.
+    - It works with Pull (adding and taking away), and with the arrow of a chosen flat face after the arrow was
+      clicked (or the button Pull pressed).
+    - Under the mouse the thing lights up, and the words beside the mouse say what a click would do:
+      "to the lower edge: -10 mm". The number goes into the field Height. Nothing is made before Enter or OK.
+    - A flat face must be parallel to the end of the pull; an edge must lie at one height. Else the program says why
+      and takes nothing.
+    - With the way "Two", a thing behind the sketch gives the second height (Back). With "Whole" and "Each" the number
+      is that of both sides.
+    - Shift or Ctrl held: nothing is tied; the click selects as before (for example the part a cut goes into).
+    - What is recorded is the plain number (extrude height 10): the pull does not follow the thing later.
+    - Setting sketch.tie_click = 0 switches it off.
+
+  A NEW PART
+  A part that was just made (first pull, New part, a generator, Revolve, Copy) is the active part, and nothing is
+  selected. Commands that need a selection (move, hide, material ...) need a click on the part first. The exception is
+  Move right after Copy: it takes the copy.
+
+  THE GRID
+  An open sketch shows its frame and the two lines through its origin, no grid. Points land on the step of the panel as
+  before. The key G or the button Grid shows the grid.
 
 New in 0.0.137: a chain of links along a sketch
   Lays the links of a track or a bicycle chain along the lines and arcs of a sketch, hinge to hinge.

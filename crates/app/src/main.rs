@@ -223,6 +223,7 @@ mod right_menu_tests;
 #[cfg(test)]
 mod picked_look_tests;
 mod first_use;
+mod tie;
 mod wall_open;
 mod stl_ask;
 mod set_word;

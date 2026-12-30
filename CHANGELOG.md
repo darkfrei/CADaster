@@ -2,6 +2,33 @@
 
 All notable changes to CADaster, newest version first. Russian version: [CHANGELOG.ru.md](CHANGELOG.ru.md).
 
+## 0.0.138
+
+Pull to a thing; a new part is active, not selected; no grid in a sketch. The owner, after watching a lesson: "you pull by
+16 mm, and it was enough to click any of the three: the lower face, the lower edge, the lower vertex: all three, without Shift,
+tie the target height to their own; with Shift held there is no tie", "after a part is made it must become ACTIVE, not
+selected: these are different things", and "the grid is not needed in sketches".
+
+### Added
+- **Pull to a thing.** While a pull is being set, a click on a face, an edge or a vertex of any body puts its height into the
+  field; the thing lights up and the words beside the mouse say what the click would do ("to the lower edge: -10 mm"). Enter
+  or OK confirms as before. Shift or Ctrl held: no tie, the click selects. What is recorded is the plain number. Setting
+  `sketch.tie_click` (1; 0 switches it off).
+- `copy` and `sheet.flat` take the word `make_active`.
+
+### Changed
+- **A part that was just made is the active part, and nothing is selected** (first pull, New part, generators, Revolve, Copy,
+  flat pattern). Commands that need a selection need a click on the part first; Move right after Copy still takes the copy.
+- **An open sketch shows no grid** (`sketch.show_grid` starts at 0): the frame and the two lines through the origin stay, points
+  land on the step as before; the key G or the button Grid shows the grid.
+- With the Pull panel open, a click on a face of a body ties the height instead of selecting the part; with a pulled face
+  waiting for its number, a click on another face ties (Esc first, then choose another face).
+
+### Not covered
+- Not tied: the pull of a round face, the length of a sheet profile, drags of the arrow. A face that is not parallel and an edge
+  that is askew take nothing and say why.
+- Checked in a real window on Linux only; not on Windows by hand.
+
 ## 0.0.137
 
 A chain of links along a sketch. The owner: "laying the links out in the assembly along a sketch: placing them by hand is boring.

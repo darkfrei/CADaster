@@ -300,7 +300,7 @@ impl App {
 
     /// the real line or circle of the open sketch under the mouse, also one a preview body covers; while a run is
     /// open the lines it can go on with come first
-    pub(super) fn line_under(&self, sx: f64, sy: f64) -> Option<Sel> {
+    pub(crate) fn line_under(&self, sx: f64, sy: f64) -> Option<Sel> {
         let (d, reach) = (self.doc(), self.set.n("sketch.pick_pixels"));
         let far = |pts: &[[f64; 2]]| {
             pts.windows(2).fold(f64::MAX, |m, w| {

@@ -99,15 +99,13 @@ fn add_and_take_away_keep_the_typed_height() {
 }
 
 #[test]
-fn what_is_made_new_is_selected() {
+fn what_is_made_new_is_active_and_not_selected() {
     let mut a = app();
     plate(&mut a);
     click3(&mut a, [20.0, 15.0, 10.0]);
     for line in ["fasteners.bolt size M8 length 30", "fasteners.nut size M8", "vase.make", "part"] {
         run(&mut a, line);
-        let made = a.project.nodes[a.project.part].name.clone();
-        assert_eq!(a.selected_labels(), vec![made], "{line}: {}", a.note);
-        assert!(a.chosen.faces.is_empty());
+        assert!(a.selected_labels().is_empty() && a.chosen.faces.is_empty(), "{line}: {}", a.note);
     }
 }
 
@@ -152,6 +150,7 @@ fn an_empty_click_selects_nothing() {
     run(&mut a, "rect from 0 0 to 40 30");
     run(&mut a, "rect from 60 0 to 80 20");
     keys(&mut a, "e10\nh");
+    run(&mut a, "select row \"Part.1\" \"Part.2\"");
     assert_eq!(a.picks.len(), 2, "{}", a.note);
     a.script("click 1200 700").unwrap();
     assert!(a.picks.is_empty() && a.note == "nothing selected", "{:?} {}", a.picks, a.note);

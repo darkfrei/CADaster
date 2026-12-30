@@ -1364,6 +1364,13 @@ Lines of a `.cadaster-part` file that are new: `sketch origin .. x_axis .. y_axi
 Keys: a letter with Ctrl held does nothing but: Ctrl with the key of Undo (takes back), Ctrl+C, Ctrl+V; Ctrl+Y and Ctrl+Shift with the key
 of Undo say "there is no redo yet".
 
+## Changed in 0.0.138 (pull to a thing; a new part is active)
+
+- No new command for the tie: a click on a face, edge or vertex while a pull is set writes its height as the plain number (`extrude height 10`, `make height 10`).
+- `copy ... make_active`, `sheet.flat ... make_active`: the new part becomes the active one.
+- A part that was just made is active and nothing is selected: a command that needs a selection needs `select` (or a click) first.
+- Settings: `sketch.tie_click` (1), `sketch.show_grid` now starts at 0.
+
 ## Changed in 0.0.137 (a chain of links along a sketch)
 
 - `hinge row <part> a <x> <y> <z> b <x> <y> <z>`: the two hinge points of a link, kept in the part.

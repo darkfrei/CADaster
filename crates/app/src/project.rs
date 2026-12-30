@@ -183,8 +183,9 @@ fn hide_word(cmd: &str) -> (String, bool) {
     word_off(cmd, HIDE_TOOL, hides_a_tool)
 }
 
-/// a word at the end of a line of the log: the part that a cut, fuse, common or apply changed is the active one after it. The
-/// program writes it for a new line when another part was active; a line of a file from before has none and leaves things as they were
+/// a word at the end of a line of the log: the part that a cut, fuse, common or apply changed, or the part that a copy or a flat
+/// pattern made, is the active one after it. The program writes it for a new line when another part was active (copy: when the
+/// window copies); a line of a file from before has none and leaves things as they were
 pub(crate) const MAKE_ACTIVE: &str = "make_active";
 
 // a cut, fuse or common of whole parts, live or applied
@@ -192,8 +193,13 @@ fn combines(cmd: &str) -> bool {
     matches!(cmd.split_whitespace().next(), Some("cut" | "fuse" | "common")) && !crate::pairs::has_word(cmd, "propose") || cmd.starts_with("apply row ")
 }
 
+// the lines that make a row beside what is there: with the word the new part is the active one
+fn copies(cmd: &str) -> bool {
+    matches!(cmd.split_whitespace().next(), Some("copy" | "sheet.flat" | "flat"))
+}
+
 fn active_word(cmd: &str) -> (String, bool) {
-    word_off(cmd, MAKE_ACTIVE, combines)
+    word_off(cmd, MAKE_ACTIVE, |c| combines(c) || copies(c))
 }
 
 /// the last word of a line of the log that moved a part: its negative bodies went with it (setting negative.follow on when
@@ -1849,9 +1855,11 @@ impl Project {
         let (line, active) = active_word(line);
         let (line, hide) = hide_word(&line);
         let was = std::mem::replace(&mut self.hiding, hide);
+        let rows = self.nodes.len();
         let done = self.apply_line(&line);
         (self.hiding, self.commas) = (was, were);
-        if let Some(i) = self.combined_row(&line).filter(|_| active && done.is_ok()) {
+        let made = || (rows..self.nodes.len()).rev().find(|&i| matches!(self.nodes[i].kind, Kind::Part(_) | Kind::Sharer(_)) && !self.is_sketch(i));
+        if let Some(i) = self.combined_row(&line).or_else(|| made().filter(|_| copies(&line))).filter(|_| active && done.is_ok()) {
             self.part = i;
         }
         if follows {

@@ -35,7 +35,7 @@ const SPAN: Kind = Point(2, "two numbers {from, to}");
 /// names every command takes; the program writes them, a person hardly ever
 pub(crate) const COMMON: &[Name] = &[
     may("hide_tool", Yes, Old::Flag("hide_tool"), "the tool is hidden once it has cut"),
-    may("make_active", Yes, Old::Flag("make_active"), "the part that a cut, fuse or common changed is the active one after it"),
+    may("make_active", Yes, Old::Flag("make_active"), "the part that a cut, fuse or common changed, or that a copy or a flat pattern made, is the active one after it"),
     may("with_negatives", Yes, Old::Flag("with_negatives"), "the negative bodies of a part that moves go along"),
     may("with_before", Yes, Old::Flag("with_before"), "one step together with the command before it"),
 ];

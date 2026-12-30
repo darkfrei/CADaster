@@ -255,22 +255,27 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
 
     // a square piece of a plane: its border and its name; grid: the lines inside too.
     // the bodies hide it like the sketch (section.rs)
-    // a piece of a plane: its border, the grid when asked, its name in the lower left corner
+    // a piece of a plane: its border; of a sketch plane (`grid`) the lines through its origin, the grid between them when the
+    // person has switched it on; its name in the lower left corner
     fn plane(&self, c: &mut Canvas, f: &Frame, b: [f64; 4], name: &str, grid: bool) {
         let (w, h) = self.size;
         let at = |x: f64, y: f64| self.view.at(&f.at(x, y, 0.0), w, h);
         c.on = self.slope(f);
         // seen through the bodies: as a sketch, or in the 3d mode behind them
         let lift = if self.mode == Mode::Model && c.on.is_none() { Some(0.0) } else { None };
-        if grid && self.grid {
+        if grid {
             let step = if self.mode == Mode::Model { 10.0 } else { (self.step() * 10.0).max(10.0) };
             // the lines of the grid go through the origin of the sketch
             for (lo, hi, upright) in [(b[0], b[2], true), (b[1], b[3], false)] {
-                let mut x = (lo / step).ceil() * step;
-                while x <= hi + 1e-9 {
+                // without the grid the two lines through the origin stay, in the colour of the frame
+                let (mut x, last, color) = match self.grid {
+                    true => ((lo / step).ceil() * step, hi, self.col("grid")),
+                    false => (0.0, if lo <= 0.0 && hi >= 0.0 { 0.0 } else { -step }, self.col("plane")),
+                };
+                while x <= last + 1e-9 {
                     match upright {
-                        true => c.line(at(x, b[1]), at(x, b[3]), self.col("grid"), lift, false),
-                        false => c.line(at(b[0], x), at(b[2], x), self.col("grid"), lift, false),
+                        true => c.line(at(x, b[1]), at(x, b[3]), color, lift, false),
+                        false => c.line(at(b[0], x), at(b[2], x), color, lift, false),
                     }
                     x += step;
                 }
@@ -1073,7 +1078,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
                     c.line(self.view.at(&p.points[s[0] as usize], w, h), self.view.at(&p.points[s[1] as usize], w, h), self.col("hover_edge"), None, true);
                 }
             }
-            if let Some(text) = self.hover_edge_words().filter(|_| self.project.visible(node)) {
+            if let Some(text) = self.hover_edge_words().filter(|_| self.project.visible(node) && !self.tie_speaks()) {
                 c.text(self.mouse.0 as isize + 14, self.mouse.1 as isize + 14, &text, self.col("hover_edge"));
             }
         }
@@ -1295,6 +1300,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
         self.cline_paint(&mut c);
         self.tip(&mut c);
         self.pull_tip(&mut c);
+        self.tie_paint(&mut c);
         self.menu_paint(&mut c);
         self.tools_paint(&mut c);
         self.code_paint(&mut c);

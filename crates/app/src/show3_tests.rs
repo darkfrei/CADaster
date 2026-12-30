@@ -178,3 +178,28 @@ fn a_lesson_that_clicks_pixels_gets_its_window_or_is_not_played() {
     assert_eq!(b.size, (1280, 800));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+// a cut is tied to the lower edge of the block by a model point: no number is typed, the pull is confirmed as ever
+const TIED: &str = r#"
+ui:click{ point = {14, 20, -8}, double = true }
+ui:press("Modeling | Draw | Rectangle")
+ui:click{ tab = "Centre" }
+ui:click{ point = {32, 20, -8} }
+ui:type("20")
+ui:key("tab")
+ui:type("8")
+ui:key("enter")
+ui:press("Modeling | Model | Pull")
+ui:click{ point = {8, 0, 0} }
+ui:key("enter")
+"#;
+
+#[test]
+fn a_lesson_ties_a_pull_by_a_point_of_the_model() {
+    let dir = folder("tied");
+    // 64 x 16 x 20, less a hole of 20 x 8 right down to the lower edge
+    assert_eq!(played(&dir, &format!("{BLOCK}{TIED}"), 1600, 1200), Ok((64.0 * 16.0 * 20.0 - 20.0 * 8.0 * 20.0, 10)));
+    // the same by the number of an edge at that depth
+    let edge = TIED.replace("point = {8, 0, 0}", "edge = 1, part = \"Part.1\"");
+    assert_eq!(played(&dir, &format!("{BLOCK}{edge}"), 1600, 1200), Ok((64.0 * 16.0 * 20.0 - 20.0 * 8.0 * 20.0, 10)));
+}

@@ -117,7 +117,7 @@ impl App {
     }
 
     // the side of the open sketch whose wall in the preview is under the mouse
-    fn lean_wall(&self, sx: f64, sy: f64) -> Option<(bool, usize)> {
+    pub(crate) fn lean_wall(&self, sx: f64, sy: f64) -> Option<(bool, usize)> {
         self.pull().filter(|p| p.span() != 0.0)?;
         let (_, node, tri) = self.pick_front(sx, sy)?;
         let d = self.project.preview_doc();

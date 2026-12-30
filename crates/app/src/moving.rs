@@ -503,6 +503,37 @@ impl App {
         false
     }
 
+    /// a pulled flat face that waits for its number (tie.rs): the foot of its arrow and the way of it
+    pub(crate) fn hold_pulls(&self) -> Option<(V3, V3)> {
+        let h = self.hand.hold.as_ref().filter(|h| !h.down && h.on && !h.faces.is_empty() && h.arrows.len() == 1 && h.grip == Grip::Arrow(0))?;
+        Some((h.arrows[0].at, h.arrows[0].dir))
+    }
+
+    /// is that arrow under this place: where it stood, or where it has gone to
+    pub(crate) fn hold_arrow_at(&self, sx: f64, sy: f64) -> bool {
+        self.hand.hold.as_ref().is_some_and(|h| h.arrows.iter().any(|a| {
+            let gone = Handle { at: [0, 1, 2].map(|i| a.at[i] + h.by[i]), ..*a };
+            a.hit(&self.view, self.size, (sx, sy)).is_some_and(|t| t > 0.35) || gone.hit(&self.view, self.size, (sx, sy)).is_some_and(|t| t > 0.35)
+        }))
+    }
+
+    /// how far the pulled face has gone along its arrow
+    pub(crate) fn hold_far_along(&self) -> Option<f64> {
+        let (_, dir) = self.hold_pulls()?;
+        self.hand.hold.as_ref().filter(|h| h.by != [0.0; 3]).map(|h| crate::drawing::clean(dot(h.by, dir)))
+    }
+
+    /// the pulled face is set to this way, shown, and waits for Enter like a typed number
+    pub(crate) fn hold_tie(&mut self, v: f64, words: &str) {
+        let Some(h) = &mut self.hand.hold else { return };
+        (h.by, h.tried) = (clean(times(h.arrows[0].dir, h.arrows[0].allowed(v))), None);
+        self.typed = format!("{v}");
+        self.hold_show();
+        if !self.note.starts_with('!') {
+            self.note = format!("{words}; Enter accepts, Esc puts it back");
+        }
+    }
+
     /// an arrow was clicked and waits for its number: a left press anywhere else lets it go
     pub(crate) fn hold_waits(&self) -> bool {
         self.hand.hold.as_ref().is_some_and(|h| !h.down)

@@ -58,7 +58,8 @@ const DEFAULTS: &[(&str, &str, &str)] = &[
     ("sketch.origin_lines", "on", "on: a sketch made in the window gets two helper lines at once, along its X and its Y through its origin (the window writes sketch ... origin_lines on). They are ordinary helper lines and can be taken away. A typed command without the pair makes none (set sketch.origin_lines on|off)"),
     ("sketch.tangent_hold_degrees", "20", "a line drawn behind an arc is held on the tangent while the mouse is within this angle of it (0: never)"),
     ("sketch.pick_pixels", "6", "how near a click must be to a line to select it"),
-    ("sketch.show_grid", "1", "1: the grid of the sketch plane is shown at the start (the key keys.toggle_grid switches it)"),
+    ("sketch.show_grid", "0", "1: the grid of the sketch plane is shown at the start (the key keys.toggle_grid switches it); points land on the step of the panel with it or without"),
+    ("sketch.tie_click", "1", "while a pull is being set, a click on a face, an edge or a vertex ties the pull's end to its height (Shift or Ctrl held: the click selects as ever); 0: no click ties"),
     ("sketch.snap", "1", "1: the mouse snaps to points, helper lines and the grid at the start (keys.toggle_snap)"),
     ("sketch.free_round_mm", "0.01", "without snap a clicked point is rounded to this"),
     ("sketch.grid_min_pixels", "4", "the grid step (1, 5, 10, 50, 100 mm) is the smallest that is this wide"),
@@ -571,6 +572,10 @@ fn old_default(key: &str, text: &str, group: &[(String, crate::luaml::Value)], f
     // (the looks of up to 0.0.121: blue under the mouse, a yellow line and 5 % on what was clicked;
     // the setting of the layer under the mouse came with the new ones)
     let before_looks = || !file.iter().any(|g| g.0 == "view" && matches!(&g.1, crate::luaml::Value::Table(t) if t.named.iter().any(|n| n.0 == "hover_opacity")));
+    // (the grid of a sketch was on at the start up to 0.0.129; the setting of the click that ties a pull came with the new start)
+    if key == "sketch.show_grid" && text == "1" {
+        return without("tie_click");
+    }
     let was = |old: &str| text.eq_ignore_ascii_case(old) && before_looks();
     if match key {
         "colors.selected" => was("#ff6a00"),

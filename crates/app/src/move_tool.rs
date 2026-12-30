@@ -118,6 +118,8 @@ pub(crate) struct MoveTool {
     steps: Vec<Step>,
     /// a command of the tool itself is running
     own: bool,
+    /// the copy that was just made: it is not selected (a new part is active), and Move still takes it while nothing is selected
+    pub made: Option<usize>,
     /// pieces of the open sketch that were picked when the tool began: they are moved, no rows (piece_tool.rs)
     pub pieces: Option<crate::doc::Pieces>,
     /// their way "2 points" is on, and the point it starts from, once that was clicked (move_points.rs)
@@ -149,6 +151,15 @@ impl App {
         self.note = String::from(if self.movers().is_empty() { "move: click a part (Shift+click adds more), then drag an arrow or a ball" } else { "move: drag an arrow or a ball, or type numbers in the panel" });
     }
 
+    /// Copy (the button, its key): the copy of the selected rows. A new part is the active one and nothing is selected; Move
+    /// pressed right after takes the copy
+    pub(crate) fn copy_selected(&mut self) {
+        let before = self.project.nodes.len();
+        if self.run("copy make_active") && self.project.part >= before && self.project.has_part() {
+            self.mv.made = Some(before);
+        }
+    }
+
     /// a click in the view with Move on, on a line or circle of a sketch: that sketch is selected, as a click on its row in
     /// the tree does it (Ctrl or Shift: added, or taken out). true: used
     pub(crate) fn move_takes_sketch(&mut self, sx: f64, sy: f64) -> bool {
@@ -157,6 +168,7 @@ impl App {
         }
         let Some(node) = self.sketch_under(sx, sy) else { return false };
         (self.face, self.chosen.faces) = (None, vec![]);
+        self.mv.made = None;
         match self.picks.iter().position(|p| *p == node) {
             _ if !(self.ctrl || self.shift) => self.picks = vec![node],
             Some(at) => {

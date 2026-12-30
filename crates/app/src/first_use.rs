@@ -1,11 +1,12 @@
 // what the window does around a command so that a first user is not surprised (0.0.91): the sketch that was pulled is closed,
-// what was made is selected, no drawing tool stays on without a sketch.
+// a part that was made is the active one and nothing is selected, no drawing tool stays on without a sketch.
 use crate::app::{App, Tool};
 
 /// the state a command found
 pub(crate) struct Before {
     rows: usize,
-    selection: bool,
+    /// the active part, while it waits for its first body
+    waiting: Option<usize>,
     sketch: bool,
 }
 
@@ -27,25 +28,32 @@ impl App {
     }
 
     pub(crate) fn before_command(&self) -> Before {
-        Before { rows: self.project.nodes.len(), selection: !self.selected_labels().is_empty(), sketch: self.project.sketch_open() }
+        Before { rows: self.project.nodes.len(), waiting: self.project.empty_part(), sketch: self.project.sketch_open() }
     }
 
-    /// after a command of the window. A new part that is the active one takes the place of the old selection (with nothing
-    /// selected nothing is: the commands then act on the active part, which is the new one). A drawing tool goes off with the sketch it drew in
+    /// after a command of the window. A part that was made (a new row that is the active one, or the first body of the part that
+    /// waited for it) is ACTIVE and not selected: whatever was selected is let go. A drawing tool goes off with the sketch it drew in
     pub(crate) fn after_command(&mut self, was: Before) {
         let now = self.project.nodes.len();
         let part = self.project.part;
-        if now > was.rows && self.project.has_part() && part >= was.rows && was.selection {
-            let new: Vec<usize> = (was.rows..now).filter(|&i| self.project.is_place(i) && !self.project.is_sketch(i)).collect();
-            if new.contains(&part) {
-                self.forget();
-                (self.picked, self.picks) = (Some(part), new);
-                self.project.selection = self.selected_labels();
-            }
+        let new = now > was.rows && part >= was.rows && self.project.has_part() && self.project.is_place(part) && !self.project.is_sketch(part);
+        let filled = was.waiting == Some(part) && self.project.empty_part().is_none();
+        if new || filled {
+            self.mv.made = None;
+            self.select_nothing();
         }
         if was.sketch && !self.project.sketch_open() && draws(self.tool) {
             self.tool(Tool::Select);
         }
+    }
+
+    /// no row, face or edge is selected; the active part stays what it is
+    pub(crate) fn select_nothing(&mut self) {
+        (self.picked, self.face) = (None, None);
+        self.picks.clear();
+        self.chosen.faces.clear();
+        self.pick_drop();
+        self.project.selection.clear();
     }
 
     /// the tool a new or an empty project starts with (setting sketch.tool_at_start)

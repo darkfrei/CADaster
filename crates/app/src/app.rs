@@ -1519,7 +1519,9 @@ impl App {
             }
             false
         };
-        self.picks.iter().copied().filter(|i| *i < self.project.nodes.len() && !inside(*i)).collect()
+        // (nothing selected: the copy that was just made, move_tool.rs)
+        let made = self.mv.made.filter(|_| self.picks.is_empty() && self.tool == Tool::Move);
+        self.picks.iter().copied().filter(|i| *i < self.project.nodes.len() && !inside(*i)).chain(made.filter(|i| *i < self.project.nodes.len())).collect()
     }
 
     /// the middle of what is moved and the length of the move arrows in mm
@@ -1579,17 +1581,28 @@ impl App {
             None => self.picks = vec![n],
         }
         self.picked = self.picks.last().copied();
+        self.mv.made = None;
         self.pull_follows();
     }
 
-    // a copy or an instance of a row; it is selected and the move arrows come up
+    // a copy or an instance of a row, and the move arrows come up on it. What is a new part is active and not selected (the
+    // line says make_active); what is none (an instance, a sketch) is selected
     fn duplicate(&mut self, node: usize, word: &str, more: &str) {
-        if self.run(format!("{word} row {} {more}", self.project.name_of(node)).trim_end()) {
-            let new = self.project.nodes.len() - 1;
+        let before = self.project.nodes.len();
+        let active = if word == "instance" { "" } else { crate::project::MAKE_ACTIVE };
+        let line = format!("{word} row {} {more}", self.project.name_of(node));
+        if self.run(format!("{} {active}", line.trim_end()).trim_end()) {
+            let part = self.project.part;
+            let made = part >= before && self.project.has_part();
+            let new = if made { before } else { self.project.nodes.len() - 1 };
             self.forget();
-            (self.picked, self.picks) = (Some(new), vec![new]);
+            if !made {
+                (self.picked, self.picks) = (Some(new), vec![new]);
+            }
             self.mode = Mode::Model;
             self.tool(Tool::Move);
+            // (the arrows come up on it though it is not selected: move_tool.rs)
+            self.mv.made = Some(new).filter(|_| made);
             self.show_in_tree(new);
             self.note = format!("{}; drag an arrow, or click one and type the way in mm", self.note);
         }
@@ -1663,6 +1676,11 @@ impl App {
                     (self.hover, self.hover_edge, self.hover_sel) = (None, None, Sel::None);
                     return true;
                 }
+                // a pull is being set: what a click would tie it to lights up (tie.rs)
+                if let Some(t) = self.tie_at(sx, sy) {
+                    self.tie_lights(&t);
+                    return true;
+                }
                 // a tool that takes regions: the region under the mouse
                 if self.region_moved(sx, sy) {
                     return true;
@@ -1715,7 +1733,7 @@ impl App {
         let more = toggle && (self.ctrl || self.shift);
         // (a click in empty space lets everything go; with Ctrl or Shift held the selection stays)
         if self.face.is_none() && cut.is_none() && !(self.ctrl || self.shift) {
-            (self.picked, self.picks) = (None, vec![]);
+            (self.picked, self.picks, self.mv.made) = (None, vec![], None);
             self.chosen.faces.clear();
             self.pull_follows();
         }
@@ -2328,7 +2346,7 @@ impl App {
         self.hold_end();
         (self.chosen, self.hand) = (Default::default(), Default::default());
         self.picks.clear();
-        (self.mv.axis, self.mv.drag) = (None, false);
+        (self.mv.axis, self.mv.drag, self.mv.made) = (None, false, None);
         (self.sel, self.picked, self.face, self.hover, self.hover_edge, self.menu, self.naming) = (Sel::None, None, None, None, None, None, None);
         self.tools_menu = None;
         self.pick_drop();
@@ -2613,7 +2631,6 @@ impl App {
         let lean = self.lean_text();
         self.panel.shut();
         self.run_drop();
-        let before = self.project.nodes.len();
         match accept {
             true => {
                 self.project.doc_mut().end_region_choice();
@@ -2630,12 +2647,6 @@ impl App {
                 self.run(&line);
                 self.pull_keep(p);
                 (self.pui.proposal.anywhere, self.pui.proposal.rows) = (false, None);
-                // the parts that were made are selected, the last of them is the chosen one
-                if p.how == How::Pull && self.pull_free && !self.note.starts_with('!') && self.project.nodes.len() > before {
-                    self.picks = (before..self.project.nodes.len()).collect();
-                    self.picked = self.picks.last().copied();
-                    (self.face, self.chosen.faces) = (None, vec![]);
-                }
                 // a sheet is of the material that was chosen in its panel
                 if p.how == How::Sheet && !self.note.starts_with('!') && self.lib.material(&self.sheet_material).is_some() && self.part_words().material.as_deref() != Some(self.sheet_material.as_str()) {
                     let said = self.note.clone();
@@ -2812,6 +2823,11 @@ impl App {
         self.notice.clear();
         self.tip_off = self.tip_spot();
         if button == "left" && self.hold_waits() {
+            // a pulled face waits for its number: a click on a thing of a body may give it (tie.rs)
+            if !crate::panels::over(self, sx, sy) && self.tie_press(sx, sy) {
+                self.click = None;
+                return;
+            }
             self.hold_end();
         }
         // a click ends a playing animation; the left one does nothing else
@@ -3128,6 +3144,9 @@ impl App {
         }
         self.measure_left(t);
         self.tool = t;
+        if t != Tool::Move {
+            self.mv.made = None;
+        }
         if t == Tool::Move {
             self.mv.axis = None;
             self.move_begin();
@@ -3305,9 +3324,7 @@ impl App {
                 self.tool(Tool::Rect);
             }
             'p' => {
-                if self.run("part") {
-                    self.picked = Some(self.project.part);
-                }
+                self.run("part");
             }
             'a' => {
                 self.run("assembly");
@@ -3465,7 +3482,7 @@ impl App {
                 if c == 'h' { self.corner() } else { self.fit() }
             }
             '\u{e030}' => {
-                self.run("copy");
+                self.copy_selected();
             }
             '\u{e031}' => {
                 self.run("instance");

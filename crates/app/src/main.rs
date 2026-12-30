@@ -94,6 +94,7 @@ mod dropdown;
 mod filedialog;
 mod addons;
 mod fillet;
+mod edge_pick;
 mod fillet_panel;
 #[cfg(test)]
 mod fillet_tests;

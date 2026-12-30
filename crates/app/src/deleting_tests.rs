@@ -192,6 +192,8 @@ fn delete_on_a_clicked_face() {
     click(&mut a, [50.0, 35.0, 12.0]);
     a.shift = false;
     assert_eq!((a.chosen.faces.len(), a.picks.len()), (1, 1));
+    // (after Shift every click goes on adding, until Esc)
+    go(&mut a, "key esc");
     // what cannot go is refused and nothing changes
     let was = vol(&a);
     click(&mut a, [50.0, 0.0, 5.0]);
@@ -377,8 +379,9 @@ fn a_ledge_goes_by_a_click_a_frame_and_the_scissors() {
         }
         shot(&mut a, &format!("ledge-chosen-{w}"));
         assert_eq!(a.chosen_faces(node).len(), 1, "{w}: {} {:?}", a.note, seen(&a, p));
-        if w == 0.05 {
-            let q = seen(&a, [5.0, -15.0, 9.0]);
+        // (the scissors of the menu, by a right click on the chosen face itself: on another face it would take that one)
+        if w == 0.5 {
+            let q = seen(&a, p);
             go(&mut a, &format!("rclick {} {}", q[0], q[1]));
             let r = a.tool_boxes().into_iter().find(|x| x.0 == Button::Cut).unwrap().1;
             go(&mut a, &format!("click {} {}", r[0] + r[2] / 2.0, r[1] + r[3] / 2.0));

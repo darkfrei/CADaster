@@ -18,9 +18,6 @@ pub(crate) struct ToolMenu {
     pub(crate) y: f64,
     /// whose words More shows
     under: On,
-    /// where the right click was, and the edge under it
-    click: (f64, f64),
-    edge: Option<(usize, usize)>,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -31,6 +28,9 @@ pub(crate) enum Button {
     Sketch,
     Fillet,
     Chamfer,
+    /// on faces: the edges round them
+    FilletFace,
+    ChamferFace,
     Measure,
     Place,
     Hide,
@@ -51,8 +51,10 @@ impl Button {
             Button::MoveFace => ("Move", "model.move", "drag the arrow of the face, or click it and type how far"),
             Button::Pull => ("Pull", "model.pull", "type how far the face goes out; minus goes in"),
             Button::Sketch => ("Sketch on it", "sketch.on_face", "draw on this face"),
-            Button::Fillet => ("Fillet", "model.edge_fillet", "round the edge that was clicked, and more of them"),
-            Button::Chamfer => ("Chamfer", "model.edge_chamfer", "cut the edge that was clicked off flat, and more of them"),
+            Button::Fillet => ("Fillet", "model.edge_fillet", "round the selected edges, and more of them"),
+            Button::Chamfer => ("Chamfer", "model.edge_chamfer", "cut the selected edges off flat, and more of them"),
+            Button::FilletFace => ("Fillet its edges", "model.edge_fillet", "round the edges round the selected face; they are shown picked before Enter"),
+            Button::ChamferFace => ("Chamfer its edges", "model.edge_chamfer", "cut the edges round the selected face off flat; they are shown picked first"),
             Button::Measure => ("Measure", "inspect.measure", "what the selected face is; two faces: their angle; else click an edge, then a face"),
             Button::Place => ("Move / Place", "model.move", "move or turn the selected parts"),
             Button::Hide => ("Hide", "view.eye_off", "do not show the selected parts"),
@@ -115,7 +117,10 @@ impl App {
     pub(crate) fn right_on_selected(&mut self, sx: f64, sy: f64, edge: Option<(usize, usize)>) -> bool {
         let under = self.pick_body(sx, sy).map(|b| b.0).or_else(|| self.pick_front(sx, sy).map(|b| b.1)).or(edge.map(|e| e.0));
         let Some(row) = under else { return false };
-        if self.row_is_selected(row) {
+        // (of a part of which only faces are selected, another face is not in the selection)
+        let face = self.pick_body(sx, sy).and_then(|(n, t)| Some((n, *self.part_of(n)?.face_of.get(t)?)));
+        let other = face.is_some_and(|f| !self.chosen.faces.contains(&f) && self.chosen.faces.iter().any(|x| x.0 == f.0));
+        if self.row_is_selected(row) && (!other || self.set.s("view.right_menu") == "list") {
             return true;
         }
         (self.picked, self.picks) = (None, vec![]);
@@ -123,8 +128,24 @@ impl App {
         false
     }
 
+    /// the tools for the selected edges, at the place of the right click; `node`: the row of the edge under it
+    pub(crate) fn tools_open_edges(&mut self, at: (f64, f64), node: usize) -> bool {
+        self.menu = None;
+        self.tools_place(ToolMenu { x: at.0, y: at.1, under: On::Node(node) })
+    }
+
+    // (the whole of the menu stays in the window)
+    fn tools_place(&mut self, mut m: ToolMenu) -> bool {
+        self.tools_menu = Some(m);
+        let tall = gn!(menu.right_head) + self.tool_buttons().len() as f64 * gn!(menu.right_row);
+        m.x = m.x.min(self.size.0 as f64 - gn!(menu.right_width) - 2.0).max(0.0);
+        m.y = m.y.min(self.size.1 as f64 - tall - 2.0).max(0.0);
+        self.tools_menu = Some(m);
+        true
+    }
+
     /// opens the tools for what is selected. false: there is nothing they could work on, or the setting wants the list
-    pub(crate) fn tools_open(&mut self, at: (f64, f64), click: (f64, f64), under: Option<On>, edge: Option<(usize, usize)>) -> bool {
+    pub(crate) fn tools_open(&mut self, at: (f64, f64), under: Option<On>) -> bool {
         let (faces, whole) = self.selection_kinds();
         if self.set.s("view.right_menu") == "list" || (faces.is_empty() && whole.is_empty()) {
             return false;
@@ -135,16 +156,8 @@ impl App {
             Some(On::Node(n)) if whole.contains(&n) => On::Node(n),
             _ => face.unwrap_or(On::Node(first)),
         };
-        let edge = edge.filter(|e| self.picks.iter().any(|&r| self.project.owner(r) == self.project.owner(e.0)));
         self.menu = None;
-        let mut m = ToolMenu { x: at.0, y: at.1, under, click, edge };
-        self.tools_menu = Some(m);
-        // (the whole of it stays in the window)
-        let tall = gn!(menu.right_head) + self.tool_buttons().len() as f64 * gn!(menu.right_row);
-        m.x = m.x.min(self.size.0 as f64 - gn!(menu.right_width) - 2.0).max(0.0);
-        m.y = m.y.min(self.size.1 as f64 - tall - 2.0).max(0.0);
-        self.tools_menu = Some(m);
-        true
+        self.tools_place(ToolMenu { x: at.0, y: at.1, under })
     }
 
     fn triangle_of(&self, node: usize, id: u32) -> Option<usize> {
@@ -153,7 +166,12 @@ impl App {
 
     /// the buttons of the open menu, from the top
     pub(crate) fn tool_buttons(&self) -> Vec<Button> {
-        let Some(m) = self.tools_menu else { return vec![] };
+        if self.tools_menu.is_none() {
+            return vec![];
+        }
+        if !self.picked_edges().is_empty() {
+            return vec![Button::Fillet, Button::Chamfer, Button::Measure, Button::More];
+        }
         let (faces, whole) = self.selection_kinds();
         let mut v = vec![Button::Cut];
         if whole.is_empty() {
@@ -167,10 +185,7 @@ impl App {
                     v.push(Button::Sketch);
                 }
             }
-            if m.edge.is_some() {
-                v.extend([Button::Fillet, Button::Chamfer]);
-            }
-            v.push(Button::Measure);
+            v.extend([Button::FilletFace, Button::ChamferFace, Button::Measure]);
         } else {
             if whole.iter().any(|&r| self.project.mesh_row(r).is_some()) {
                 v.push(Button::Recognise);
@@ -221,11 +236,13 @@ impl App {
         match button {
             Button::Cut => self.key('\x7f'),
             Button::MoveFace => {
+                self.pick.quiet = false;
                 self.mode = Mode::Model;
                 self.tool(Tool::Select);
                 self.note = String::from("move: drag an arrow of the face, or click one and type how far in mm, then Enter");
             }
             Button::Pull => {
+                self.pick.quiet = false;
                 self.mode = Mode::Model;
                 self.tool(Tool::Select);
                 self.take_the_arrow();
@@ -235,18 +252,17 @@ impl App {
                 self.face = self.triangle_of(n, id).map(|t| (n, t));
                 self.step_on_face(Op::Add);
             }
-            Button::Fillet | Button::Chamfer => {
-                if button == Button::Fillet {
-                    self.fillet_open(None);
-                } else {
-                    self.chamfer_open(None);
-                }
-                // the edge that was clicked is ticked, as a click on it in the open panel does
-                if let (Some(p), Some(_)) = (crate::panels::now(self), m.edge) {
-                    self.hover_edge = m.edge;
-                    (p.press)(self, m.click.0, m.click.1);
+            Button::Fillet => self.fillet_open(None),
+            Button::Chamfer => self.chamfer_open(None),
+            Button::FilletFace | Button::ChamferFace => {
+                let edges = self.edges_of_faces(&faces);
+                self.select_edges(edges);
+                match button {
+                    Button::FilletFace => self.fillet_open(None),
+                    _ => self.chamfer_open(None),
                 }
             }
+            Button::Measure if !self.picked_edges().is_empty() => self.measure_edges(),
             Button::Measure => {
                 let name = |a: &App, n: usize| format!("\"{}\"", a.project.nodes[n].name);
                 match faces[..] {
@@ -287,6 +303,24 @@ impl App {
                 self.menu_rest = buttons;
                 self.menu = Some((m.under, m.x, m.y));
             }
+        }
+    }
+
+    // Measure in the menu of the selected edges: one edge: what it is; two: their angle
+    fn measure_edges(&mut self) {
+        let mut things = vec![];
+        for (node, e) in self.picked_edges() {
+            let id = self.project.doc_at(node).and_then(|d| d.edge_rows(None).ok()).and_then(|rows| self.edge_id_of(node, e, &rows));
+            things.extend(id.map(|id| format!("edge {id} \"{}\"", self.project.nodes[node].name)));
+        }
+        match &things[..] {
+            [one] => {
+                self.run(&format!("measure {one}"));
+            }
+            [one, other] => {
+                self.run(&format!("measure angle {one} {other}"));
+            }
+            _ => self.note = String::from("! measure: select one edge (what it is) or two (their angle)"),
         }
     }
 

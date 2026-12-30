@@ -368,7 +368,8 @@ fn press(app: &mut App, place: &Place, what: &str) -> Result<(), String> {
     let held = app.hold;
     app.hold |= matches!(place, Place::Sketch(..));
     let done = go(app, place).and_then(|at| match place {
-        Place::Point(q) if app.hidden_point(q) => Err(hidden(q)),
+        // (Fillet and Chamfer take an edge behind the body by the second click on its place)
+        Place::Point(q) if app.rounding().is_none() && app.hidden_point(q) => Err(hidden(q)),
         _ => Ok(at),
     });
     let done = done.map(|at| match what {

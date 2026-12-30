@@ -274,6 +274,12 @@ impl App {
         if !left && one.iter().all(|r| self.picks.contains(r)) {
             return;
         }
+        if left && !self.shift && self.tree_adds(&one) {
+            return;
+        }
+        if left {
+            self.pick.quiet = false;
+        }
         (self.face, self.chosen.faces) = (None, vec![]);
         // (a row chosen now: the key Delete is for it, not for a line selected in the sketch before)
         (self.sel, self.sel_more) = (crate::app::Sel::None, vec![]);

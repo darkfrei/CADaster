@@ -179,3 +179,78 @@ fn a_view_that_a_show_changes_glides_in_the_time_of_the_show() {
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
+
+// a show composes a selection as a person does: a click with Shift, then plain clicks
+#[test]
+fn a_show_composes_three_edges() {
+    let dir = folder("three-edges");
+    let path = write_script(&dir, "sketch:rect { from = {0, 0}, to = {60, 40} }\nbody:extrude { height = 14 }\nview:from { side = \"top\" }\nui:key(\"F\")\nui:click{ point = {30, 0, 14}, shift = true }\nui:click{ point = {60, 20, 14} }\nui:click{ point = {30, 40, 14} }\nui:wait(2)\n");
+    let mut a = person();
+    start(&mut a, &path).unwrap();
+    let mut most = 0;
+    for _ in 0..3000 {
+        if advance(&mut a, STEP).is_some() {
+            break;
+        }
+        most = most.max(a.picked_edges().len());
+        assert!(!a.shift || most <= 1, "Shift is let go after its click");
+    }
+    assert_eq!(most, 3, "{}", a.note);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+// the keys of a move are held while the mouse moves and let go afterwards, as the window sends them
+#[test]
+fn a_show_moves_with_ctrl_and_shift_held() {
+    let dir = folder("held-move");
+    let path = write_script(&dir, "sketch:rect { from = {0, 0}, to = {60, 40} }\nbody:extrude { height = 14 }\nui:key(\"F\")\nui:move{ point = {30, 0, 14}, ctrl = true, shift = true }\nui:wait(2)\n");
+    let mut a = person();
+    start(&mut a, &path).unwrap();
+    let (mut both, mut after) = (0, false);
+    for _ in 0..3000 {
+        if advance(&mut a, STEP).is_some() {
+            break;
+        }
+        match (a.shift, a.ctrl) {
+            (true, true) => both += 1,
+            (false, false) => after = both > 0,
+            one => panic!("only one is held: {one:?}"),
+        }
+    }
+    assert!(both > 1 && after && !a.shift && !a.ctrl, "{both} {}", a.note);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+// the lines a lesson writes for the panel: a click takes an edge, on a hidden one the same line twice (the first click
+// is on the face in front). Back at it later the same two clicks take it out, and one more brings it in again
+#[test]
+fn a_show_fillets_the_hidden_corners_of_a_hollow_brick_by_the_mouse() {
+    let dir = folder("brick-mouse");
+    let click = |x: &str, y: &str| format!("ui:click{{ point = {{{x}, {y}, 8}} }}\nui:click{{ point = {{{x}, {y}, 8}} }}\n");
+    let corners: String = [("-28.8", "-4.8"), ("28.8", "-4.8"), ("28.8", "4.8"), ("-28.8", "4.8")].iter().map(|c| click(c.0, c.1)).collect();
+    let again = "ui:click{ point = {-28.8, -4.8, 8} }\n";
+    let text = format!("ui:wait(1)\nui:press(\"Fillet\")\n{corners}{0}{again}ui:type(\"0.8\")\nui:key(\"enter\")\nui:wait(2)\n", click("-28.8", "-4.8"));
+    let path = write_script(&dir, &text);
+    let mut a = person();
+    start(&mut a, &path).unwrap();
+    for c in ["up axis z", "rect from -32 -8 to 32 8", "extrude height 19.2", "shell thickness 3.2 open near 0 0 0", "view corner", "view flip", "view fit"] {
+        a.run(c);
+    }
+    // (read while it runs: at its end the person gets the own project back)
+    let (mut seen, mut last) = (vec![], String::new());
+    for _ in 0..6000 {
+        if advance(&mut a, STEP).is_some() {
+            break;
+        }
+        let n = a.rounding().map_or(0, |f| f.on.len());
+        if a.rounding().is_some() && seen.last() != Some(&n) {
+            seen.push(n);
+        }
+        if let Some(l) = a.project.recipe().last().filter(|l| l.starts_with("fillet ")) {
+            last = l.clone();
+        }
+    }
+    assert_eq!(seen, [0, 1, 2, 3, 4, 3, 4], "{}", a.note);
+    assert!(last.starts_with("fillet radius 0.8 ") && last.matches(" edge ").count() == 4, "{last} {}", a.note);
+    let _ = std::fs::remove_dir_all(&dir);
+}

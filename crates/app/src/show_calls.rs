@@ -41,6 +41,8 @@ pub(crate) enum Act {
     Frame(Vec<String>, &'static str),
     /// a point of the sketch is taken as it is, not to the grid
     Hold(bool),
+    /// Shift and Ctrl are held down, or let go: `ui:click{ ..., shift = true }`
+    Keys(bool, bool),
     Wait(f64),
     /// the turning button goes down, and the view is turned by so many degrees (show_turn.rs)
     TurnDown(f64, f64),
@@ -162,6 +164,15 @@ fn mouse(v: &Value) -> Result<&'static str, String> {
     }
 }
 
+// is the key held that takes a point as it is (setting mouse.no_snap_while_held)
+fn holds(app: &App) -> bool {
+    match app.set.s("mouse.no_snap_while_held") {
+        "alt" => false,
+        "shift" => app.shift,
+        _ => app.ctrl,
+    }
+}
+
 // glide, press, let go: what every click is
 fn click_acts(button: &'static str, double: bool, lit: Option<[f64; 4]>) -> Vec<Act> {
     let mut v: Vec<Act> = lit.map(Act::Lit).into_iter().collect();
@@ -179,6 +190,12 @@ fn click_acts(button: &'static str, double: bool, lit: Option<[f64; 4]>) -> Vec<
 pub(super) fn acts(app: &App, name: &str, a: &Value) -> Result<VecDeque<Act>, String> {
     let mut v: Vec<Act> = vec![];
     let need = |what: &str| format!("ui:{name}: {what}");
+    // the mouse words take `shift = true` and `ctrl = true`: the keys are held while the mouse does its work
+    let held = |k: &str| matches!(name, "click" | "move" | "drag") && matches!(a, Value::Table(t) if field(t, k).as_boolean() == Some(true));
+    let keys = (held("shift"), held("ctrl"));
+    if keys != (false, false) {
+        v.push(Act::Keys(keys.0, keys.1));
+    }
     match name {
         "tab" => {
             let tab = word(a).or_else(|| match a {
@@ -346,6 +363,9 @@ pub(super) fn acts(app: &App, name: &str, a: &Value) -> Result<VecDeque<Act>, St
             return Err(format!("there is no ui:{name}.{near} There are: {}", CALLS.join(", ")));
         }
     }
+    if keys != (false, false) {
+        v.push(Act::Keys(false, false));
+    }
     Ok(v.into())
 }
 
@@ -361,17 +381,18 @@ fn flash(show: &mut Show, words: &str, kind: char) {
 
 // a click at a point of the model with nothing there does not do what it says
 fn there(app: &App, q: [f64; 3], x: f64, y: f64) -> Result<(), String> {
+    // (Fillet and Chamfer take an edge that lies behind the body too, by the second click on its place: edge_pick.rs)
+    if app.rounding().is_some() && app.mode == crate::app::Mode::Model {
+        return match app.edges_near(x, y).is_empty() {
+            false => Ok(()),
+            true => Err(String::from("there is no edge at this point (name it: edge = <number>, part = \"name\")")),
+        };
+    }
     if app.hidden_point(&q) {
         return Err(crate::finder::hidden(&q));
     }
     if app.mode != crate::app::Mode::Model || app.tool != crate::app::Tool::Select {
         return Ok(());
-    }
-    if app.rounding().is_some() {
-        return match app.hover_edge {
-            Some(_) => Ok(()),
-            None => Err(String::from("there is no edge at this point (name it: edge = <number>, part = \"name\", or line = \"edge <number>\")")),
-        };
     }
     let none = crate::panels::now(app).is_none() && app.pick_edge(x, y).is_none() && app.pick_front(x, y).is_none() && app.pick_piece(x, y) == crate::app::Sel::None && app.region_under(x, y).is_none();
     match none {
@@ -480,7 +501,8 @@ fn one(show: &mut Show, app: &mut App, passed: f64) -> Result<bool, String> {
         }
         Act::Lit(r) => show.scene.pressed = Some((r, gn!(show.before_press) + gn!(show.press_seconds) + gn!(show.after_press))),
         Act::Down(button) => {
-            flash(show, &format!("{button} button"), button.chars().next().unwrap_or('l'));
+            let keys = if app.shift { "Shift + " } else if app.ctrl { "Ctrl + " } else { "" };
+            flash(show, &format!("{keys}{button} button"), button.chars().next().unwrap_or('l'));
             app.press(cx, cy, button);
             show.held = Some(button);
         }
@@ -533,7 +555,12 @@ fn one(show: &mut Show, app: &mut App, passed: f64) -> Result<bool, String> {
             show.scene.seen = seen;
             crate::code::held(&app.code).ui.open = seen == Seen::Panel;
         }
-        Act::Hold(on) => app.hold = on,
+        Act::Hold(on) => app.hold = on || holds(app),
+        // as the window does when a modifier goes down or up
+        Act::Keys(shift, ctrl) => {
+            (app.shift, app.ctrl) = (shift, ctrl);
+            app.hold = holds(app);
+        }
         Act::TurnDown(right, up) => turn::down(show, app, right, up),
         Act::Turning(t) => {
             turn::turning(show, app, t, passed);

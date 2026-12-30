@@ -1033,13 +1033,17 @@ fn model_1_a_plate_with_holes_and_fillets() {
     enter(&mut a, "8");
     good(&a);
     button(&mut a, "Model", "Fillet");
-    // the four upright edges, by clicks in the list of the panel
-    let ids: Vec<u32> = a.rounding().unwrap().rows.iter().filter(|r| r.round.is_none() && near(r.ends[0][0], r.ends[1][0]) && near(r.ends[0][1], r.ends[1][1])).map(|r| r.id).collect();
-    assert_eq!(ids.len(), 4);
-    let (x, y) = panels::corner(&a);
-    for id in ids {
-        let k = a.rounding().unwrap().rows.iter().position(|r| r.id == id).unwrap() - a.rounding().unwrap().scroll;
-        go(&mut a, &format!("click {} {}", x + 40.0, y + 82.0 + (k as f64 + 0.5) * 18.0));
+    // the four upright edges, by clicks on them in the view (seen from above they are seen end on: click again for what lies behind)
+    let rows: Vec<_> = a.rounding().unwrap().rows.iter().filter(|r| r.round.is_none() && near(r.ends[0][0], r.ends[1][0]) && near(r.ends[0][1], r.ends[1][1])).cloned().collect();
+    assert_eq!(rows.len(), 4);
+    for r in rows {
+        let p = a.view.at(&[0, 1, 2].map(|i| (r.ends[0][i] + r.ends[1][i]) / 2.0), a.size.0, a.size.1);
+        for _ in 0..4 {
+            go(&mut a, &format!("click {} {}", p[0], p[1]));
+            if a.rounding().unwrap().on.contains(&r.id) {
+                break;
+            }
+        }
     }
     assert_eq!(a.rounding().unwrap().on.len(), 4, "{:?}", a.rounding().unwrap().on);
     enter(&mut a, "5");

@@ -1364,6 +1364,17 @@ Lines of a `.cadaster-part` file that are new: `sketch origin .. x_axis .. y_axi
 Keys: a letter with Ctrl held does nothing but: Ctrl with the key of Undo (takes back), Ctrl+C, Ctrl+V; Ctrl+Y and Ctrl+Shift with the key
 of Undo say "there is no redo yet".
 
+## Changed in 0.0.133 (edges are picked by the mouse; Fillet and Chamfer take what is picked)
+
+No new command and no new setting. The typed `fillet` and `chamfer` are unchanged; the panel Fillet writes `chain off` when its
+switch "follow smooth edges" is off, as the panel Chamfer did.
+- `set mouse.edge_pixels <n>` (7): how near the mouse must be to an edge; it counts for picking now too.
+- In a show `ui:click{ .. }`, `ui:move{ .. }` and `ui:drag{ .. }` take `shift = true` and `ctrl = true`: held for that call.
+- A show picks an edge by a click on a point ON the edge, in the model's millimetres: `ui:click{ point = {60, 0, 7} }`. With Fillet
+  or Chamfer open every such click adds or takes out; an edge behind the body takes the same line twice.
+- Names of the panels Fillet and Chamfer: `field = "Radius" | "Size" | "Size 2" | "Angle"`, `tab = "Equal" | "Two legs" |
+  "Leg, angle"`, `button = "Edges" | "Follow smooth edges" | "Flip" | "Remove"`, `line = "edge 12"` (an edge that is picked).
+
 ## Changed in 0.0.132 (the scissors measure what they cut)
 
 No new word. `delete face ...` as before, with new answers:

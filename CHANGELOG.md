@@ -2,6 +2,43 @@
 
 All notable changes to CADaster, newest version first. Russian version: [CHANGELOG.ru.md](CHANGELOG.ru.md).
 
+## 0.0.133
+
+Edges are picked by the mouse; Fillet and Chamfer take what is picked. The owner on 0.0.120: "I click on an edge, a face gets
+selected: it must not be so. Why a table of all the edges of the assembly? I thought one could COMPOSE a list of edges by clicking
+them with Shift (after the first click with Shift, Shift need not be held)", and: "Why do a left click on a face and a right click
+select it alike and both offer Pull? Only the left button offers to pull; the right one simply gets the context."
+
+### Changed
+- **A click near an edge takes the edge**, not the face behind it (`mouse.edge_pixels`, 7). A second click on the same place takes
+  what lies behind, a third the next, and round. A face that is narrow on the screen keeps its middle.
+- **Shift+click starts collecting**: from then on every click adds or takes out, until Esc, a click on nothing or a tool. Ctrl+click
+  adds or takes out once. Faces, edges and whole parts are collected among their own kind.
+- **The panels Fillet and Chamfer no longer list every edge of the part.** They take the edges selected before the tool; in the panel
+  every click on an edge adds or takes out; the picked ones stand in one line ("4 edges", the arrow opens the names, each with a
+  cross); a switch "follow smooth edges"; the body is shown as it would become. An edge behind the body is named beside the mouse
+  ("edge 21, behind (click twice)") and drawn lit through the body.
+- **A right click only selects and opens the menu**: no arrow of Pull and no move handle, and a drag after it pulls nothing. A right
+  click on something that is not selected selects that; on a selected thing the whole selection stays.
+- A lesson stopped at a point "hidden behind a body" (0.0.131); with Fillet or Chamfer open such a point is allowed, because the
+  second click there takes the edge behind.
+
+### Added
+- The menu of a face offers "Fillet its edges" and "Chamfer its edges"; the menu of an edge offers Fillet, Chamfer, Measure, More.
+- A show can hold Shift and Ctrl: `ui:click`, `ui:move` and `ui:drag` take `shift = true`, `ctrl = true`.
+- The names a lesson can say in Fillet and Chamfer: the fields Radius, Size, Size 2, Angle, the tabs of a chamfer, the buttons
+  Edges, Follow smooth edges, Flip, Remove, and a line "edge 12" for an edge that is picked.
+
+### Known
+- Delete with edges selected is refused with a word. The typed `fillet` and `chamfer` commands are unchanged.
+- The four inner uprights of a hollow brick are rounded from one view, each by two clicks; uprights together with the rim of the
+  ceiling in one fillet are refused (the edges meet in a corner): round the rim first, then the uprights.
+- The number of a fillet still acts with every key; the arrow for it and the confirmation of 0.0.130 are not in Fillet and Chamfer yet.
+- A face too thin to click that was selected by a frame gets the scissors by Delete, no more by the right click beside it.
+- Seen in a real window at 1920 x 1080: a right and a left click on a face, four uprights picked through the body, the loop of a
+  chamfer, the hidden corners of a brick. Whether 7 pixels feel right is for the owner's hand. Not tried by hand: unfolded sheet
+  parts, instances, large parts read from STEP.
+
 ## 0.0.132
 
 The scissors measure what they cut. The owner: "check on all STEP parts that every face can be cut with the scissors": the survey

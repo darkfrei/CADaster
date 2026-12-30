@@ -46,7 +46,7 @@ fn a_right_click_on_a_face_opens_the_tools_of_that_face() {
     plate(&mut a);
     let top = place(&a, [12.0, 17.0, 10.0]);
     click(&mut a, "rclick", top);
-    assert_eq!(a.tool_buttons(), [Button::Cut, Button::MoveFace, Button::Pull, Button::Sketch, Button::Measure, Button::More], "{}", a.note);
+    assert_eq!(a.tool_buttons(), [Button::Cut, Button::MoveFace, Button::Pull, Button::Sketch, Button::FilletFace, Button::ChamferFace, Button::Measure, Button::More], "{}", a.note);
     assert_eq!(Button::Cut.words().0, "Cut");
     press(&mut a, Button::Measure);
     assert!(a.note.contains("flat"), "{}", a.note);
@@ -61,7 +61,13 @@ fn the_tools_work_on_the_selection_and_not_on_what_is_under_the_mouse() {
     click(&mut a, "click", top);
     let chosen = a.chosen.faces.clone();
     let side = place(&a, [20.0, 0.0, 4.0]);
+    // on another face, which is not in the selection: that face becomes the selection
     click(&mut a, "rclick", side);
+    assert!(a.chosen.faces.len() == 1 && a.chosen.faces != chosen, "{}", a.note);
+    a.key('\x1b');
+    // on a face that is selected: the selection stays, the tool is for it
+    click(&mut a, "click", top);
+    click(&mut a, "rclick", top);
     assert_eq!(a.chosen.faces, chosen);
     press(&mut a, Button::Pull);
     for c in "5\n".chars() {

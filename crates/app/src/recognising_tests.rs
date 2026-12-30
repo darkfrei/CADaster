@@ -183,7 +183,7 @@ fn the_window_offers_it() {
     ok(&mut a, &format!("stl.open file \"{}\" name M", f.display()));
     let i = a.project.find("M.1").unwrap();
     (a.picked, a.picks) = (Some(i), vec![i]);
-    assert!(a.tools_open((300.0, 300.0), (300.0, 300.0), None, None));
+    assert!(a.tools_open((300.0, 300.0), None));
     let b = crate::app::right_menu::Button::Recognise;
     let r = a.tool_boxes().into_iter().find(|x| x.0 == b).unwrap().1;
     assert!(a.tools_press(r[0] + 5.0, r[1] + 5.0, "left"));

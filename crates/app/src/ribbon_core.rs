@@ -114,11 +114,11 @@ pub(crate) fn register(r: &mut Registry) {
         .usable(crate::ribbon_more::has_part)
         .cones());
     r.add(Action::new("model.chamfer", "Chamfer", "model.edge_chamfer", crate::fillet_panel::CHAMFER_KEY,
-        "cut edges of the active part off flat: tick them in the panel (or click them), type the size; two equal legs, two different ones, or a leg and an angle; the chamfer is a step of the part and can be changed or taken away later")
+        "cut edges off flat: the selected ones, or click them while the panel is open; type the size; two equal legs, two different ones, or a leg and an angle; the chamfer is a step of the part and can be changed or taken away later")
         .lit(|a: &App| a.rounding().is_some_and(|f| f.cut.is_some()))
         .usable(crate::ribbon_more::has_part));
     r.add(Action::new("model.fillet", "Fillet", "model.edge_fillet", crate::fillet_panel::KEY,
-        "round edges of the active part: tick them in the panel (or click them), type the radius; the fillet is a step of the part and can be changed or taken away later")
+        "round edges: the selected ones, or click them while the panel is open; type the radius; the fillet is a step of the part and can be changed or taken away later")
         .lit(|a: &App| a.rounding().is_some_and(|f| f.cut.is_none()))
         .usable(crate::ribbon_more::has_part));
     r.add(Action::new("model.conecut", "Cone cut", "model.chamfer", 'u',

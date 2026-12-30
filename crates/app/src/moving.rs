@@ -187,6 +187,11 @@ impl App {
 
     // the arrows that stand on the selection, and the plane in which it goes freely (None: along the one arrow)
     fn arrows(&self) -> (Vec<Handle>, Option<Frame>) {
+        // (what the right click selected gets no arrow: it is there for the menu)
+        if self.pick.quiet { (vec![], None) } else { self.arrows_of() }
+    }
+
+    fn arrows_of(&self) -> (Vec<Handle>, Option<Frame>) {
         if !self.hand_free() || self.picks.is_empty() {
             return (vec![], None);
         }
@@ -526,7 +531,7 @@ impl App {
 
     /// the chosen faces have one way to go (one arrow)
     pub(crate) fn one_way(&self) -> bool {
-        let (arrows, plane) = self.arrows();
+        let (arrows, plane) = self.arrows_of();
         arrows.len() == 1 && plane.is_none()
     }
 
@@ -738,6 +743,12 @@ impl App {
 
     /// "2 parts, 5 faces of Plate.1"
     pub(crate) fn selected_words(&self) -> String {
+        let edges = self.picked_edges();
+        if let Some(&(node, _)) = edges.first() {
+            let one = edges.iter().all(|e| e.0 == node);
+            let of = if one { format!(" of {}", self.project.nodes[node].name) } else { String::new() };
+            return format!("{}{of}", if edges.len() == 1 && one { String::from("an edge") } else { count(edges.len(), "edge") });
+        }
         let mut rows: Vec<(usize, usize)> = vec![];
         for (r, _) in &self.chosen.faces {
             match rows.iter_mut().find(|x| x.0 == *r) {

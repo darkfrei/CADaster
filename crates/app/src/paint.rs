@@ -874,7 +874,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
                 1 => String::from("1 region"),
                 n => format!("{n} regions"),
             },
-            _ if (self.picks.len() > 1 || self.chosen.faces.len() > 1) && self.picks.iter().all(|i| *i < self.project.nodes.len()) => self.selected_words(),
+            _ if !self.picked_edges().is_empty() || (self.picks.len() > 1 || self.chosen.faces.len() > 1) && self.picks.iter().all(|i| *i < self.project.nodes.len()) => self.selected_words(),
             (Some(i), Some(_)) => format!("a face of {}", self.project.nodes[i].name),
             (Some(i), None) => match self.mass_of(i) {
                 Some((grams, material)) if grams >= 1000.0 => format!("{} ({material}, {:.3} kg)", self.project.nodes[i].name, grams / 1000.0),
@@ -1101,6 +1101,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
                 c.text(self.mouse.0 as isize + 14, self.mouse.1 as isize + 14, &text, self.col("hover_edge"));
             }
         }
+        self.edges_paint(c);
         self.face_hover_paint(c);
         self.measure_paint(c);
         self.angle_paint(c);
@@ -1157,7 +1158,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
             // (a vase whose numbers are being changed: the new one)
             let unfolding = crate::addons::sheet::unfold_play::picture(self, i);
             let unfolds = unfolding.is_some();
-            let unfolding = unfolding.or_else(|| crate::addons::vase::panel::picture(self, i)).or_else(|| crate::addons::gears::panel::picture(self, i)).or_else(|| self.hold_picture(i)).or_else(|| self.shell_picture(i));
+            let unfolding = unfolding.or_else(|| crate::addons::vase::panel::picture(self, i)).or_else(|| crate::addons::gears::panel::picture(self, i)).or_else(|| self.hold_picture(i)).or_else(|| self.shell_picture(i)).or_else(|| self.blend_picture(i));
             c.lean = crate::addons::vase::tint_of(self, i, dark);
             let p = unfolding.as_deref().unwrap_or(p);
             if !unfolds && !self.in_window(i) {
@@ -1166,7 +1167,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
             }
             self.hover_layers(&mut c.glow, i, marks.selected);
             // the triangles that fit its size on the screen (screen.rs)
-            let screen = if unfolds { None } else { self.screen_part(i, &self.view, self.size) };
+            let screen = if unfolds || self.blend_picture(i).is_some() { None } else { self.screen_part(i, &self.view, self.size) };
             let p = screen.as_deref().unwrap_or(p);
             // the colours of single faces from a STEP file, unless the person gave the part one
             let paint = Some(self.project.words_of(i)).is_some_and(|w| w.color.is_none() && w.material.is_none()).then_some(dark);

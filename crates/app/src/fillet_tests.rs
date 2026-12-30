@@ -412,24 +412,24 @@ fn the_panel_writes_one_command() {
     a.script("size 1300 800; rect from 0 0 to 40 30; extrude height 20; view corner; view fit").unwrap();
     let n = a.project.recipe().len();
     assert!(a.run("ui model.fillet") && a.rounding().is_some(), "{}", a.note);
-    // Enter with nothing ticked: said, the panel stays
+    // Enter with nothing picked: said, the panel stays
     a.key('\n');
-    assert!(a.note.contains("tick at least one edge") && a.rounding().is_some(), "{}", a.note);
-    // two rows ticked with the mouse, one of them again
-    let rows = a.rounding().unwrap().rows.len();
-    assert_eq!(rows, 12);
-    let at = |a: &App, k: usize| (a.size.0 as f64 - 200.0, a.bar_h() + 10.0 + 82.0 + 18.0 * k as f64 + 6.0);
-    for k in [0, 3, 3] {
-        let (x, y) = at(&a, k);
-        assert_eq!(a.fillet_spot(x, y), Some(crate::fillet_panel::Spot::Row(k)));
-        a.moved(x, y);
-        a.press(x, y, "left");
+    assert!(a.note.contains("click at least one edge") && a.rounding().is_some(), "{}", a.note);
+    // an edge clicked in the view, another one, that one again
+    let rows = a.rounding().unwrap().rows.clone();
+    assert_eq!(rows.len(), 12);
+    let top: Vec<_> = rows.iter().filter(|r| r.ends.iter().all(|p| p[2] == 20.0)).collect();
+    let mid = |a: &App, r: &crate::fillet::EdgeRow| a.view.at(&[0, 1, 2].map(|i| (r.ends[0][i] + r.ends[1][i]) / 2.0), a.size.0, a.size.1);
+    for r in [top[0], top[1], top[1]] {
+        let p = mid(&a, r);
+        a.moved(p[0], p[1]);
+        a.press(p[0], p[1], "left");
         a.release("left");
     }
-    let id = a.rounding().unwrap().rows[0].id;
+    let id = top[0].id;
     assert_eq!(a.rounding().unwrap().on, [id]);
     "3.5".chars().for_each(|c| a.key(c));
-    // the ticked edge is drawn in the colour of a selection
+    // the picked edge is drawn in the colour of a selection
     let with = a.frame().over.len();
     a.key('\n');
     assert!(a.rounding().is_none(), "{}", a.note);
@@ -829,8 +829,11 @@ fn a_chain_is_ticked_together() {
     assert_eq!(all.iter().filter(|r| r.smooth && r.text().contains("smooth: nothing to round")).count(), 4);
     let k = f.rows.iter().position(|r| r.kind == "arc" && r.faces.contains(&String::from("1 top"))).unwrap();
     assert!(f.rows[k].chain.len() == 4 && f.rows[k].text().contains("goes together with"), "{}", f.rows[k].text());
+    // the middle of the arc on the screen
+    let at = f.rows[k].points[f.rows[k].points.len() / 2];
     let click = |a: &mut App| {
-        let (x, y) = (a.size.0 as f64 - 200.0, a.bar_h() + 10.0 + 82.0 + 18.0 * k as f64 + 6.0);
+        let p = a.view.at(&at, a.size.0, a.size.1);
+        let (x, y) = (p[0], p[1]);
         a.moved(x, y);
         a.press(x, y, "left");
         a.release("left");
@@ -1363,58 +1366,69 @@ fn fillets_and_chamfers_on_one_part() {
 
 #[test]
 fn the_chamfer_panel_writes_one_command() {
-    use crate::fillet_panel::{CutSpot, Kind};
+    use crate::fillet_panel::{Kind, Spot};
     let mut a = App::new(Settings::defaults());
     a.script(&format!("size 1300 800; {}; view corner; view fit", SLOT.join("; "))).unwrap();
-    let click = |a: &mut App, s: CutSpot| {
-        let head = a.chamfer_boxes().into_iter().find(|b| b.0 == s).map(|(_, b)| (b.0 + b.2 / 2.0, b.1 + b.3 / 2.0));
-        let (x, y) = match s {
-            CutSpot::Row(k) => (a.size.0 as f64 - 200.0, a.bar_h() + 10.0 + 182.0 + 18.0 * k as f64 + 6.0),
-            _ => head.unwrap_or_else(|| panic!("{s:?} is not shown")),
-        };
+    let click = |a: &mut App, s: Spot| {
+        let head = a.blend_boxes().into_iter().find(|b| b.0 == s).map(|(_, b)| (b.0 + b.2 / 2.0, b.1 + b.3 / 2.0));
+        let (x, y) = head.unwrap_or_else(|| panic!("{s:?} is not shown"));
         a.moved(x, y);
-        assert_eq!(a.chamfer_spot(x, y), Some(s));
+        assert_eq!(a.blend_spot(x, y), Some(s));
         a.press(x, y, "left");
+        a.release("left");
+        let _ = a.frame();
+    };
+    // a click on the middle of the edge of this number in the view
+    let view = |a: &mut App, id: u32| {
+        let r = a.rounding().unwrap().rows.iter().find(|r| r.id == id).unwrap().clone();
+        let p = a.view.at(&[0, 1, 2].map(|i| (r.ends[0][i] + r.ends[1][i]) / 2.0), a.size.0, a.size.1);
+        a.moved(p[0], p[1]);
+        a.press(p[0], p[1], "left");
         a.release("left");
         let _ = a.frame();
     };
     let cut = |a: &App| a.rounding().unwrap().cut.clone().unwrap();
     assert!(a.run("ui model.chamfer"), "{}", a.note);
     a.key('\n');
-    assert!(a.note.contains("tick at least one edge") && a.rounding().is_some(), "{}", a.note);
-    // one tick takes the whole run
-    let k = a.rounding().unwrap().rows.iter().position(|r| r.kind == "line" && r.chain.len() == 4 && r.faces.contains(&String::from("1 top"))).unwrap();
-    let id = a.rounding().unwrap().rows[k].id;
-    click(&mut a, CutSpot::Row(k));
+    assert!(a.note.contains("click at least one edge") && a.rounding().is_some(), "{}", a.note);
+    // one click takes the whole run (a straight edge of the slot whose middle is seen)
+    let id = {
+        let seen = |r: &&crate::fillet::EdgeRow| {
+            let p = a.view.at(&[0, 1, 2].map(|i| (r.ends[0][i] + r.ends[1][i]) / 2.0), a.size.0, a.size.1);
+            !a.hidden_at(p)
+        };
+        a.rounding().unwrap().rows.iter().filter(|r| r.kind == "line" && r.chain.len() == 4 && r.faces.contains(&String::from("1 top"))).find(seen).unwrap().id
+    };
+    view(&mut a, id);
     assert_eq!(a.rounding().unwrap().on.len(), 4);
     "0.5".chars().for_each(|c| a.key(c));
     assert_eq!(a.chamfer_command().unwrap(), format!("chamfer size 0.5 edge {id}"));
     // two legs: Tab goes to the second number; Flip
-    click(&mut a, CutSpot::Kind(1));
+    click(&mut a, Spot::Kind(1));
     a.key('\t');
     "1.25".chars().for_each(|c| a.key(c));
     assert_eq!(a.chamfer_command().unwrap(), format!("chamfer size 0.5 size2 1.25 edge {id}"));
-    click(&mut a, CutSpot::Flip);
+    click(&mut a, Spot::Flip);
     assert_eq!(a.chamfer_command().unwrap(), format!("chamfer size 0.5 size2 1.25 flip on edge {id}"));
     // a leg and an angle; the first field again
-    click(&mut a, CutSpot::Kind(2));
+    click(&mut a, Spot::Kind(2));
     assert_eq!(cut(&a).kind, Kind::Angle);
-    click(&mut a, CutSpot::Second);
+    click(&mut a, Spot::Second);
     a.key('\x08');
     a.key('0');
-    click(&mut a, CutSpot::First);
+    click(&mut a, Spot::First);
     a.key('\x08');
     a.key('4');
     assert_eq!(a.chamfer_command().unwrap(), format!("chamfer size 0.4 angle 40 flip on edge {id}"));
-    // chain off: every edge is named, a tick is for one edge
-    click(&mut a, CutSpot::Chain);
+    // chain off: every edge is named, a click is for one edge
+    click(&mut a, Spot::Follow);
     assert_eq!(a.chamfer_command().unwrap().matches("edge").count(), 4);
-    click(&mut a, CutSpot::Row(k));
+    view(&mut a, id);
     assert_eq!(a.rounding().unwrap().on.len(), 3);
-    click(&mut a, CutSpot::Chain);
+    click(&mut a, Spot::Follow);
     assert_eq!(a.rounding().unwrap().on.len(), 4);
-    click(&mut a, CutSpot::Row(k));
-    click(&mut a, CutSpot::Row(k));
+    view(&mut a, id);
+    view(&mut a, id);
     a.key('\n');
     assert!(a.rounding().is_none(), "{}", a.note);
     assert_eq!(a.project.recipe().last().unwrap(), &format!("chamfer size 0.4 angle 40 flip on chain on edge {id}"));
@@ -1424,12 +1438,12 @@ fn the_chamfer_panel_writes_one_command() {
     a.menu_do(crate::app::On::Node(node), &line);
     let f = a.rounding().cloned().unwrap();
     assert_eq!((f.typed.as_str(), f.on.len(), f.step, cut(&a).flip, cut(&a).kind), ("0.4", 4, Some(3), true, Kind::Angle), "{}", a.note);
-    click(&mut a, CutSpot::Flip);
+    click(&mut a, Spot::Flip);
     a.key('1');
     a.key('\n');
     assert_eq!(a.project.recipe().last().unwrap(), "chamfer change step 3 size 1 angle 40 flip off");
     a.chamfer_open(Some(3));
-    click(&mut a, CutSpot::Remove);
+    click(&mut a, Spot::Remove);
     assert_eq!(a.project.recipe().last().unwrap(), "chamfer remove step 3");
     // Esc leaves the model alone; F1 shows the help of the command
     let n = a.project.recipe().len();

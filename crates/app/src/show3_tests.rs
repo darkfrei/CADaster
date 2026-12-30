@@ -48,7 +48,8 @@ ui:press("View | Viewing | Fit")
 ui:click{ empty = true }
 "#;
 
-// a window cut through (the buttons of the panel), an edge rounded by its line and by the edge itself
+// a window cut through (the buttons of the panel), two edges rounded: each is clicked in the view (0.0.133: the panel has no list
+// of all edges any more, a line "edge 12" is there only for an edge that is picked)
 const CUT: &str = r#"
 ui:click{ point = {14, 20, -8}, double = true }
 ui:press("Modeling | Draw | Rectangle")
@@ -66,7 +67,7 @@ ui:press("View | Viewing | View Dir > Corner")
 ui:press("View | Viewing | Fit")
 ui:press("Modeling | Engineering | Blend")
 ui:click{ field = "Radius" }
-ui:click{ line = "edge 0" }
+ui:click{ point = {0, 10, 0} }
 ui:click{ point = {64, 10, 0} }
 ui:type("1")
 ui:key("enter")
@@ -93,7 +94,7 @@ fn a_step_that_does_not_do_what_it_says_stops_the_lesson() {
         ("ui:click{ point = {500, 500, 0} }", "not seen"),
         ("ui:click{ point = {32, 10, -16} }", "hidden behind a body"),
         ("ui:click{ point = {-8, 40, 0} }", "there is nothing at this point"),
-        ("ui:press(\"Modeling | Engineering | Blend\")\nui:key(\"enter\")", "tick at least one edge"),
+        ("ui:press(\"Modeling | Engineering | Blend\")\nui:key(\"enter\")", "click at least one edge"),
         ("ui:expect_refusal()\nui:wait(0.1)\nui:press(\"View | Viewing | Fit\")", "a refusal was wanted here"),
         ("ui:expect_refusal(function() end)", "it takes nothing"),
     ] {
@@ -125,7 +126,7 @@ fn a_step_that_does_not_do_what_it_says_stops_the_lesson() {
 #[test]
 fn faces_edges_polygon_and_the_arrow_are_named() {
     let dir = folder("things");
-    let lesson = format!("{BLOCK}ui:press(\"Modeling | Engineering | Chamfer\")\nui:click{{ tab = \"Two legs\" }}\nui:click{{ field = \"Size\" }}\nui:type(\"1\")\nui:click{{ field = \"Size 2\" }}\nui:type(\"2\")\nui:click{{ line = \"edge 0\" }}\nui:key(\"enter\")\n");
+    let lesson = format!("{BLOCK}ui:press(\"Modeling | Engineering | Chamfer\")\nui:click{{ tab = \"Two legs\" }}\nui:click{{ field = \"Size\" }}\nui:type(\"1\")\nui:click{{ field = \"Size 2\" }}\nui:type(\"2\")\nui:click{{ point = {{64, 10, 0}} }}\nui:key(\"enter\")\n");
     assert!(played(&dir, &lesson, 1280, 800).is_ok(), "{:?}", played(&dir, &lesson, 1280, 800));
     let mut a = sized(1600, 900);
     a.script("rect from -40 -25 to 40 25; extrude height 12; view iso; view fit").unwrap();

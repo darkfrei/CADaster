@@ -1,4 +1,4 @@
-CADaster 0.0.132   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.133   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
@@ -39,6 +39,22 @@ I WANT TO ...                          -> READ
   write a project as code, parameters  -> New in 0.0.99 (CADaster Code)
   watch a lesson, record a video      -> New in 0.0.105 (a show)
   pictures of parts, an atlas          -> guides\pictures.md ; New in 0.0.96 (pictures)
+
+New in 0.0.133: edges are picked by the mouse; Fillet and Chamfer take what is picked
+  An edge          Move the mouse near an edge: it lights up, a click selects it (how near: mouse.edge_pixels, 7). Away
+                   from the edges a click takes the face. Where something lies behind, click the same place again: first
+                   the nearest thing, then the edge behind it, and round; the status line says so.
+  Several          Shift+click once starts collecting: every further click adds or takes out, Shift need not be held
+                   ("adding to the selection: 3 edges ...; Esc ends"). Ctrl+click adds or takes out once.
+  Fillet, Chamfer  Select the edges and press the tool, or press the tool and click the edges: in the panel every click
+                   on an edge adds or takes out. Type the radius, Enter makes it, Esc leaves. The line "4 edges" opens
+                   the names, a cross takes one out. "follow smooth edges" takes along what runs on without a corner.
+                   An edge behind the body: the word beside the mouse names it ("edge 21, behind (click twice)") and it
+                   is drawn lit through the body. The list of all edges of the part is gone.
+  On a face        The menu of a face offers "Fillet its edges" and "Chamfer its edges".
+  Right click      It only selects and opens the menu: no arrow of Pull comes up and a drag after it pulls nothing. A
+                   left click offers the arrow, as before.
+  In a lesson      ui:click{ point = {60, 0, 7} } on a point of the edge; shift = true, ctrl = true on click, move, drag.
 
 New in 0.0.132: the scissors measure what they cut
   Delete face      What a cut made is measured before it is kept: the place of the deleted faces must be free, the faces

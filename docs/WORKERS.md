@@ -670,6 +670,9 @@ and what you did that was not needed.
 - A script given by `--open` must end in `.cdf` or `.cdc`; faces light up under the mouse only in the model mode (click a face once, or leave the sketch).
 - Number fields take their keys in several places: the pull (`pull_enter`, `pull_tab`), Move (`move_typed`), a drawing (`draw_typed`, `draw_put`), the forms (`form_command`), Hole and Array panels (the hooks `Panel::confirm` and `Panel::revert`), and the buffer of all of them is typed_entry.rs. Tests that want the picture at every key set `fields.apply each_key`.
 - The check of a version holds the compiler for about an hour (tools/work/release.sh); the lead says when. A build that waits then is not broken. After a build that was cut off, a link can fail with undefined symbols: build once with `CARGO_INCREMENTAL=0`.
+- A work that hands in and goes on in the same copy: the lead takes a copy of the source at the hand-in first. Without it the hand-in must be put together again from the worker's memory.
+- A click sequence can be tried against a built program without building the tests: `cadaster --run "size 1600 1200; ...; click point x y z; where point x y z; list"` (finder: `click`, `hover`, `where` with names). Print what lies under the mouse before you guess a point in a test.
+- What a right click does, and what a click on a point hidden behind a body does, differ by the tool that is open (Fillet and Chamfer take the edge behind by the second click): say the case in the brief when a work touches picking.
 - A scene for a picture: since 0.0.126 the program starts empty (`files.start_with`); a copy older than that opens the last project again, so build the scene with a scratch settings folder there.
 
 ## Tools for a work (since 2026-12-28)

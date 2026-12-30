@@ -57,15 +57,13 @@ fn model(a: &App) -> (Vec<String>, Vec<(String, Option<cadaster_kernel::Body>)>)
 fn work(a: &mut App) {
     match panels::now(a).unwrap().name {
         "pull" => a.script("key 7; key tab; key 3").unwrap(),
-        "fillet" => {
-            let (x, y) = panels::corner(a);
-            a.script(&format!("click {} {}; key 4", x + 40.0, y + 90.0)).unwrap();
-            assert_eq!(a.rounding().unwrap().on.len(), 1);
-        }
-        "chamfer" => {
-            let (x, y) = panels::corner(a);
-            a.script(&format!("click {} {}; key 4", x + 40.0, y + 190.0)).unwrap();
-            assert_eq!(a.rounding().unwrap().on.len(), 1);
+        "fillet" | "chamfer" => {
+            // an edge of the panel that is seen in the view, clicked at its middle
+            let rows = a.rounding().unwrap().rows.clone();
+            let mids = rows.iter().map(|r| a.view.at(&[0, 1, 2].map(|i| (r.ends[0][i] + r.ends[1][i]) / 2.0), a.size.0, a.size.1));
+            let p = mids.into_iter().find(|p| !a.hidden_at(*p) && !panels::over(a, p[0], p[1])).expect("a seen edge");
+            a.script(&format!("click {} {}; key 4", p[0], p[1])).unwrap();
+            assert!(!a.rounding().unwrap().on.is_empty());
         }
         "flange" => {
             // the first point of the view that lies on a side of the plate
@@ -246,21 +244,16 @@ fn a_cancelled_number_is_gone() {
 fn the_button_remove_takes_the_changed_fillet_away() {
     let mut a = at(0);
     let before = model(&a);
-    let spot = |a: &App| {
-        let (x, y) = panels::corner(a);
-        let b = App::fillet_remove_box(x, y);
-        (b.0 + b.2 / 2.0, b.1 + b.3 / 2.0)
-    };
+    let spot = |a: &App| a.blend_boxes().into_iter().find(|b| b.0 == crate::fillet_panel::Spot::Remove).map(|(_, b)| (b.0 + b.2 / 2.0, b.1 + b.3 / 2.0));
     // a new fillet has nothing to remove
     ui(&mut a, "model.fillet");
-    let (x, y) = spot(&a);
-    a.press(x, y, "left");
-    assert!(a.rounding().is_some() && a.project.recipe() == before.0);
+    assert!(spot(&a).is_none() && a.rounding().is_some());
     a.key('\x1b');
     let id = a.part_doc().edge_rows(None).unwrap()[0].id;
     assert!(a.run(&format!("fillet radius 3 edge {id}")), "{}", a.note);
     a.fillet_open(Some(2));
     let _ = a.frame();
+    let (x, y) = spot(&a).expect("the button Remove");
     a.press(x, y, "left");
     assert!(a.rounding().is_none(), "{}", a.note);
     assert_eq!(a.project.recipe().last().unwrap(), "fillet remove step 2");

@@ -211,6 +211,8 @@ pub struct App {
     pub(crate) section_side: Option<f64>,
     /// the line or circle of the open sketch under the mouse
     pub(crate) hover_sel: Sel,
+    /// the selected edges and the adding (edge_pick.rs)
+    pub(crate) pick: crate::edge_pick::Picking,
     /// all rows that are selected (Ctrl+click adds one); picked is the last of them
     pub(crate) picks: Vec<usize>,
     /// a command of a script is running (first_use.rs)
@@ -377,6 +379,7 @@ impl App {
             section_by: None,
             section_side: None,
             hover_sel: Sel::None,
+            pick: Default::default(),
             scripted: false,
             picks: vec![],
             mv: Default::default(),
@@ -790,6 +793,7 @@ impl App {
         let ok = self.run_quiet(cmd);
         self.after_command(was);
         self.hover_stale(lines);
+        self.pick_after(cmd);
         self.section_follow(rows);
         crate::addons::sheet::unfold_play::after(self, cmd, ok, &names);
         self.record(&format!("  command: {}", crate::verbs_files::said(cmd, &self.set)));
@@ -1420,40 +1424,6 @@ impl App {
         best
     }
 
-    // the edge of a body near the mouse: the node of its part and the edge
-    pub(crate) fn pick_edge(&self, sx: f64, sy: f64) -> Option<(usize, usize)> {
-        let (w, h) = self.size;
-        let mut best = (self.set.n("mouse.edge_pixels"), None);
-        for (i, node) in self.project.nodes.iter().enumerate() {
-            let _ = node;
-            let Some(p) = self.part_of(i).filter(|_| self.project.visible(i)) else { continue };
-            if crate::addons::sheet::unfold_play::picked(self, i).is_some() {
-                // edges are measured on the folded body only
-                continue;
-            }
-            if !self.ball_holds(p, sx, sy, best.0 + 1.0) {
-                continue;
-            }
-            for (e, line) in p.edges.iter().enumerate().filter(|(e, _)| !p.edge_left_out(*e, self.seams_on())) {
-                for s in line.windows(2) {
-                    let (a, b) = (self.view.at(&p.points[s[0] as usize], w, h), self.view.at(&p.points[s[1] as usize], w, h));
-                    let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
-                    let t = (((sx - a[0]) * dx + (sy - a[1]) * dy) / (dx * dx + dy * dy).max(num!(guard.division.mesh_bend))).clamp(0.0, 1.0);
-                    let d = (a[0] + t * dx - sx).hypot(a[1] + t * dy - sy);
-                    if d < best.0 {
-                        // a part of a STEP file has many edges: one that lies behind a face
-                        // does not take the mouse from that face (nor while edges are ticked)
-                        if (p.read.is_some() || self.rounding().is_some()) && self.pick_front(a[0] + t * dx, a[1] + t * dy).is_some_and(|f| f.0 > a[2] + t * (b[2] - a[2]) + 2.0) {
-                            continue;
-                        }
-                        best = (d, Some((i, e)));
-                    }
-                }
-            }
-        }
-        best.1
-    }
-
     /// the body of a row at its place in space
     pub(crate) fn part_of(&self, node: usize) -> Option<&crate::model::Part> {
         self.project.placed.get(node)?.as_ref()
@@ -1829,63 +1799,9 @@ impl App {
             return;
         }
         if button == "right" {
-            // a right click (not a drag) opens the menu of what is under the mouse
-            let Some((sx, sy)) = click else { return };
-            if !self.in_panel(sx, sy) && crate::panels::right(self) {
-                return;
-            }
-            let at = (sx.min(self.size.0 as f64 - self.set.n("layout.menu_width")), sy);
-            (self.menu_rest, self.tools_menu) = (vec![], None);
-            if sx < self.tree_w() && sy >= self.bar_h() {
-                if let Some(on) = self.tree_menu(sy) {
-                    self.menu = Some((on, at.0, at.1));
-                    return;
-                }
-                match self.tree_row(sy) {
-                    Some(None) => self.menu = Some((On::Root, at.0, at.1)),
-                    Some(Some(node)) => {
-                        // the menu of THAT row: a row that is not selected is selected alone first (tree_choose)
-                        if let Some(l) = self.tree_at(sy) {
-                            self.tree_choose(&l, button);
-                        }
-                        (self.face, self.chosen.faces) = (None, vec![]);
-                        if self.project.is_sketch(node) || !self.tools_open((sx, sy), (sx, sy), Some(On::Node(node)), None) {
-                            self.menu = Some((On::Node(node), at.0, at.1));
-                        }
-                    }
-                    None => {}
-                }
-            } else if (self.mode == Mode::Model || self.tool == Tool::Select) && !self.in_panel(sx, sy) {
-                // a piece of the open sketch: it is picked (when it is not already), and its own menu opens
-                if self.piece_right(sx, sy) {
-                    self.menu = Some((On::Pieces, at.0, at.1));
-                    return;
-                }
-                // a line of a sketch under the mouse: the menu of its row
-                if let Some(node) = self.sketch_under(sx, sy) {
-                    self.right_choose(node);
-                    (self.face, self.chosen.faces) = (None, vec![]);
-                    self.menu = Some((On::Node(node), at.0, at.1));
-                    return;
-                }
-                self.mode = Mode::Model;
-                let edge = self.pick_edge(sx, sy);
-                // on something that is selected: the selection stays, the tools are for it; on anything else it is selected first
-                if self.right_on_selected(sx, sy, edge) && self.tools_open((sx, sy), (sx, sy), None, edge) {
-                    return;
-                }
-                self.select_at(sx, sy, false);
-                if self.tools_open((sx, sy), (sx, sy), None, edge) {
-                    return;
-                }
-                if let Some((node, tri)) = self.face {
-                    self.menu = Some((On::Face(node, tri), at.0, at.1));
-                } else if let Some((_, node, _)) = self.pick_front(sx, sy) {
-                    // the face of a cut: the menu of the part
-                    self.menu = Some((On::Node(node), at.0, at.1));
-                }
-            }
-            return;
+            let was = (self.picks.clone(), self.chosen.faces.clone());
+            self.right_release(click);
+            return self.right_quiet(was);
         }
         if button != "left" {
             return;
@@ -1935,7 +1851,73 @@ impl App {
         if self.region_click(sx, sy) {
             return;
         }
-        self.select_at(sx, sy, true);
+        if !self.pick_click(sx, sy) {
+            self.select_at(sx, sy, true);
+        }
+    }
+
+    // a right click (not a drag) opens the menu of what is under the mouse; it never arms a tool
+    fn right_release(&mut self, click: Option<(f64, f64)>) {
+            // a right click (not a drag) opens the menu of what is under the mouse
+            let Some((sx, sy)) = click else { return };
+            if !self.in_panel(sx, sy) && crate::panels::right(self) {
+                return;
+            }
+            let at = (sx.min(self.size.0 as f64 - self.set.n("layout.menu_width")), sy);
+            (self.menu_rest, self.tools_menu) = (vec![], None);
+            if sx < self.tree_w() && sy >= self.bar_h() {
+                if let Some(on) = self.tree_menu(sy) {
+                    self.menu = Some((on, at.0, at.1));
+                    return;
+                }
+                match self.tree_row(sy) {
+                    Some(None) => self.menu = Some((On::Root, at.0, at.1)),
+                    Some(Some(node)) => {
+                        // the menu of THAT row: a row that is not selected is selected alone first (tree_choose)
+                        if let Some(l) = self.tree_at(sy) {
+                            self.tree_choose(&l, "right");
+                        }
+                        (self.face, self.chosen.faces) = (None, vec![]);
+                        if self.project.is_sketch(node) || !self.tools_open((sx, sy), Some(On::Node(node))) {
+                            self.menu = Some((On::Node(node), at.0, at.1));
+                        }
+                    }
+                    None => {}
+                }
+            } else if (self.mode == Mode::Model || self.tool == Tool::Select) && !self.in_panel(sx, sy) {
+                // a piece of the open sketch: it is picked (when it is not already), and its own menu opens
+                if self.piece_right(sx, sy) {
+                    self.menu = Some((On::Pieces, at.0, at.1));
+                    return;
+                }
+                // a line of a sketch under the mouse: the menu of its row
+                if let Some(node) = self.sketch_under(sx, sy) {
+                    self.right_choose(node);
+                    (self.face, self.chosen.faces) = (None, vec![]);
+                    self.menu = Some((On::Node(node), at.0, at.1));
+                    return;
+                }
+                self.mode = Mode::Model;
+                if self.right_edge(sx, sy) {
+                    return;
+                }
+                let edge = self.pick_edge(sx, sy);
+                self.pick_drop();
+                // on something that is selected: the selection stays, the tools are for it; on anything else it is selected first
+                if self.right_on_selected(sx, sy, edge) && self.tools_open((sx, sy), None) {
+                    return;
+                }
+                self.select_at(sx, sy, false);
+                if self.tools_open((sx, sy), None) {
+                    return;
+                }
+                if let Some((node, tri)) = self.face {
+                    self.menu = Some((On::Face(node, tri), at.0, at.1));
+                } else if let Some((_, node, _)) = self.pick_front(sx, sy) {
+                    // the face of a cut: the menu of the part
+                    self.menu = Some((On::Node(node), at.0, at.1));
+                }
+            }
     }
 
     /// a double click with the left button: on a flat face it starts a sketch there, on a
@@ -1982,7 +1964,9 @@ impl App {
         if self.piece_double(sx, sy) {
             return;
         }
-        if self.move_holds(sx, sy) || self.hold_waits() || crate::panels::over(self, sx, sy) {
+        // (nor is the second click on an edge, or while a selection or the edges of a tool are collected)
+        let picking = !self.in_panel(sx, sy) && (self.rounding().is_some() || self.pick.adding || self.edges_near(sx, sy).iter().any(|n| n.seen));
+        if picking || self.move_holds(sx, sy) || self.hold_waits() || crate::panels::over(self, sx, sy) {
             return self.press(sx, sy, "left");
         }
         if self.mode == Mode::Model && !self.in_panel(sx, sy) {
@@ -2344,6 +2328,7 @@ impl App {
         (self.mv.axis, self.mv.drag) = (None, false);
         (self.sel, self.picked, self.face, self.hover, self.hover_edge, self.menu, self.naming) = (Sel::None, None, None, None, None, None, None);
         self.tools_menu = None;
+        self.pick_drop();
         (self.measure_from, self.measured) = (None, None);
         self.angle_clear(true);
         self.pending.clear();
@@ -3158,6 +3143,7 @@ impl App {
         self.sel = Sel::None;
         self.sel_more.clear();
         self.typed.clear();
+        self.pick_drop();
     }
 
     /// a key: an action letter (settings.rs), a digit, '.', '\n' enter, '\x08' backspace,
@@ -3271,6 +3257,7 @@ impl App {
                 } else if self.tool != Tool::Select {
                     self.tool(Tool::Select);
                 } else {
+                    self.pick_drop();
                     self.region_let_go();
                     self.sel = Sel::None;
                     (self.face, self.chosen.faces) = (None, vec![]);
@@ -3451,6 +3438,7 @@ impl App {
                 self.forget();
             }
             '\x7f' if self.delete_drawn() => {}
+            '\x7f' if !self.picked_edges().is_empty() => self.note = String::from("! an edge is not deleted: Delete takes faces or whole parts (a round or a flat cut goes by Change step, Remove)"),
             '\x7f' => {
                 if self.delete_picked() || self.delete_chosen() {
                     // faces first; a part goes when it was picked in the tree

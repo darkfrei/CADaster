@@ -193,7 +193,11 @@ fn a_hole_and_a_pocket_wall_go() {
     let mut a = app(PLATE);
     let v = plate();
     // the hole goes freely in the plane square to its axis
-    let p = click(&mut a, "Plate", [15.0, 20.0, 5.0]);
+    // (the wall of the hole shows as a narrow crescent beside the rim in front of it: clicked far enough from that
+    // rim, where a click takes the face and not the edge)
+    let p = [13.36, 23.62, 8.0];
+    let s = seen(&a, p);
+    go(&mut a, &format!("click {} {}", s.0, s.1));
     assert_eq!(a.chosen.faces.len(), 1, "{}", a.note);
     drag(&mut a, p, [3.0, 10.0, 0.0]);
     a.release("left");

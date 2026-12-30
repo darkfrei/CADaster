@@ -216,6 +216,11 @@ impl Doc {
         Some((f.radius, on.map(|r| r.edges).unwrap_or_default()))
     }
 
+    /// whether fillet step `step` (from 1) takes the edges that run on smoothly; None: it is no fillet
+    pub fn fillet_follows(&self, step: usize) -> Option<bool> {
+        Some(self.steps.get(step.checked_sub(1)?)?.fillet.as_ref()?.chain)
+    }
+
     /// what the person should know of the fillets as they are now, one text for each
     pub(super) fn fillet_care(&self) -> Vec<String> {
         self.part.iter().flat_map(|p| &p.rounds).flat_map(|r| r.care.iter().map(|w| format!("careful: step {}: {w}", r.step + 1))).collect()

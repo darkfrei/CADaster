@@ -48,3 +48,6 @@ Example: `circle at 0 0 radius 10; extrude height 100; chamfer size 1 edge 0; ch
 | refused rightly | 300 | 0 / 0 / 0 / 300 | 1 / 0 / 0 / 299 |
 
   Of the 41 one was right before as well: the survey had looked at one place of each face only.
+- All 3626 cuts that the survey saw accepted, each a fresh run of this program: of the 3491 right ones none is refused (3489 give the volume of
+  before; 2 cut the whole countersink now where one half of it was cut before, and say so); all 88 runaways are refused; of the 47 wrong ones
+  41 cut right and 6 are refused.

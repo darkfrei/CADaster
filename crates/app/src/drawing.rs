@@ -23,6 +23,8 @@ pub(crate) enum Value {
     Radius,
     /// a polygon: the size across its flat sides (of an odd one twice the way from the middle to a side), and its sides
     Across,
+    /// a polygon: the length of one side
+    Side,
     Sides,
     /// an arc that goes on: how many degrees it turns
     Turn,
@@ -47,7 +49,8 @@ impl Value {
             Value::Diameter => "Diameter",
             Value::Radius => "Radius",
             Value::Across => "Across",
-            Value::Sides => "Sides",
+            Value::Side => "Side",
+            Value::Sides => "Vertices",
             Value::Turn => "Turn",
             Value::Distance => "Distance",
             Value::X => "X",
@@ -81,6 +84,8 @@ pub(crate) struct Way {
     pub(crate) line: usize,
     rect: usize,
     circle: usize,
+    /// the way the size of a polygon is given (polygon.rs)
+    pub(crate) hex: usize,
     /// the number of the point an arc ends in, its centre, does it turn left
     pub(crate) arcs: Vec<(usize, [f64; 2], bool)>,
     /// the clicks of the piece on the mouse that were made already (an arc through three points: its end)
@@ -90,6 +95,9 @@ pub(crate) struct Way {
     pub(crate) beside: Option<crate::app::Sel>,
     /// the last refusal of a line alone: the next step that succeeds takes it away (touching.rs)
     pub(crate) red: String,
+    /// the name of the edge a helper tool refers to, and whether the button that took it is still down (construction.rs)
+    pub(crate) edge: Option<String>,
+    pub(crate) edge_down: bool,
 }
 
 /// the centre of the circle through three points; None: they lie in one line
@@ -141,7 +149,7 @@ impl App {
             Some((Tool::Rect, _)) => vec![Width, Height, X, Y],
             Some((Tool::Circle, _)) if self.way.circle > 0 => vec![X, Y],
             Some((Tool::Circle, _)) => vec![if self.set.s("sketch.circle_typed") == "radius" { Radius } else { Diameter }, X, Y],
-            Some((Tool::Hex, _)) => vec![Across, Angle, Sides, X, Y],
+            Some((Tool::Hex, _)) => vec![self.polygon_field(), Angle, Sides, X, Y],
             _ => vec![],
         }
     }
@@ -209,10 +217,6 @@ impl App {
                 Some(r) => [clean(first[0] + r), first[1]],
                 None => m,
             },
-            Tool::Hex => match (value(Value::Across), value(Value::Angle)) {
-                (None, None) => m,
-                (across, angle) => self.polar(first, m, across.map(|a| a / 2.0 / (std::f64::consts::PI / self.draw_sides()).cos()), angle.or(across.map(|_| 180.0 / self.draw_sides()))),
-            },
             _ => m,
         }
     }
@@ -259,7 +263,7 @@ impl App {
         };
         // (the radius and the turn of an arc may be below 0: it bends the other way)
         let arc = self.tool == Tool::Line && matches!(field, Value::Radius | Value::Turn);
-        let above = !arc && matches!(field, Value::Length | Value::Distance | Value::Diameter | Value::Radius | Value::Across);
+        let above = !arc && matches!(field, Value::Length | Value::Distance | Value::Diameter | Value::Radius | Value::Across | Value::Side);
         if field == Value::Turn && v.abs() >= 360.0 {
             self.note = String::from("! Turn: degrees below 360 (a whole circle is the tool Circle)");
             return false;
@@ -418,17 +422,13 @@ impl App {
                     return;
                 }
             },
-            _ => {
-                let n = self.draw_sides();
-                let (across, angle) = (self.draw_value(Value::Across), self.draw_value(Value::Angle));
-                let flats = across.unwrap_or_else(|| 2.0 * dist(first, p) * (std::f64::consts::PI / n).cos());
-                if flats <= 0.0 {
+            _ => match self.polygon_command(first, p) {
+                Some(cmd) => cmd,
+                None => {
                     self.note = String::from("! the size of the polygon is missing: type it, or move the mouse");
                     return;
                 }
-                let turn = angle.or(across.map(|_| 180.0 / n)).unwrap_or_else(|| (p[1] - first[1]).atan2(p[0] - first[0]).to_degrees());
-                format!("ngon at {} {} sides {n} across {flats} turn {turn}", first[0], first[1])
-            }
+            },
         };
         self.pending.clear();
         self.draw = Drawing::default();
@@ -452,6 +452,7 @@ impl App {
             Tool::Line => 1,
             Tool::Rect => self.way.rect,
             Tool::Circle => self.way.circle,
+            Tool::Hex => 1,
             _ => 0,
         } > 0 && !self.pending.is_empty();
         let typed = other || self.draw_now().is_some_and(|d| !d.typed.is_empty());
@@ -471,6 +472,7 @@ impl App {
         let first = self.draw_first().unwrap_or(m);
         let from = if let Some(a) = self.touch_start_of(m) { a } else if self.tool == Tool::Line { self.pending.last().copied().unwrap_or(m) } else { first };
         let two = |v: f64| short((v * 100.0).round() / 100.0);
+        let hex = (self.tool == Tool::Hex && !self.pending.is_empty()).then(|| self.polygon(first, m));
         // X and Y stand in ONE row on top (the place in the sketch), the other fields below, one row each
         let pair = fields.contains(&Value::X) && fields.contains(&Value::Y);
         let rows = fields.iter().filter(|f| !pair || !matches!(f, Value::X | Value::Y)).count() + pair as usize;
@@ -496,6 +498,8 @@ impl App {
             let fy = y + 3.0 + if top { 0.0 } else { row as f64 * gn!(panel.drawing_field_row) };
             row += !top as usize;
             let seen = match f {
+                Value::Diameter | Value::Radius | Value::Across | Value::Side if hex.is_some() => hex.as_ref().map_or(0.0, |q| q.size),
+                Value::Angle if hex.is_some() => hex.as_ref().map_or(0.0, |q| q.turn),
                 Value::Radius | Value::Turn if self.tool == Tool::Line => match (self.line_arc_now(m), f) {
                     (Some((r, _)), Value::Radius) => r,
                     (Some((_, w)), _) => w,
@@ -509,7 +513,7 @@ impl App {
                 Value::Height => half * (m[1] - first[1]).abs(),
                 Value::Diameter => 2.0 * self.draw_radius(first, m),
                 Value::Radius => self.draw_radius(first, m),
-                Value::Across => 2.0 * dist(first, m) * (std::f64::consts::PI / self.draw_sides()).cos(),
+                Value::Across | Value::Side => 0.0,
                 Value::Sides => self.draw_sides(),
                 Value::X => if self.tool == Tool::Line || self.pending.is_empty() { m[0] } else { first[0] },
                 Value::Y => if self.tool == Tool::Line || self.pending.is_empty() { m[1] } else { first[1] },
@@ -529,7 +533,8 @@ impl App {
                 (true, _) => (x + 6.0 + half, x + half + gn!(panel.drawing_pair_label), half - gn!(panel.drawing_pair_label) + 4.0),
                 _ => (x + 6.0, x + 76.0, wide - 80.0),
             };
-            c.letters(lx as isize, fy as isize, f.label(), self.col("text_dim"));
+            let label = if self.tool == Tool::Hex && *f == Value::Angle { "Turn" } else { f.label() };
+            c.letters(lx as isize, fy as isize, label, self.col("text_dim"));
             self.field(c, (bx, fy, bw, gn!(panel.drawing_field_row) - 1.0), &text, k == now, self.col(color));
         }
     }
@@ -544,6 +549,7 @@ impl App {
             Tool::Line => (self.touch_title(), LINE_WAYS.iter().map(|w| w.name).collect(), self.way.line),
             Tool::Rect => ("Rectangle", RECT_WAYS.to_vec(), self.way.rect),
             Tool::Circle => ("Circle", CIRCLE_WAYS.to_vec(), self.way.circle),
+            Tool::Hex => ("Polygon", crate::polygon::WAYS.to_vec(), self.way.hex),
             _ => return None,
         })
     }
@@ -585,12 +591,17 @@ impl App {
         if let Some(k) = tab_at(x, y + 27.0, &names, sx, sy) {
             match self.tool {
                 Tool::Rect => self.way.rect = k,
+                // (the size is typed into another field now)
+                Tool::Hex => (self.way.hex, self.draw) = (k, Drawing::default()),
                 _ => (self.way.circle, self.pending) = (k, vec![]),
             }
             self.note = String::from(match (self.tool, k) {
                 (Tool::Rect, 1) => "click the centre, then a corner",
                 (Tool::Circle, 1) => "click the two ends of a diameter",
                 (Tool::Circle, 2) => "click three points of the circle",
+                (Tool::Hex, 0) => "click the centre, then the middle of a side",
+                (Tool::Hex, 1) => "click the centre, then a corner",
+                (Tool::Hex, _) => "click the centre, then where a corner looks: the side gets a round length",
                 _ => "",
             });
         }

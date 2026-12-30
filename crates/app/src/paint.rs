@@ -369,6 +369,9 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
         if self.mode != Mode::Sketch || matches!(self.tool, Tool::Select | Tool::Mirror) {
             return;
         }
+        if self.middle_held() {
+            self.middle_paint(c);
+        }
         let Some((m, caught)) = self.catch(self.mouse.0, self.mouse.1) else { return };
         // held to what was typed (drawing.rs)
         let seen = m;
@@ -382,12 +385,17 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
         // what the point caught (catching.rs), beside the mouse; before the first click also where it lies. What hangs on the mouse has
         // its numbers in the fields
         let fields = !self.draw_fields().is_empty();
-        let mut at = if fields { String::new() } else { format!("X {}  Y {}", short(m[0]), short(m[1])) };
+        // (with Ctrl and Shift the word of the middle stands there, alone)
+        let mut at = if fields || self.middle_held() { String::new() } else { format!("X {}  Y {}", short(m[0]), short(m[1])) };
         if let (false, Tool::Spline, Some(last)) = (fields, self.tool, self.pending.last()) {
             at += &format!("   {} mm", short(dist(*last, m)));
         }
         // (typed numbers may have led the point away from what the mouse caught)
+        let edge = self.edge_parallel_says(m);
         let word = match caught {
+            // (Ctrl and Shift: the word stands there already, middle.rs)
+            _ if self.middle_held() => String::new(),
+            _ if edge.is_some() => edge.unwrap_or_default(),
             _ if dist(seen, m) >= num!(length.same_point.model) => String::new(),
             crate::catching::Caught::Crossing => self.crossing_words(m),
             _ => caught.shown().to_string(),
@@ -434,11 +442,9 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
                 self.label(c, m, &format!("{} x {}", short((m[0] - first[0]).abs()), short((m[1] - first[1]).abs())), pre);
             }
             Tool::Hex => {
-                let n = self.draw_sides() as usize;
-                let (r, a0) = (dist(*first, m), (m[1] - first[1]).atan2(m[0] - first[0]));
-                let p: Vec<[f64; 2]> = (0..=n).map(|i| a0 + i as f64 / n as f64 * std::f64::consts::TAU).map(|a| [first[0] + r * a.cos(), first[1] + r * a.sin()]).collect();
-                self.chain(c, &p, pre, false);
-                self.label(c, m, &format!("across flats {}", short((2.0 * r * (std::f64::consts::PI / n as f64).cos() * 100.0).round() / 100.0)), pre);
+                let q = self.polygon(*first, m);
+                self.chain(c, &self.polygon_outline(*first, &q), pre, false);
+                self.label(c, m, &self.polygon_words(&q), pre);
             }
             Tool::Circle => {
                 let (o, r) = self.draw_ring(*first, m).unwrap_or((*first, 0.0));
@@ -926,12 +932,12 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
             (true, Tool::Circle, _) => "click a point of the rim, or type the size (Tab: X and Y of the centre) and press Enter",
             (true, Tool::Mark, _) => "click where the named point goes; bolts and parts are tied to it (right click a part: Fix, Join)",
             (true, Tool::Line, _) => "click the first point of the chain",
-            (true, Tool::Parallel | Tool::Square | Tool::Angle, _) if self.base.is_none() => "click the line the helper line refers to",
+            (true, Tool::Parallel | Tool::Square | Tool::Angle, _) if self.base.is_none() => "click the line or the straight edge the helper line refers to",
             (true, Tool::Angle, _) if !self.pending.is_empty() => "type the angle in degrees (counter-clockwise from the line) and press Enter",
             (true, Tool::Parallel, _) => "click the point the helper line goes through, or type its distance in mm and press Enter: it goes to the side of the mouse; Esc ends",
             (true, Tool::Mirror, _) => mirror_hint.as_str(),
             (true, Tool::Parallel | Tool::Square | Tool::Angle, _) => "click the point the helper line goes through; Esc ends",
-            (true, Tool::Hex, _) => "click the center, then a corner; or type the size across the flat sides and press Enter",
+            (true, Tool::Hex, _) => "click the centre, then drag or click (the tabs at the right: across flats, across corners, side), or type the size and press Enter",
             (false, Tool::Move, _) if self.move_two() => "click the point to start from, then the point it arrives at   Ctrl + click: one piece more or less   Enter, middle click: done   Esc: one step back",
             (false, Tool::Move, _) => "drag an arrow or a ball, or type a number   Enter, middle click: done   Esc, right click: all back",
             (false, Tool::Measure, _) => "measure: click an edge, then a flat face; Esc ends",

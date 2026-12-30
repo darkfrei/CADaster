@@ -470,7 +470,7 @@ Topics for cad_help: sketch, extrude, fillet, chamfer, measure, tree, place, she
 rect from <x> <y> to <x> <y>           a rectangle (closed outline) by two opposite corners; or rect x <x> y <y> width <w> height <h>
 poly points <x> <y> <x> <y> ...        a closed outline through these points
 poly points <x> <y> ... arc <x> <y> around <x> <y> [left|right] points <x> <y> ...   the same with ARCS: arc goes on from the last point to the new one, around is its centre (both ends equally far from it: write six decimals or more); left = counter-clockwise, right = clockwise, left out: the shorter way (half a circle needs the word); an arc back to the first point closes the outline. Example, a button with a rounded edge: poly points 0 0 5 0 5 4 arc 3 6 around 3 4 points 0 6 / revolve
-ngon [at <x> <y>] [sides <n>] across <mm> [turn <deg>]   a regular polygon: ngon at 0 0 sides 6 across 30 turn 30 is a hexagon 30 across flats (at 0 0, sides 6, turn 0 when left out)
+ngon [at <x> <y>] [sides <n>] across <mm>|corners <mm>|side <mm> [turn <deg>]   a regular polygon (across the flats, the diameter through the corners, or the length of a side): ngon at 0 0 sides 6 across 30 turn 30 is a hexagon 30 across flats (at 0 0, sides 6, turn 0 when left out)
 circle [at <x> <y>] radius <mm>      a circle (diameter <mm> instead of radius also works; at 0 0 when left out)
 spline points <x> <y> ... [start_angle <deg>] [end_angle <deg>] [closed]   a smooth curve THROUGH the points; start_along line <n> / end_along line <n>: tangent to a line of the sketch
 ellipse [at <x> <y>] radii <a> <b> [angle <deg>] [from_angle <deg> to_angle <deg>]   an ellipse, or an arc of it counter-clockwise

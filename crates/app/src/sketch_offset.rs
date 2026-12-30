@@ -5,16 +5,19 @@
 //                   touch become one outline
 //   side out|in     the outline beside a closed one; side left|right: beside a line as it was drawn
 //
+//   of face         beside the OUTLINE OF THE FACE the sketch lies on (its holes are not taken), inwards unless said otherwise; `face 5`:
+//                   which one, when several lie in the plane
+//
 // It is found once and WRITTEN INTO THE LINE behind `as`, with what it came from (which lines, how far, which side): the elements are
 // ordinary ones after that, and a live link can take the old lines up later. As `mesh.section` (underlay.rs) does.
 use super::underlay::cut;
 use super::*;
 use crate::pairs::{self, Norm};
-use cadaster_kernel::{self as kernel, Beside, Drawn2, Loop2, OuterCorner, Outline, Side};
+use cadaster_kernel::{self as kernel, dot3, sub3, Beside, Drawn2, Edge, EdgeId, Loop2, OuterCorner, Outline, Side, Surface};
 
 type P2 = [f64; 2];
 
-const EXAMPLE: &str = "offset distance 2   or   offset distance 2 side around|out|in|left|right corners round|sharp line 3 circle 0 source keep|aux   (beside the lines of the open sketch: around: the outline of a stroke twice as wide; out, in: beside closed outlines; line 3: only the chain that line 3 belongs to; source aux: what it was made from becomes auxiliary. Left out: around for open lines, out for closed ones)";
+const EXAMPLE: &str = "offset distance 2   or   offset distance 2 side around|out|in|left|right corners round|sharp line 3 circle 0 source keep|aux   or, the outline of the face the sketch lies on: offset distance 2 of face [face 5]   (beside the lines of the open sketch: around: the outline of a stroke twice as wide; out, in: beside closed outlines; line 3: only the chain that line 3 belongs to; source aux: what it was made from becomes auxiliary. Left out: around for open lines, out for closed ones)";
 
 fn wrong(why: &str) -> String {
     format!("offset: {why}. It is: {EXAMPLE}")
@@ -51,6 +54,8 @@ struct Ask {
     lines: Vec<usize>,
     circles: Vec<usize>,
     made: Vec<String>,
+    /// the outline of the face the sketch lies on, and the number of the face when it was said
+    face: Option<Option<u32>>,
 }
 
 fn ask(cmd: &str) -> Result<Ask, String> {
@@ -65,6 +70,13 @@ fn ask(cmd: &str) -> Result<Ask, String> {
             "side" => a.way = Some(WAYS.iter().find(|x| x.0 == next).ok_or_else(|| wrong("side is around, out, in, left or right"))?.1),
             "corners" => a.sharp = Some(match next { "round" => false, "sharp" => true, _ => return Err(wrong("corners is round or sharp")) }),
             "source" => a.aux = Some(match next { "keep" => false, "aux" => true, _ => return Err(wrong("source is keep or aux")) }),
+            "of" => {
+                if next != "face" {
+                    return Err(wrong("of is followed by face: the outline of the face the sketch lies on"));
+                }
+                a.face.get_or_insert(None);
+            }
+            "face" => a.face = Some(Some(next.parse().map_err(|_| wrong("face needs its number"))?)),
             "line" | "circle" => {
                 let list = if word == "line" { &mut a.lines } else { &mut a.circles };
                 list.push(next.parse().map_err(|_| wrong(&format!("{word} needs a number, as the list of the sketch gives it")))?);
@@ -200,7 +212,11 @@ impl Project {
             return Err(cannot("no sketch is open: draw one, or open one (activate row \"Sketch.1\")"));
         }
         let d = self.sketch_doc();
-        let mut all = chains(d).all;
+        let mut all = match a.face {
+            None => chains(d).all,
+            Some(_) if !a.lines.is_empty() || !a.circles.is_empty() => return Err(wrong("of face stands alone: without line and circle")),
+            Some(named) => vec![(self.face_outline(named)?, vec![], None)],
+        };
         for n in &a.lines {
             if !all.iter().any(|c| c.1.contains(n)) {
                 return Err(cannot(&if *n < d.line_count() { format!("line {n} is a helper: aux line {n} off makes it real") } else { format!("there is no line {n}") }));
@@ -228,7 +244,14 @@ impl Project {
         }
         let closed = all.iter().all(|c| c.0.closed);
         let mut said = vec![];
-        let way = a.way.unwrap_or(if closed { Way::Out } else { Way::Around });
+        let way = a.way.unwrap_or(match (a.face, closed) {
+            (Some(_), _) => Way::In,
+            (None, true) => Way::Out,
+            (None, false) => Way::Around,
+        });
+        if a.face.is_some() && !matches!(way, Way::In | Way::Out) {
+            return Err(wrong("the outline of a face is closed: side is in or out"));
+        }
         if a.way.is_none() {
             said.push(format!("side {}", word(way)));
         }
@@ -254,7 +277,7 @@ impl Project {
             made.extend(o.closed.iter().map(loop_text));
         } else {
             for (c, ids, circle) in &all {
-                let named = || circle.map_or_else(|| format!("line {}", ids[0]), |n| format!("circle {n}"));
+                let named = || circle.map(|n| format!("circle {n}")).or_else(|| ids.first().map(|n| format!("line {n}"))).unwrap_or_else(|| String::from("the face"));
                 if !c.closed && matches!(way, Way::Out | Way::In) {
                     return Err(cannot(&format!("the chain of {} is open: it has no outside (side left, right or around)", named())));
                 }
@@ -271,7 +294,8 @@ impl Project {
         lines.sort_unstable();
         let circles: Vec<usize> = all.iter().filter_map(|c| c.2).collect();
         let list = |w: &str, l: &[usize]| l.iter().map(|n| format!(" {w} {n}")).collect::<String>();
-        Ok((format!("offset distance {by} side {} corners {} source {}{}{} as {}", word(way), if sharp { "sharp" } else { "round" }, if aux { "aux" } else { "keep" }, list("line", &lines), list("circle", &circles), made.join(" ")), said))
+        let of = a.face.map_or(String::new(), |named| named.map_or_else(|| String::from(" of face"), |n| format!(" of face face {n}")));
+        Ok((format!("offset distance {by} side {} corners {} source {}{of}{}{} as {}", word(way), if sharp { "sharp" } else { "round" }, if aux { "aux" } else { "keep" }, list("line", &lines), list("circle", &circles), made.join(" ")), said))
     }
 
     pub(super) fn offset_run(&mut self, cmd: &str) -> Result<String, String> {
@@ -296,6 +320,106 @@ impl Project {
                 self.nodes[self.open].kind = was;
                 Err(cannot(&e))
             }
+        }
+    }
+}
+
+/// a flat face that lies in the plane of the open sketch and looks the same way: its row, its number, its outer outline in the sketch
+struct InPlane {
+    node: usize,
+    id: u32,
+    outline: Drawn2,
+    holds_origin: bool,
+}
+
+impl Project {
+    fn faces_in_plane(&self) -> Vec<InPlane> {
+        let (f, (t, s)) = (self.doc().frame(), self.pose_of(self.at()));
+        let moved = |v: [f64; 3]| apply(&t, v);
+        let (o, u, v, n) = (moved(f.o), moved(f.u), moved(f.v), moved(f.n));
+        let o = [0, 1, 2].map(|k| o[k] + s[k]);
+        let lies = num!(length.lies_on.model);
+        let mut out = vec![];
+        for node in (0..self.nodes.len()).filter(|&i| self.visible(i)) {
+            let Some(p) = self.placed.get(node).and_then(Option::as_ref) else { continue };
+            let (turn, shift) = self.pose_of(node);
+            let put = |q: [f64; 3]| {
+                let w = apply(&turn, p.base.at(q[0], q[1], q[2]));
+                [0, 1, 2].map(|k| w[k] + shift[k])
+            };
+            // in the sketch, and how far off its plane
+            let flat = |q: [f64; 3]| {
+                let d = sub3(put(q), o);
+                ([dot3(d, u), dot3(d, v)], dot3(d, n))
+            };
+            'faces: for (id, face) in p.solid.faces.iter().enumerate() {
+                let Surface::Plane { normal, .. } = &face.surface else { continue };
+                let looks = sub3(put(*normal), put([0.0; 3]));
+                if dot3(looks, n) < 1.0 - num!(angle.parallel.model) {
+                    continue;
+                }
+                let (mut start, mut sides, mut ring) = (None, vec![], vec![]);
+                for &(e, reversed) in &face.outer {
+                    let (a, b) = p.solid.edge_ends(EdgeId(e.0), reversed);
+                    let [(a, off), (b, _)] = [a, b].map(|k| flat(p.solid.vertices[k.0 as usize]));
+                    if off.abs() > lies {
+                        continue 'faces;
+                    }
+                    start.get_or_insert(a);
+                    ring.push(a);
+                    // (counter-clockwise in the sketch: the axis of the edge looks the way of its normal, and the edge is walked forward)
+                    let round = |center: [f64; 3], axis: [f64; 3]| {
+                        let way = sub3(put([0, 1, 2].map(|k| center[k] + axis[k])), put(center));
+                        (flat(center).0, (dot3(way, n) > 0.0) != reversed)
+                    };
+                    match &p.solid.edges[e.0 as usize] {
+                        Edge::Line { .. } => sides.push(Side::Line(b)),
+                        Edge::Arc { center, axis, .. } => {
+                            let (center, ccw) = round(*center, *axis);
+                            sides.push(Side::Arc { to: b, center, ccw });
+                        }
+                        Edge::Circle { center, axis, .. } => {
+                            let (center, ccw) = round(*center, *axis);
+                            let over = [0, 1].map(|k| 2.0 * center[k] - a[k]);
+                            ring.push(over);
+                            sides.extend([Side::Arc { to: over, center, ccw }, Side::Arc { to: a, center, ccw }]);
+                        }
+                        _ => continue 'faces,
+                    }
+                }
+                let Some(start) = start else { continue };
+                // (of a disc the ring has two points: its middle is what counts)
+                let holds_origin = match sides.first() {
+                    Some(Side::Arc { center, .. }) if ring.len() < 3 => center[0].hypot(center[1]) <= (start[0] - center[0]).hypot(start[1] - center[1]),
+                    _ => cadaster_kernel::plane::point_in_poly(&ring, [0.0; 2]),
+                };
+                out.push(InPlane { node, id: id as u32, outline: Drawn2 { start, sides, closed: true }, holds_origin });
+            }
+        }
+        out
+    }
+
+    /// does the open sketch lie on a flat face of a body
+    pub(crate) fn sketch_on_a_face(&self) -> bool {
+        self.sketch_open() && !self.faces_in_plane().is_empty()
+    }
+
+    /// the outer outline of the face the open sketch lies on, as a chain of the sketch
+    fn face_outline(&self, named: Option<u32>) -> Result<Drawn2, String> {
+        let mut all = self.faces_in_plane();
+        if all.iter().any(|x| x.node == self.at() || x.node == self.part) {
+            all.retain(|x| x.node == self.at() || x.node == self.part);
+        }
+        if let Some(n) = named {
+            all.retain(|x| x.id == n);
+        }
+        if all.len() > 1 && all.iter().filter(|x| x.holds_origin).count() == 1 {
+            all.retain(|x| x.holds_origin);
+        }
+        match all.len() {
+            1 => Ok(all.remove(0).outline),
+            0 => Err(cannot(&named.map_or_else(|| String::from("no flat face with an outline of lines and arcs lies in the plane of this sketch: of face is for a sketch on a face"), |n| format!("face {n} does not lie in the plane of this sketch")))),
+            _ => Err(cannot(&format!("several faces lie in the plane of this sketch: name one: {}", all.iter().map(|x| format!("of face face {}", x.id)).collect::<Vec<_>>().join(", ")))),
         }
     }
 }

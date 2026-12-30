@@ -115,7 +115,7 @@ pub(crate) static PANEL: Panel = Panel {
     opens: |_, c| crate::forms_core::TOOLS.iter().any(|t| t.key == c),
     open: |app, c| {
         if let Some(t) = crate::forms_core::TOOLS.iter().find(|t| t.key == c) {
-            app.form_open(t, 0);
+            app.form_open(t, app.form_first_mode(t));
         }
     },
     owner: |app| app.filling().map_or("", |f| f.tool.addon),

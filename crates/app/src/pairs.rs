@@ -391,7 +391,7 @@ fn points(cmd: &'static str, args: &[String]) -> Result<Norm, String> {
     Ok(o.finish(cmd, pos))
 }
 
-const NGON: Form = Form { cmd: "ngon", example: "ngon at 0 0 sides 6 across 30 turn 30   (at 0 0, sides 6 and turn 0 when left out)", names: &[("at", 2), ("sides", 1), ("across", 1), ("turn", 1), ("aux", 0), ("centre", 0)], repeat: NO, text: NO };
+const NGON: Form = Form { cmd: "ngon", example: "ngon at 0 0 sides 6 across 30 turn 30   or, the size by the circle through the corners (its diameter) or by a side: ngon sides 5 corners 40   ngon sides 5 side 12   (at 0 0, sides 6 and turn 0 when left out)", names: &[("at", 2), ("sides", 1), ("across", 1), ("turn", 1), ("aux", 0), ("centre", 0), ("corners", 1), ("side", 1)], repeat: NO, text: NO };
 
 fn ngon(args: &[String]) -> Result<Norm, String> {
     let f = &NGON;
@@ -402,9 +402,9 @@ fn ngon(args: &[String]) -> Result<Norm, String> {
         None => o.fill("at", vec![String::from("0"), String::from("0")]),
     }
     given_or(&p, &mut o, "sides", "6");
-    need(f, &p, "across", &mut o)?;
+    let across = crate::polygon::ngon_across(f, &p, &mut o)?;
     given_or(&p, &mut o, "turn", "0");
-    let pos = format!("ngon {} {} {} {} {}{}", o.get("at")[0], o.get("at")[1], o.get("sides")[0], o.get("across")[0], o.get("turn")[0], aux_flag(&p, &mut o)?);
+    let pos = format!("ngon {} {} {} {across} {}{}", o.get("at")[0], o.get("at")[1], o.get("sides")[0], o.get("turn")[0], aux_flag(&p, &mut o)?);
     Ok(o.finish("ngon", pos))
 }
 

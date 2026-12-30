@@ -227,7 +227,9 @@ impl App {
     pub fn key(&mut self, c: char) {
         let question = self.popup.as_ref().filter(|p| is_question(p.kind)).map(|p| (p.kind, p.items.clone()));
         let Some((kind, items)) = question else {
+            let Ok(on_face) = self.face_first(c) else { return };
             self.key_inner(c);
+            on_face.into_iter().for_each(|said| self.face_said(said));
             return self.settle();
         };
         let n = items.len();

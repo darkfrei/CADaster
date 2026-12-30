@@ -283,6 +283,9 @@ impl App {
     /// a sketch was begun on a flat face (`face`: the row and a triangle of it, `f`: its plane): the view looks straight at
     /// it, the face in the middle, as large as before. It glides there as every change of the view does (view.glide_seconds)
     pub(crate) fn view_to_face(&mut self, f: &Frame, face: Option<(usize, usize)>) {
+        if self.set.s("sketch.look_at_new") == "off" {
+            return;
+        }
         // (the axes of the sketch, as Look at shows it, when it faces the same way as the face)
         let s = self.sketch_frame();
         let same = s.n[0] * f.n[0] + s.n[1] * f.n[1] + s.n[2] * f.n[2] > 0.0;
@@ -302,6 +305,9 @@ impl App {
 
     /// the view looks straight at this plane, with the sketch in the middle; `whole`: the shown piece of the plane fills the window
     pub(crate) fn sketch_faced(&mut self, f: &Frame, whole: bool) {
+        if self.set.s("sketch.look_at_new") == "off" {
+            return;
+        }
         self.view.look_at(f);
         if !whole {
             self.view.middle = f.o;

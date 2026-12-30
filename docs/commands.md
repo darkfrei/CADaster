@@ -1364,6 +1364,17 @@ Lines of a `.cadaster-part` file that are new: `sketch origin .. x_axis .. y_axi
 Keys: a letter with Ctrl held does nothing but: Ctrl with the key of Undo (takes back), Ctrl+C, Ctrl+V; Ctrl+Y and Ctrl+Shift with the key
 of Undo say "there is no redo yet".
 
+## Changed in 0.0.128 (drawing by construction)
+
+- `middle of edge <n> ["<row>"]`, `centre of edge <n> ["<row>"]`, `middle of line <n>`, `centre of line <n>` (an arc),
+  `centre of circle <n>`, `middle of face <n> ["<row>"]`: where a point stands in `line rect circle ngon poly chain aux mark spline`.
+  Without a row: the active part (edge, face), the open sketch (line, circle). The log keeps the numbers.
+- `offset distance <mm> of face [face <n>] [side in|out] [corners round|sharp]`: the outer outline of the face the open sketch
+  lies on; inwards when no side is given.
+- `ngon [at <x> <y>] [sides <n>] across <mm> | corners <mm> | side <mm> [turn <deg>]`: across the flats, the diameter of the
+  circle through the corners, or the length of a side.
+- Setting `sketch.look_at_new on|off` (on): a new sketch turns the view to look straight at it.
+
 ## Changed in 0.0.127 (a vase of two spirals: only the level crease is rounded)
 
 | What | New |

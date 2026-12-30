@@ -469,7 +469,7 @@ pub(crate) fn check_value(key: &str, default: &str, typed: &str) -> Result<Strin
         "view.right_menu" => one_of(&["tools", "list"]),
         "view.ribbon_tab_rows" => one_of(&crate::ribbon_rows::TAB_ROWS),
         "view.active_and_selected" => one_of(&["both", "selected", "active"]),
-        "sketch.through" | "sketch.origin_lines" | "delete.takes_whole_band" | "model.keep_tool" | "negative.follow" => one_of(&["on", "off"]),
+        "sketch.through" | "sketch.origin_lines" | "sketch.look_at_new" | "delete.takes_whole_band" | "model.keep_tool" | "negative.follow" => one_of(&["on", "off"]),
         "sketch.after_pull" => one_of(&["close", "stay"]),
         "sketch.tool_at_start" => one_of(&["none", "rect"]),
         "sketch.inner_outlines" => one_of(&["holes", "ignore"]),

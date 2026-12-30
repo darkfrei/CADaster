@@ -758,6 +758,15 @@ impl App {
         if let Some(ok) = crate::behind::command(self, cmd) {
             return ok;
         }
+        // a point written by a thing (`middle of edge 7`) becomes its two numbers (middle.rs)
+        match self.point_words(cmd) {
+            Ok(Some(line)) => return self.run(&line),
+            Err(e) => {
+                self.note = format!("! {e}");
+                return false;
+            }
+            Ok(None) => {}
+        }
         // ui <id> and macro <name> are commands of the interface: not model, not logged
         if let Some(ok) = crate::macros::interface_command(self, cmd) {
             return ok;
@@ -1266,18 +1275,6 @@ impl App {
     /// the endless helper lines that are seen and caught
     pub(crate) fn helper_lines(&self) -> Vec<([f64; 2], [f64; 2])> {
         self.helpers_seen().into_iter().map(|h| h.1).collect()
-    }
-
-    /// the direction of the helper line the tool would make now
-    pub(crate) fn helper_direction(&self, degrees: f64) -> Option<[f64; 2]> {
-        let b = self.base?.1;
-        let a: f64 = match self.tool {
-            Tool::Square => 90.0,
-            Tool::Angle => degrees,
-            _ => 0.0,
-        };
-        let (s, c) = a.to_radians().sin_cos();
-        Some([b[0] * c - b[1] * s, b[0] * s + b[1] * c])
     }
 
     // the line or circle of the sketch under the mouse
@@ -1911,6 +1908,7 @@ impl App {
         if self.carry.is_some() {
             return self.piece_drop();
         }
+        self.drag_end();
         // (the point was pressed and the line dragged round it)
         if self.tool == Tool::TurnLine && self.far {
             return self.helper_turn_take();
@@ -2983,8 +2981,10 @@ impl App {
         }
         let helper = matches!(self.tool, Tool::Parallel | Tool::Square | Tool::Angle);
         if helper && self.base.is_none() {
-            self.base = self.base_under(sx, sy);
-            self.note = String::from(if self.base.is_some() { self.base_says() } else { "! click a line of the sketch or a helper line first" });
+            return self.base_click(sx, sy);
+        }
+        if self.middle_held() && self.middle_under(sx, sy).is_none() {
+            self.note = String::from(crate::middle::NOTHING);
             return;
         }
         let Some(p) = self.snap(sx, sy) else {
@@ -3000,8 +3000,8 @@ impl App {
             if self.tool == Tool::Angle {
                 self.pending = vec![p];
                 self.note = String::from("type the angle in degrees and press Enter");
-            } else if let Some(d) = self.helper_direction(0.0) {
-                self.run(&format!("aux at {} {} dir {} {}", p[0], p[1], d[0], d[1]));
+            } else {
+                self.helper_set(self.draw_target(p));
             }
             return;
         }
@@ -3023,11 +3023,6 @@ impl App {
         self.pending.push(p);
         let q = &self.pending;
         let cmd = match (self.tool, q.len()) {
-            (Tool::Hex, 2) => {
-                let n = self.set.n("sketch.polygon_sides").max(3.0);
-                let flats = 2.0 * dist(q[0], q[1]) * (std::f64::consts::PI / n).cos();
-                format!("ngon at {} {} sides {n} across {flats} turn {}", q[0][0], q[0][1], (q[1][1] - q[0][1]).atan2(q[1][0] - q[0][0]).to_degrees())
-            }
             (Tool::Rect, 2) => format!("rect from {} {} to {} {}", q[0][0], q[0][1], q[1][0], q[1][1]),
             (Tool::Circle, 2) => format!("circle at {} {} radius {}", q[0][0], q[0][1], self.draw_radius(q[0], q[1])),
             _ => return,
@@ -3070,12 +3065,6 @@ impl App {
             return;
         }
         let v = std::mem::take(&mut self.typed);
-        if let (Tool::Hex, Some(p)) = (self.tool, self.pending.first().copied()) {
-            let n = self.set.n("sketch.polygon_sides").max(3.0);
-            self.pending.clear();
-            self.drawn_run(&format!("ngon at {} {} sides {n} across {v} turn {}", p[0], p[1], 180.0 / n));
-            return;
-        }
         if self.tool == Tool::TurnLine {
             return self.helper_turn_typed(&v);
         }
@@ -3169,20 +3158,6 @@ impl App {
         self.sel = Sel::None;
         self.sel_more.clear();
         self.typed.clear();
-    }
-
-    // a new sketch on the selected flat face; what is pulled from it is a part of its own
-    pub(crate) fn sketch_on_face(&mut self) {
-        let Some(f) = self.face.and_then(|(node, tri)| self.face_frame(node, tri)) else {
-            self.note = String::from("! click a flat face of a body first");
-            return;
-        };
-        let n: Vec<String> = [f.o, f.u, f.v, f.n].iter().flatten().map(|v| format!("{v}")).collect();
-        let face = self.face;
-        if self.run(&self.sketch_line(&format!("sketch {}", crate::pairs::frame_text(&n)))) {
-            self.sketch_begun(Tool::Rect);
-            self.view_to_face(&f, face);
-        }
     }
 
     /// a key: an action letter (settings.rs), a digit, '.', '\n' enter, '\x08' backspace,

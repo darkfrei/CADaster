@@ -110,6 +110,7 @@ impl App {
     }
 
     pub(crate) fn base_take(&mut self, first: Option<HelperLine>) {
+        (self.way.edge, self.way.edge_down) = (None, false);
         if first.is_some() && matches!(self.tool, Tool::Parallel | Tool::Square | Tool::Angle) {
             self.base = first;
             self.note = String::from(self.base_says());
@@ -139,6 +140,9 @@ impl App {
 
     /// a point of the parallel: where the mouse is, held to the distance that was typed, on the side the mouse is on
     pub(crate) fn parallel_point(&self, m: P) -> P {
+        if self.way.edge.is_some() && self.draw_value(Value::Distance).is_none() {
+            return self.edge_parallel(m);
+        }
         let (Some(l), Some(v)) = (self.base, self.draw_value(Value::Distance)) else { return m };
         let (off, s) = (0.0 - off_from(l, m), side_of(l.1));
         let go = if off < 0.0 { 0.0 - v } else { v } - off;

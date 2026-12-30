@@ -412,9 +412,11 @@ pub(crate) const VERBS: &[Verb] = &[
     verb!("sketch":"polygon", "ngon", [], curve_names![
         may("at", XY, Old::As("at"), "its center; {0, 0} when left out"),
         may("count", Whole, Old::As("sides"), "how many sides; 6 when left out"),
-        must("across", Num, Old::As("across"), "from flat to flat, mm"),
+        may("across", Num, Old::As("across"), "from flat to flat, mm"),
         may("angle", Num, Old::As("turn"), "its turn, degrees"),
-    ], NONE, &[], "a regular polygon", "sketch:polygon { at = {0, 0}, count = 6, across = 30 }"),
+        may("corners", Num, Old::As("corners"), "instead of across: the diameter of the circle through the corners, mm"),
+        may("side", Num, Old::As("side"), "instead of across: the length of a side, mm"),
+    ], &[&["across", "corners", "side"]], &[], "a regular polygon", "sketch:polygon { at = {0, 0}, count = 6, across = 30 }"),
     verb!("sketch":"outline", "poly", [], curve_names![
         must("path", SIDES, Old::Own, "its corners in order; a side that is no straight line is a table with its kind first"),
     ], NONE, &[], "a closed outline of lines, arcs and curves", "sketch:outline { path = {{0, 0}, {20, 0}, {\"arc\", to = {20, 10}, center = {20, 5}, turn = \"left\"}, {0, 10}} }"),
@@ -481,6 +483,8 @@ pub(crate) const VERBS: &[Verb] = &[
         may("source", Word(&[("keep", "keep"), ("aux", "aux")]), Old::As("source"), "what it was made from stays, or becomes auxiliary"),
         may("lines", Many(&Whole), Old::As("line"), "beside these lines; all when left out"),
         may("circles", Many(&Whole), Old::As("circle"), "beside these circles"),
+        may("of", Word(&[("face", "face")]), Old::As("of"), "the outline of the face the sketch lies on"),
+        may("face", Whole, Old::As("face"), "which face, when several lie in the plane of the sketch"),
         found("made", Raw, Old::Rest("as"), "what was found (the program writes it)"),
         IN_SKETCH,
     ], NONE, &[], "the lines beside drawn ones", "sketch:offset { distance = 2, side = \"out\" }"),

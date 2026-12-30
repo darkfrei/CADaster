@@ -1,4 +1,4 @@
-CADaster 0.0.127   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.128   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
@@ -39,6 +39,36 @@ I WANT TO ...                          -> READ
   write a project as code, parameters  -> New in 0.0.99 (CADaster Code)
   watch a lesson, record a video      -> New in 0.0.105 (a show)
   pictures of parts, an atlas          -> guides\pictures.md ; New in 0.0.96 (pictures)
+
+New in 0.0.128: drawing by construction: a tool on a face, the middle by Ctrl+Shift, parallels to an edge, the polygon
+  Tool on a face   Click a flat face, then press a tool of the sketch (Line, Rectangle, Circle, Polygon, Spline,
+                   Parallel, Square, At angle, Mark, the touching lines, Offset, Text, Curves, Helper lines), by its
+                   button or its key: the sketch is made on that face (as by "Sketch on it": it adds to the part) and
+                   the tool draws in it. One press, one step of Undo takes the sketch back. A round face, several
+                   faces, a whole part selected, or a sketch that is open: as before.
+  The view         sketch.look_at_new on (as before): a new sketch turns the view to look straight at it. off: the
+                   view stays, and you draw in the view from a corner; Look at turns it.
+  Ctrl+Shift       While a tool of the sketch asks for a point: the MIDDLE of what is under the mouse. A straight
+                   edge or line: its middle. A round edge, a circle, an arc: its centre. A flat face: the middle of
+                   the box of its outline (of a disc: its centre). The word beside the mouse says what it is
+                   ("middle of edge 7", "centre of circle 0", "middle of the face", ", projected" when the thing
+                   lies off the plane of the sketch). Nothing under the mouse: a click does nothing.
+  As a command     line from middle of edge 7 to centre of edge 12      circle at middle of face 2 radius 3
+                   rect from middle of line 0 to centre of circle 1     ... edge 7 "Part.2" (another part)
+                   The log keeps the two numbers.
+  Parallel to an   Take Parallel, click a straight edge of a body, move the mouse to the side: the distance goes in
+  edge             whole millimetres and the word says it ("4 mm from edge 7"). Click, or drag from the edge and let
+                   go, or type the distance and press Enter. A point that is caught is gone through. Square and At
+                   angle take an edge too. For the next edge press Parallel again.
+  Outline of the   With a sketch on a face open: Offset, the tab Face outline, distance, inwards or outwards. With
+  face             nothing drawn yet Offset opens on that tab. Holes of the face are not taken.
+                   offset distance 2 of face          offset distance 2 of face side out
+  Polygon          A button of its own in both ribbons. Tabs at the right: Flats (the circle that touches the sides),
+                   Corners (the circle through the corners, typed as a circle is: diameter or radius), Side (the
+                   length of one side). Click the centre, then drag or click: a middle of a side (Flats) or a corner.
+                   Size and turn go in steps with the mouse; Tab gives fields for the size, the turn and the number
+                   of vertices. The way stays for the next polygon.
+                   ngon sides 3 across 9.6    ngon sides 5 corners 40    ngon sides 6 side 12
 
 New in 0.0.127: a vase of two spirals: only the level crease is rounded, and the scissors take a rounding away
   Rings      counter_round 3 (the field "Crease radius" of the vase) now rounds only the LEVEL rings where the two

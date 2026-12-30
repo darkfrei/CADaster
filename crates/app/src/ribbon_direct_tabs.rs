@@ -114,6 +114,7 @@ pub(crate) fn modeling(o: &mut Vec<Entry>) {
     let hp = ic("draw.helper_point", "sketch.point");
     soon(o, t, g, "Helper point", hp, "an auxiliary point", Icon);
     with_menu(o, vec![soon_line("Point", hp, "an auxiliary point"), soon_line("Middle of a line", hp, "an auxiliary point in the middle of a line"), soon_line("Centre of a circle", hp, "an auxiliary point at the centre of a circle")]);
+    ui_as(o, t, g, "sketch.polygon", "Polygon", Icon);
     // Modify 2D
     let g = "Modify 2D";
     soon(o, t, g, "Move/Stretch", ic("mod2d.move", "sketch.move"), "drag lines of the active sketch; the lines at their ends follow", Large);

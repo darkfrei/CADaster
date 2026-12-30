@@ -63,7 +63,7 @@ pub(crate) fn register(r: &mut Registry) {
         "click the center, then a point of the rim; or two or three points of the circle (the tabs at the right); the size can be typed")
         .lit(|a: &App| a.tool == Tool::Circle));
     r.add(Action::new("sketch.polygon", "Polygon", "sketch.polygon", 'y',
-        "click the center, then a corner; or type the size across the flat sides and press Enter")
+        "a regular polygon: click the centre, then drag or click; the size across the flats, across the corners or by a side (the tabs at the right), sides and turn can be typed")
         .lit(|a: &App| a.tool == Tool::Hex));
     r.add(Action::new("sketch.spline", "Spline", "draw.spline", crate::curve_tool::SPLINE_KEY,
         "a smooth curve: click its points; the first point again closes it, Enter ends it open; Space instead of the click on the end of a line goes on from it without a corner (setting keys.smooth_end). Ellipse, parabola and conic: the corner of the button, or the command")

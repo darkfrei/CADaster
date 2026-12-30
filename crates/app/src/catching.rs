@@ -11,6 +11,7 @@
 //   4  A HOLD, a way that starts in the last point       tangent to the arc before, level, upright. Where it runs over a line near by: exactly there
 //   5  THE STEP of whole millimetres
 //
+// WITH CTRL AND SHIFT none of this counts either: the point is the middle of the thing under the mouse (middle.rs).
 // NOTHING of it counts while the key of mouse.no_snap_while_held is down (Shift), and none while a number is typed for the piece: the point is
 // where the mouse is, and the numbers are as they were typed. With the switch Snap off the point is rounded to sketch.free_round_mm.
 use crate::app::{dist, App, Sel, Tool};
@@ -278,6 +279,10 @@ impl App {
 
     /// the point of the sketch under the mouse and what it caught (the order: the head of this file). None: the plane is seen from its edge
     pub(crate) fn catch(&self, sx: f64, sy: f64) -> Option<(P, Caught)> {
+        // Ctrl and Shift: the middle of what is under the mouse, or nothing (middle.rs)
+        if self.middle_held() {
+            return self.middle_under(sx, sy).map(|m| (m.at, m.what));
+        }
         let raw = self.on_sketch(sx, sy)?;
         if self.hold || self.draw_typed() {
             return Some((raw.map(crate::drawing::clean), Caught::Free));

@@ -2,6 +2,40 @@
 
 All notable changes to CADaster, newest version first. Russian version: [CHANGELOG.ru.md](CHANGELOG.ru.md).
 
+## 0.0.128
+
+Drawing by construction. The owner: "try not to type coordinates: only geometric construction: a line parallel to an edge, offsets,
+the middle of an edge or a circle (caught at the middle of what the mouse is over with Ctrl+Shift held). If a face is selected and I
+press any tool of the sketch, the sketch is made on that face without clicks between", and: "the regular polygon has three ways to
+give its size, and the number of vertices."
+
+### Added
+- **A tool of the sketch pressed with one flat face selected begins the sketch on that face** and draws in it; one Undo takes the
+  sketch back. A round face, several faces, a whole part, or an open sketch: as before.
+- **Ctrl+Shift takes the middle** while a tool asks for a point: the middle of a straight edge or line, the centre of a round edge,
+  a circle or an arc, the middle of a flat face. The word beside the mouse says which.
+- Points of the drawing commands may be written by a thing: `middle of edge 7`, `centre of edge 12`, `middle of line 3`,
+  `centre of circle 2`, `middle of face 2`, with a row for another part. The log keeps the numbers.
+- **Parallel, Square and At angle take a straight edge of a body.** A parallel to an edge is dragged in whole millimetres
+  ("4 mm from edge 4") or typed.
+- Offset takes the outer outline of the face the sketch lies on: the tab Face outline, `offset distance <mm> of face [side in|out]`.
+- **Polygon is a tool of both ribbons** with three ways of its size: Flats, Corners, Side; the fields are size, turn and vertices.
+  `ngon sides <n> across <mm> | corners <mm> | side <mm>`.
+- Setting `sketch.look_at_new on|off`: does a new sketch turn the view to look straight at it (starts at on, as before).
+
+### Changed
+- In the way Flats the mouse holds the middle of a side of the polygon, not a corner. The field "Sides" is called "Vertices".
+- An edge of a body wins over a line of the origin that lies along it.
+- While Ctrl+Shift is held the X/Y readout beside the mouse is hidden (the word stood over it).
+
+### Known
+- Crossings of two lines, arcs, circles or helper lines of the open sketch were caught before this version already; edges of
+  bodies and other sketches give no crossings.
+- The tool Parallel keeps its edge: for the next edge press Esc and Parallel again.
+- On some Windows settings Ctrl+Shift changes the keyboard layout. Not seen in a Windows window by us: say if it does.
+- Seen in a real window: a tool on a face, a parallel by clicks, the middle of a face, a polygon by fields. Not seen there: the
+  outline of a face, a typed or dragged distance of a parallel, Square and At angle on an edge.
+
 ## 0.0.127
 
 A vase of two spirals: only the level crease is rounded, and the scissors take a rounding away. The owner on 0.0.120: "I asked to take

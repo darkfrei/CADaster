@@ -1364,6 +1364,12 @@ Lines of a `.cadaster-part` file that are new: `sketch origin .. x_axis .. y_axi
 Keys: a letter with Ctrl held does nothing but: Ctrl with the key of Undo (takes back), Ctrl+C, Ctrl+V; Ctrl+Y and Ctrl+Shift with the key
 of Undo say "there is no redo yet".
 
+## Changed in 0.0.125 (toy bricks that print without supports, as generators with a form)
+
+No new command words, settings or keys. Two generators in `examples/generators/toy-bricks/`:
+`cadaster --open bricks-star.cdc --param what="plate 2x4" --param overlap=0.1 --run "stepall file plate.step"`,
+`--param gauge="base and three tiles"` for the gauge.
+
 ## Changed in 0.0.124 (the pictures of the tools, easier to read)
 
 No new command words, settings or keys. Thirty-eight built-in pictures are drawn anew (docs/icons-style.md); `icons dump`,

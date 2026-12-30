@@ -2,6 +2,23 @@
 
 All notable changes to CADaster, newest version first. Russian version: [CHANGELOG.ru.md](CHANGELOG.ru.md).
 
+## 0.0.125
+
+Toy bricks that print without supports, as generators with a form. The owner: "You can add my bricks, the ones optimised for printing
+and for the least overhang."
+
+### Added
+- **`examples/generators/toy-bricks/`**: `bricks-star.cdc` and `bricks-folded.cdc`, plates, tiles and bricks of a toy brick system of
+  pitch 16 mm in two forms of the underside, for a 0.4 mm nozzle (walls of two lines, roofs at 45 degrees, nothing that bridges).
+  Their parameters are a form: `what`, `overlap` (0.05 to 0.15), `marks`, `tie`, `gauge`.
+- `gauge = "base and three tiles"`: a base and three tiles of overlap 0.05, 0.10 and 0.15 with 1, 2 and 3 notches in one run.
+- README in English and Russian. All 8 parts at three overlaps in both forms (72 runs) are one valid solid each, checked by another
+  geometry kernel.
+
+### Known
+- **Nothing of it has been printed yet.** The sizes are proposals; print the gauge first.
+- A plate 4 x 4 takes about three minutes on a slow machine.
+
 ## 0.0.124
 
 The pictures of the tools, easier to read. The owner drew how the menu of a face should look; the pictures follow his rules.

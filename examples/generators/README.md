@@ -17,6 +17,15 @@ closed track round two wheels. Prints without supports.
 
 ![a track round two wheels](tracks/track.png)
 
+## Toy bricks that print without supports
+
+[toy-bricks/](toy-bricks/README.md): plates, tiles and bricks of a toy brick system of pitch 16 mm, in two forms of
+the underside ("star" and "folded"), made for a 0.4 mm nozzle: walls of two lines, roofs at 45 degrees, nothing that
+bridges. One run makes a gauge of a base and three tiles to find the fit. Nothing of it has been printed yet: print
+the gauge first.
+
+![a brick 2 x 4 of the form star from below](toy-bricks/star-below.png)
+
 ## Smaller ones
 
 They lie in [../code/](../code/) and are good first reading for writing a generator of your own.

@@ -1,4 +1,4 @@
-CADaster 0.0.124   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.125   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
@@ -39,6 +39,16 @@ I WANT TO ...                          -> READ
   write a project as code, parameters  -> New in 0.0.99 (CADaster Code)
   watch a lesson, record a video      -> New in 0.0.105 (a show)
   pictures of parts, an atlas          -> guides\pictures.md ; New in 0.0.96 (pictures)
+
+New in 0.0.125: toy bricks that print without supports, as generators with a form
+  Where      examples\generators\toy-bricks: bricks-star.cdc and bricks-folded.cdc, with a README in two languages.
+             File > Open one of them (or drop it onto the window): the form of its parameters appears.
+  What       Plates, tiles and bricks of a toy brick system of pitch 16 mm in two forms of the underside, made for a
+             0.4 mm nozzle: walls of two lines, roofs at 45 degrees, nothing that bridges, straight walls that grip a
+             stud. The form: what (a list of the parts), overlap (0.05 to 0.15), marks (notches 0 to 3), tie (folded
+             form), gauge. gauge = "base and three tiles" makes a base and three tiles of overlap 0.05, 0.10 and
+             0.15 with one, two and three notches in ONE run, flat side down, ready for Save STL.
+  Honest     Nothing of it has been printed yet: the sizes are proposals checked by geometry. Print the gauge first.
 
 New in 0.0.124: the pictures of the tools, easier to read
   Pictures   Thirty-eight pictures are drawn anew by one rule: one idea per picture; the body is a blue cube with a

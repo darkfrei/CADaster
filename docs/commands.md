@@ -1364,6 +1364,15 @@ Lines of a `.cadaster-part` file that are new: `sketch origin .. x_axis .. y_axi
 Keys: a letter with Ctrl held does nothing but: Ctrl with the key of Undo (takes back), Ctrl+C, Ctrl+V; Ctrl+Y and Ctrl+Shift with the key
 of Undo say "there is no redo yet".
 
+## Changed in 0.0.132 (the scissors measure what they cut)
+
+No new word. `delete face ...` as before, with new answers:
+- `... face 111 (cylinder) went with it: another piece of the same surface`: a wall the file holds in pieces is cut whole.
+- `delete face: refused: ... the part would be 118 mm long in one direction where it is 20 now: the faces beside it (face 3 (cone),
+  face 4 (cone)) would have to grow far outside of it. The part stays as it was`: what a cut made is measured before it is kept.
+  Example: `circle at 0 0 radius 10; extrude height 100; chamfer size 1 edge 0; chamfer size 1 edge 1; delete face 2`.
+- The limits are entries of the number table: `relative.result_check.defeature_longer` (1.5), `defeature_heavier` (1.3).
+
 ## Changed in 0.0.131 (a lesson plays right in every window)
 
 In a show a thing is named, not counted in pixels. The same names work typed: `click`, `hover`, `where`.

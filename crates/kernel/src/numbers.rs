@@ -1447,6 +1447,8 @@ table! {
             defeature_band = 0.001, "defeature_words:band";
             defeature_gone = 0.6, "defeature_words:gone";
             defeature_gone_2 = 4.5, "defeature_words:gone";
+            defeature_heavier = 1.3, "defeature_guard:runs_away (a cut that makes the body so many times as heavy, and longer too, is refused)";
+            defeature_longer = 1.5, "defeature_guard:runs_away (a cut that makes a side of its box so many times as long, and heavier too, is refused)";
             defeature_proved = 1e-06, "defeature:proved, defeature_move:closed";
             defeature_proved_2 = 2.0, "defeature:proved, defeature_move:closed";
             exchange_combined_near = 1e-09, "stepin:combined_near, stepin:combined_well, stepin:sound";
@@ -1747,7 +1749,9 @@ table! {
             chamfer_beyond = 4000.0, "chamfer_edges:beyond";
             chamfer_volume = 48.0, "chamfer_edges:volume";
             defeature_any_tips = 12.0, "defeature_ledge:any_tips";
+            defeature_guard = 8.0, "defeature_guard:way (so many deleted faces are looked at, the largest ones)";
             defeature_most = 40.0, "const MOST";
+            defeature_places = 3.0, "defeature_guard:way (places looked at on each of them)";
             defeature_new = 1000.0, "defeature:new";
             defeature_of_edge = 40.0, "defeature_way:of_edge";
             fillet_volume = 48.0, "fillet_general_room:volume";

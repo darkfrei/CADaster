@@ -34,6 +34,8 @@ use crate::space;
 mod ledge;
 #[path = "defeature_hint.rs"]
 mod hint;
+#[path = "defeature_guard.rs"]
+mod guard;
 
 /// what went with one connected group of the chosen faces
 #[derive(Clone, Debug, PartialEq)]
@@ -84,9 +86,9 @@ pub fn delete_faces(body: &Body, faces: &[FaceId]) -> Result<Deleted, Stop> {
                 continue;
             }
             let old = |k: usize| if let Source::Old(o) = now.faces[k] { FaceId(o) } else { FaceId(k as u32) };
-            match one_group_or_ledge(&now.body, &ids) {
+            match one_group_guarded(&now.body, &ids) {
                 Ok(made) => {
-                    let group = DeletedGroup { faces: g.iter().map(|f| FaceId(*f as u32)).collect(), swallowed: made.swallowed.iter().map(|k| old(*k)).collect(), volume: made.volume, what: made.what, now: made.now };
+                    let group = DeletedGroup { faces: g.iter().map(|f| FaceId(*f as u32)).collect(), swallowed: made.swallowed.iter().map(|k| old(*k)).collect(), volume: made.volume, what: made.what, now: guard::with_words(body, &made.with.iter().map(|(k, w)| (old(*k).0 as usize, *w)).collect::<Vec<_>>(), made.now) };
                     now = after(&now, made.change);
                     done.push(group);
                 }
@@ -100,7 +102,7 @@ pub fn delete_faces(body: &Body, faces: &[FaceId]) -> Result<Deleted, Stop> {
             let Some((mut e, g)) = first else { return Err(cannot("the faces cannot be deleted")) };
             // (the numbers in the words are those of the body as it was given)
             if !done.is_empty() {
-                if let Err(x) = one_group_or_ledge(body, &g) {
+                if let Err(x) = one_group_guarded(body, &g) {
                     e = x;
                 }
             }
@@ -108,6 +110,10 @@ pub fn delete_faces(body: &Body, faces: &[FaceId]) -> Result<Deleted, Stop> {
             return Err(e);
         }
         open = left;
+    }
+    // (each group was measured against the body before it: all together once more)
+    if done.len() > 1 {
+        guard::runs_away(body, &now.body, done.iter().map(|g| g.volume).sum()).map_err(|f| guard::told(&Around::new(body), &chosen.iter().copied().collect::<Vec<_>>(), &f))?;
     }
     done.sort_by_key(|g| g.faces[0]);
     Ok(Deleted { change: now, groups: done })
@@ -196,6 +202,31 @@ pub(crate) fn edge_convex(at: &Around, e: EdgeId) -> Option<bool> {
     (s.abs() > num!(angle.sharp_edge.defeature_edge_convex)).then_some(s > 0.0)
 }
 
+/// A group of faces, measured (defeature_guard.rs) before it is kept. The other pieces of a split surface go with a piece of it, and so does a face
+/// that would be left without any width
+fn one_group_guarded(b: &Body, gone: &[usize]) -> Result<Closed, Stop> {
+    let at = Around::new(b);
+    let pieces = guard::pieces(&at, gone);
+    let named = |e: Stop| Stop { refusal: e.refusal, text: format!("{} cannot be deleted: {}", crate::defeature_words::gone(&at, gone), e.text) };
+    let tried = |with: &[(usize, guard::With)]| -> Result<Closed, (Stop, guard::Fault)> {
+        let all: Vec<usize> = gone.iter().copied().chain(with.iter().map(|x| x.0)).collect();
+        let mut made = one_group_or_ledge(b, &all).map_err(|e| (e, guard::Fault::Refused))?;
+        let all: Vec<usize> = all.into_iter().chain(made.with.iter().map(|x| x.0)).collect();
+        guard::measured(&at, &all, &made.swallowed, &made.change, made.volume).map_err(|f| (named(guard::told(&at, &all, &f)), f))?;
+        made.with.splice(0..0, with.iter().copied());
+        Ok(made)
+    };
+    let all: Vec<(usize, guard::With)> = pieces.iter().map(|f| (*f, guard::With::Piece)).collect();
+    if all.is_empty() {
+        return tried(&[]).map_err(|e| e.0);
+    }
+    // (a piece alone: its other pieces would only fill its place)
+    if guard::one_wall(b, gone) {
+        return tried(&all).map_err(|e| e.0);
+    }
+    tried(&[]).or_else(|e| tried(&all).map_err(|f| if e.1 == guard::Fault::Stays { f.0 } else { e.0 }))
+}
+
 /// A group of faces: a ledge between two rows of faces is walked along (defeature_ledge.rs), all else is searched. What the walk says about a ledge that
 /// cannot go is better than what the search says
 fn one_group_or_ledge(b: &Body, gone: &[usize]) -> Result<Closed, Stop> {
@@ -205,7 +236,7 @@ fn one_group_or_ledge(b: &Body, gone: &[usize]) -> Result<Closed, Stop> {
             Some(Ok(x)) => Some(x),
             _ => ledge::any_tips(&g),
         });
-        made.map(|(change, volume)| Closed { now: crate::defeature_words::stays(&at, gone, &change), change, swallowed: Vec::new(), volume, what: crate::defeature_words::gone(&at, gone) }).ok_or(e)
+        made.map(|(change, volume)| Closed { now: crate::defeature_words::stays(&at, gone, &change), change, swallowed: Vec::new(), with: Vec::new(), volume, what: crate::defeature_words::gone(&at, gone) }).ok_or(e)
     })
 }
 
@@ -221,7 +252,7 @@ fn one_group_first(b: &Body, gone: &[usize]) -> Result<Closed, Stop> {
     let told = match ledge::close(&g, &mut why) {
         Some(Ok((change, volume))) => {
             let now = crate::defeature_words::stays(&at, gone, &change);
-            return Ok(Closed { change, swallowed: Vec::new(), volume, what: crate::defeature_words::gone(&at, gone), now });
+            return Ok(Closed { change, swallowed: Vec::new(), with: Vec::new(), volume, what: crate::defeature_words::gone(&at, gone), now });
         }
         Some(Err(l)) => l.text,
         None => String::new(),
@@ -247,6 +278,8 @@ pub fn ledge_band(body: &Body, faces: &[FaceId]) -> Vec<FaceId> {
 struct Closed {
     change: Change,
     swallowed: Vec<usize>,
+    /// faces that went with the chosen ones, and why (defeature_guard.rs)
+    with: Vec<(usize, guard::With)>,
     volume: f64,
     what: String,
     now: String,
@@ -286,10 +319,20 @@ fn one_group(b: &Body, gone: &[usize]) -> Result<Closed, Stop> {
         if all.len() >= b.faces.len() {
             continue;
         }
-        match Gap::new(&at, &all).and_then(|g| g.close(rule)) {
+        let mut shrunk = None;
+        match Gap::new(&at, &all).and_then(|g| g.close(rule).inspect_err(|_| shrunk = g.shrunk.get())) {
+            Err(e) if shrunk.is_some_and(|k| !all.contains(&k)) => {
+                // (it is no face any more: it goes too, and the rest closes without it)
+                let with = shrunk.into_iter().map(|k| (k, guard::With::Shrunk)).collect::<Vec<_>>();
+                let more: Vec<usize> = gone.iter().copied().chain(shrunk).collect();
+                match one_group(b, &more) {
+                    Ok(made) if made.with.is_empty() => return Ok(Closed { with, what, ..made }),
+                    _ => keep(e, &mut why),
+                }
+            }
             Ok((change, volume)) => {
                 let now = crate::defeature_words::stays(&at, &all, &change);
-                return Ok(Closed { change, swallowed: more, volume, what, now });
+                return Ok(Closed { change, swallowed: more, with: Vec::new(), volume, what, now });
             }
             Err(e) => keep(e, &mut why),
         }
@@ -427,6 +470,8 @@ struct Gap<'a> {
     corners: Vec<(usize, usize, VertexId)>,
     /// outlines (face, number) that do not touch the gap but are laid anew all the same: an old corner beside it moves (defeature_ledge.rs)
     opened: Vec<(usize, usize)>,
+    /// a face that had no width left in a result that was looked at (defeature_guard.rs)
+    shrunk: Rc<std::cell::Cell<Option<usize>>>,
 }
 
 struct Pairing {
@@ -460,7 +505,7 @@ impl<'a> Gap<'a> {
         if round.is_empty() {
             return Err(stop(Refusal::Empty, "nothing lies round these faces"));
         }
-        let mut g = Gap { at, b, gone, list: list.to_vec(), size, rep: Vec::new(), class: HashMap::new(), bare: Vec::new(), first: State { uses: Vec::new(), next: Vec::new(), ends: Vec::new(), ways: Vec::new(), points: Vec::new() }, near: usize::MAX, corners: Vec::new(), opened: Vec::new() };
+        let mut g = Gap { at, b, gone, list: list.to_vec(), size, rep: Vec::new(), class: HashMap::new(), bare: Vec::new(), first: State { uses: Vec::new(), next: Vec::new(), ends: Vec::new(), ways: Vec::new(), points: Vec::new() }, near: usize::MAX, corners: Vec::new(), opened: Vec::new(), shrunk: Rc::default() };
         for &f in &round {
             g.class_of(f);
         }
@@ -588,7 +633,7 @@ impl<'a> Gap<'a> {
         let mut why: Option<Stop> = None;
         let mut budget = 1500;
         // faces that do not lie round the gap, met by what grows
-        let mut me = Gap { at: self.at, b: self.b, gone: self.gone.clone(), list: self.list.clone(), size: self.size, rep: self.rep.clone(), class: self.class.clone(), bare: self.bare.clone(), first: self.first.clone(), near: self.rep.len(), corners: self.corners.clone(), opened: self.opened.clone() };
+        let mut me = Gap { at: self.at, b: self.b, gone: self.gone.clone(), list: self.list.clone(), size: self.size, rep: self.rep.clone(), class: self.class.clone(), bare: self.bare.clone(), first: self.first.clone(), near: self.rep.len(), corners: self.corners.clone(), opened: self.opened.clone(), shrunk: self.shrunk.clone() };
         if rule.far && !(me.first.ends.is_empty() && me.corners.is_empty()) {
             for f in 0..self.b.faces.len() {
                 if !me.gone[f] && !me.class.contains_key(&f) && grows(&self.b.faces[f].surface) {
@@ -1333,6 +1378,10 @@ impl<'a> Gap<'a> {
         let r = &c.body;
         let bad = |t: &str| touching(format!("the faces round it do not close to a sound body ({t})"));
         r.check_quick().map_err(|_| bad("their edges do not pair"))?;
+        if let Some(f) = guard::shrunk(&c) {
+            self.shrunk.set(Some(f));
+            return Err(touching(format!("{} would shrink to nothing: select it too", words(self.b, f))));
+        }
         let kept: HashMap<usize, usize> = c.faces.iter().enumerate().filter_map(|(i, s)| if let Source::Old(o) = s { Some((*o as usize, i)) } else { None }).collect();
         // what changed: the faces round the gap and those that got something new
         let news: Vec<FaceId> = (0..r.faces.len()).filter(|i| {

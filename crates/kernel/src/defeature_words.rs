@@ -15,7 +15,7 @@ pub(crate) fn band(at: &Around, f: usize) -> Option<(bool, f64)> {
     // the borders: the neighbour, a point, both normals there, the length and whether it is an outer edge
     let mut sides: Vec<(usize, Vec3, Vec3, Vec3, f64, Option<bool>)> = Vec::new();
     for &(e, back) in loops_of(face).flatten() {
-        let Some(g) = at.uses[e.0 as usize][usize::from(!back)].map(|g| g.0 as usize).filter(|g| *g != f) else { continue };
+        let Some(g) = at.uses[e.0 as usize][usize::from(!back)].map(|g| g.0 as usize).filter(|g| *g != f && !crate::defeature_way::one_surface(face, &b.faces[*g], 1.0)) else { continue };
         let ps = b.edge_curve(e)?.samples(8);
         let p = ps[ps.len() / 2];
         let long = ps.windows(2).map(|w| len3(sub3(w[1], w[0]))).sum();

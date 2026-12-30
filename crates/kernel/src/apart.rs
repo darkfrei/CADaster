@@ -366,6 +366,11 @@ pub fn extent(b: &Body) -> Result<([Vec3; 2], f64), String> {
                     let mut far = p;
                     far[k] += sign * 20.0 * size;
                     let Some(q) = w.to(far, p) else { break };
+                    // (no place lies farther out than both chords beyond the triangles: past the tip of a cone a foot may be found on
+                    // the surface that is not on the face)
+                    if high(q) > top + 2.0 * chord {
+                        break;
+                    }
                     let step = len3(sub3(p, q));
                     if high(q) > high(p) - num!(iterate.residual.boolean) {
                         p = q;

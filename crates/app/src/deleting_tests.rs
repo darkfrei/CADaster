@@ -439,3 +439,38 @@ fn all_ledges_of_a_hull_in_one_step_and_walls_that_never_meet() {
     let mut a = app(&slabs([15.0, 20.0, 15.0, 20.0], &[(5.0, [0.0; 4]), (5.0, [0.5; 4])]));
     no(&mut a, "delete face near 0 -13.9 10", "run beside each other, 0.498 apart");
 }
+
+/// what a cut made is measured before it is kept: a body that runs away and a cut that takes nothing are no answers
+#[test]
+fn a_wrong_cut_changes_nothing_and_says_what_it_would_be() {
+    let mut a = app("circle at 0 0 radius 10; extrude height 100; chamfer size 1 edge 0; chamfer size 1 edge 1");
+    let v = vol(&a);
+    no(&mut a, "delete face 2", "the part would be 118 mm long in one direction where it is 20 now");
+    assert!(a.note.contains("The part stays as it was"), "{}", a.note);
+    holds(&a, v);
+    // one chamfer alone is cut as before
+    let cone = |a: &App| a.project.part_doc().part.as_ref().unwrap().solid.faces.iter().position(|f| matches!(f.surface, cadaster_kernel::Surface::Cone { .. })).unwrap();
+    let f = cone(&a);
+    ok(&mut a, &format!("delete face {f}"));
+    assert!(a.note.contains("sharp again"), "{}", a.note);
+    assert!(vol(&a) > v, "{}", vol(&a));
+}
+
+/// a wall that a file holds in pieces is one wall for a person: one piece is named, all go, and the answer says so
+#[test]
+fn a_piece_of_a_split_wall_takes_the_others_with_it() {
+    // (as files of other programs have it: written by the kernel and read back)
+    let p = |k: f64| { let a = k * 2.0 * PI / 3.0; [20.0 + 4.0 * a.cos(), 15.0 + 4.0 * a.sin()] };
+    let to = |k: f64| cadaster_kernel::Side::Arc { to: p(k), center: [20.0, 15.0], ccw: true };
+    let hole = cadaster_kernel::Outline::Bent { start: p(0.0), sides: vec![to(1.0), to(2.0), cadaster_kernel::Side::Arc { to: p(0.0), center: [20.0, 15.0], ccw: true }] };
+    let b = cadaster_kernel::prism(&cadaster_kernel::Outline::Path(vec![[0.0, 0.0], [40.0, 0.0], [40.0, 30.0], [0.0, 30.0]]), &[hole], 10.0).unwrap();
+    let file = std::env::temp_dir().join(format!("cut2-{}.step", std::process::id()));
+    std::fs::write(&file, cadaster_kernel::write_step(std::slice::from_ref(&b), "x", 1e-7)).unwrap();
+    let mut a = App::new(Settings::defaults());
+    ok(&mut a, &format!("step.open file \"{}\" name P", file.display()));
+    let _ = std::fs::remove_file(&file);
+    holds(&a, 12000.0 - PI * 160.0);
+    ok(&mut a, "delete face near 24 15 5");
+    assert!(a.note.contains("2 more pieces of the same surface went with it"), "{}", a.note);
+    holds(&a, 12000.0);
+}

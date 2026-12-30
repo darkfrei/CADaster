@@ -271,7 +271,7 @@ fn close_one(g: &Gap, why: &mut Option<Stop>) -> Option<Result<Found, Lost>> {
 
 impl<'a> Gap<'a> {
     fn copy(&self) -> Gap<'a> {
-        Gap { at: self.at, b: self.b, gone: self.gone.clone(), list: self.list.clone(), size: self.size, rep: self.rep.clone(), class: self.class.clone(), bare: self.bare.clone(), first: self.first.clone(), near: self.near, corners: self.corners.clone(), opened: self.opened.clone() }
+        Gap { at: self.at, b: self.b, gone: self.gone.clone(), list: self.list.clone(), size: self.size, rep: self.rep.clone(), class: self.class.clone(), bare: self.bare.clone(), first: self.first.clone(), near: self.near, corners: self.corners.clone(), opened: self.opened.clone(), shrunk: self.shrunk.clone() }
     }
 
     /// Lets go of an old corner beside the gap where three faces meet besides the deleted one: two that border the gap, and one between them. Its two

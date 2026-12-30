@@ -59,7 +59,7 @@ pub(super) fn instead(b: &Body, gone: &[usize]) -> String {
         if set.len() > int!(steps.retries.defeature_most, usize) || 2 * set.len() > b.faces.len() + 2 || tried.contains(&set) {
             continue;
         }
-        if one_group_first(b, &set).is_ok() {
+        if one_group_first(b, &set).is_ok_and(|c| c.with.is_empty() && guard::measured(&at, &set, &c.swallowed, &c.change, c.volume).is_ok()) {
             return format!(". What can be deleted: {} together ({})", list(&set), crate::defeature_words::gone(&at, &set));
         }
         tried.push(set);

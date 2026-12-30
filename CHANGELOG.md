@@ -2,6 +2,36 @@
 
 All notable changes to CADaster, newest version first. Russian version: [CHANGELOG.ru.md](CHANGELOG.ru.md).
 
+## 0.0.132
+
+The scissors measure what they cut. The owner: "check on all STEP parts that every face can be cut with the scissors": the survey
+of 0.0.121 (9075 faces on 351 parts) found 44 cuts that were accepted but wrong and 27 faces whose cut made the body run away.
+
+### Mended
+- **`delete face` on one piece of a wall that a file holds in several pieces cuts the whole wall** (the halves of a hole, of a
+  countersink, of a chamfer, pieces of a tooth flank). Before, the other pieces grew back over the gap, the shape stayed as it was
+  and the answer said "deleted". The answer names what went with it: "face 111 (cylinder) went with it: another piece of the same
+  surface".
+- A flank of a groove whose other flank would have no width left: the other flank goes too, and the answer says so.
+- `measure box` of a body with a cone up to its tip could be hundreds of times too large; it is right now.
+
+### Added
+- **What a cut made is measured before it is kept.** The place of the deleted faces must be free; where material was, the part must
+  not get bigger, and the other way round; the faces that do not touch the place stay what they were; and no side of the part may
+  get half as long again while the part also gets a third heavier. When it is not so the line is refused with what was measured and
+  nothing is changed: "the part would be 118 mm long in one direction where it is 20 now: the faces beside it would have to grow far
+  outside of it. The part stays as it was".
+
+### Known
+- All 3626 cuts that the survey saw accepted were run again: of the 3491 right ones none is refused (2 cut the whole countersink
+  now where one half was cut, and say so); all 88 runaways are refused; of the 47 wrong ones 41 cut right and 6 are refused.
+- "Only the chosen faces go" has two exceptions now, both named in the answer: the other pieces of the same surface, and a face
+  that would be left without width.
+- A blunt cone whose tip lies far away is refused as a runaway although its shape closes.
+- A project of an older version with a `delete face` line that ran away, or that took nothing, refuses that line or cuts now.
+- NOT in this version: the cuts that are refused although the gap closes (one chamfer or one fillet out of a chain is the
+  commonest); that is the second part of this work. `move face` has no such measure.
+
 ## 0.0.131
 
 A lesson plays right in every window. The owner on lesson 2.42: "it played wrongly! I think my window is 1600 by 1200", and: "why

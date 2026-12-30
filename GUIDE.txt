@@ -1,4 +1,4 @@
-CADaster 0.0.131   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.132   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
@@ -39,6 +39,18 @@ I WANT TO ...                          -> READ
   write a project as code, parameters  -> New in 0.0.99 (CADaster Code)
   watch a lesson, record a video      -> New in 0.0.105 (a show)
   pictures of parts, an atlas          -> guides\pictures.md ; New in 0.0.96 (pictures)
+
+New in 0.0.132: the scissors measure what they cut
+  Delete face      What a cut made is measured before it is kept: the place of the deleted faces must be free, the faces
+                   that do not touch it stay what they were, and the part must not run away (no side half as long again
+                   while the part gets a third heavier). When it is not so, the line is refused with what was measured
+                   and the part stays as it was: "the part would be 118 mm long in one direction where it is 20 now".
+  Pieces of one    A wall that a file holds in several pieces (the halves of a hole, of a countersink, of a chamfer) is
+  wall             cut whole when one piece is deleted; the answer names what went with it: "face 111 (cylinder) went
+                   with it: another piece of the same surface". Before, the other piece grew back over the gap, nothing
+                   was removed and the answer said "deleted".
+  A pin with two   The two chamfers of a pin would meet only far outside of it: cut the chamfers first, or select more
+  chamfers         faces.
 
 New in 0.0.131: a lesson plays right in every window
   Names, not       A lesson names what it clicks, not where it lies: a button, a tab, a field or a line of the open panel

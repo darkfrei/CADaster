@@ -1,4 +1,4 @@
-CADaster 0.0.123   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.124   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
@@ -39,6 +39,16 @@ I WANT TO ...                          -> READ
   write a project as code, parameters  -> New in 0.0.99 (CADaster Code)
   watch a lesson, record a video      -> New in 0.0.105 (a show)
   pictures of parts, an atlas          -> guides\pictures.md ; New in 0.0.96 (pictures)
+
+New in 0.0.124: the pictures of the tools, easier to read
+  Pictures   Thirty-eight pictures are drawn anew by one rule: one idea per picture; the body is a blue cube with a
+             light fill; what the tool makes or acts on is orange and filled; taking away is red. They are the eight
+             of the menu of a face (Cut, Move, Pull, Sketch on it, Fillet, Chamfer, Measure, More) and thirty of the
+             ribbon and its menus (the planes XY, XZ, YZ, Shell, Revolve, Section, Fuse and Common, copies in a ring,
+             Instance, Unshare, the measures, ...). On a black and white printout Fillet and Chamfer differ by their
+             shape. The other pictures are as they were and follow by and by.
+  Your own   A file icons\icons-set.txt that you changed yourself is never overwritten: delete it to see the new
+             pictures. docs\icons-style.md says how a picture is drawn.
 
 New in 0.0.123: a part that was cut or changed and then mirrored is right, and the mirror measures itself
   The fault  A part with an applied cut, fuse or common, or with moved faces, that was mirrored afterwards came out

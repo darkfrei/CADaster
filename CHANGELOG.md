@@ -2,6 +2,20 @@
 
 All notable changes to CADaster, newest version first. Russian version: [CHANGELOG.ru.md](CHANGELOG.ru.md).
 
+## 0.0.124
+
+The pictures of the tools, easier to read. The owner drew how the menu of a face should look; the pictures follow his rules.
+
+### Changed
+- **Thirty-eight pictures are drawn anew**: one idea per picture, the body a blue cube with a light fill, what the tool makes or acts
+  on orange and filled, taking away red. The eight of the menu of a face (Cut, Move, Pull, Sketch on it, Fillet, Chamfer, Measure,
+  More) and thirty of the ribbon and its menus (the planes, Shell, Revolve, Section, Fuse, Common, copies in a ring, Instance,
+  Unshare, the measures and others). In black and white Fillet and Chamfer differ by shape.
+- `docs/icons-style.md` holds the rules of drawing; `tools/icons/README.txt` says how the set is rebuilt without losing pictures.
+
+### Known
+- The other pictures (about 200) are as they were. The ribbon button Blend still shows its old picture in one of the two sets.
+
 ## 0.0.123
 
 A part that was cut or changed and then mirrored is right, and the mirror measures itself.

@@ -1364,6 +1364,11 @@ Lines of a `.cadaster-part` file that are new: `sketch origin .. x_axis .. y_axi
 Keys: a letter with Ctrl held does nothing but: Ctrl with the key of Undo (takes back), Ctrl+C, Ctrl+V; Ctrl+Y and Ctrl+Shift with the key
 of Undo say "there is no redo yet".
 
+## Changed in 0.0.124 (the pictures of the tools, easier to read)
+
+No new command words, settings or keys. Thirty-eight built-in pictures are drawn anew (docs/icons-style.md); `icons dump`,
+`icons sheet` and `icons reload` work as before, and a file `icons\icons-set.txt` that was changed by hand is never overwritten.
+
 ## Changed in 0.0.123 (a part that was cut or changed and then mirrored is right)
 
 No new command words, settings or keys.

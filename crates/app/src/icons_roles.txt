@@ -73,7 +73,7 @@ tree.sketch_in_part.d b* b
 tree.sketch_in_part.e b b+
 tree.plane p+
 tree.instance b* b*^ b* a+
-tree.instance_mark a+
+tree.instance_mark a#
 tree.instance.a b* b* b* b b b b b b b b b a b b b b b
 tree.instance.c b+ b b b
 tree.instance.d b* b*^ b* b a
@@ -82,7 +82,7 @@ tree.copy b* b*^ b* a* a*^ a*
 tree.copy.b b+ b
 tree.copy.c b* b* b b b b+ b b
 tree.copy.d b+ b b a*
-tree.hidden d#
+tree.hidden d# d# d# d#
 tree.hidden.a d d d d
 tree.hidden.b d+ d
 tree.hidden.c d d d d d d d
@@ -91,11 +91,13 @@ tree.active.b a a+
 tree.active.c a+ a a a a
 tree.selected a
 tree.selected.d a+ a+
-tree.fixed a+ l l
+tree.fixed a#
+tree.fixed.a a+ l l
 tree.fixed.b a+ a
 tree.fixed.c a a a a+ a a
 tree.fixed.d a a a a+ a
-tree.joined b+ b+ a
+tree.joined b+ b+ a#
+tree.joined.a b+ b+ a
 tree.joined.d b b b b a
 tree.negative r* r* r* r* r
 tree.negative.c r+ r r r+ r r
@@ -162,7 +164,8 @@ edit.redo.a a a
 edit.redo.b a a
 edit.redo.c a a
 
-sketch.new s s a+
+sketch.new s# s# s# s# l+ l#
+sketch.new.b s s a+
 sketch.new.a s+ s s s
 sketch.select l+
 sketch.select.c l l l l+
@@ -194,7 +197,7 @@ sketch.aux d#
 sketch.aux.a p p p p
 sketch.aux.b p p p p
 sketch.aux.c p p p p p p p p
-helper.parallel s# d# d# d# d# a#
+helper.parallel s# a# a#
 helper.parallel.a s s p
 helper.parallel.b s p p p p
 helper.parallel.c s s s s
@@ -238,7 +241,9 @@ sketch.move.b s s s s s s a
 sketch.move.c s+ s s
 sketch.clear r+ r s
 sketch.edit b* b*^ b* a+
-sketch.on_face b* b*^ b* s+
+sketch.on_face b^ b+ b+ l l+ l#
+sketch.on_face.b b* b*^ b* b b
+sketch.on_face.c b* b*^ b* s+
 sketch.on_face.a b* b*^ b* s+
 sketch.add_on b* b*^ b* k
 sketch.add_on.b b* b* b b b
@@ -286,13 +291,20 @@ aids.grid.c p+ p p
 aids.snap r+
 aids.snap.b r+ r r
 aids.snap.c r+ r r r
-plane.xy d* d*^ d* p+
+plane.xy b^ p# b+
+plane.xy.a d* d*^ d* p+
+plane.xy.b d d d d
 plane.xy.c d+
-plane.yz d* d*^ d* p+
+plane.yz b^ b+ p#
+plane.yz.a d* d*^ d* p+
+plane.yz.b d d d d
 plane.yz.c d+
-plane.xz d* d*^ d* p+
+plane.xz p# b+ b+
+plane.xz.a d* d*^ d* p+
+plane.xz.b d d d d
 plane.xz.c d+
-sketch.look_at l^ a+ s+ a
+sketch.look_at l+ a# s+
+sketch.look_at.a l^ a+ s+ a a
 sketch.look_at.c l+ l
 view.at_sketch l^ a+ s+ a
 view.at_sketch.c l+ l l
@@ -308,12 +320,15 @@ model.extrude_cut.d b+ b b+ b b
 model.extrude_cut.e b b b r b b
 model.extrude_angle b* b*^ b*
 model.extrude_angle.c b b+ b b
-model.extrude_twist s+ a
+model.extrude_twist b+ b+ a#
+model.extrude_twist.a s+ a
+model.extrude_twist.b s s s s s
+model.extrude_twist.d s s s s
 model.extrude_twist.c s+ s s s s
 model.extrude_both b* b*^ b* a
 model.extrude_both.a b+ b* b b b b b
 model.extrude_both.c b+ b b b+ b b b b b b
-model.revolve p# p# p# p# p# p# b+ b+ b+ b+ b^ a# s# s+
+model.revolve p# s+ a+ a# a#
 model.revolve.a p s+ a a
 model.revolve.b p p p p p p
 model.revolve.c p+ p a p p p
@@ -324,11 +339,11 @@ model.helix d# d# d# d# b#
 model.helix.a b
 model.helix.b b b
 model.helix.c b b b b b b
-model.edge_chamfer b+ b^ a+ b+
+model.edge_chamfer b+ b+ b^ a#
 model.edge_chamfer.a b* b*^ b* a
 model.edge_chamfer.b b+
 model.edge_chamfer.c b* b* a b b
-model.edge_fillet b+ b^ a+ b+
+model.edge_fillet b+ b+ b^ a#
 model.edge_fillet.a b* b*^ b* a a
 model.edge_fillet.b b+
 model.edge_fillet.c b* b b a
@@ -351,7 +366,7 @@ model.thread b+ a#
 model.thread.a b b b a a a
 model.thread.b b b b b b b b b b b
 model.thread.c b b
-model.shell b+ b^ b+ b+ b^
+model.shell a# a# a# a# b+ b+ b^
 model.shell.a b b b+ b b
 model.shell.b b a
 model.shell.c b b b b+ b b
@@ -362,13 +377,13 @@ combine.cut.b b b b
 combine.cut.c b b b b
 combine.cut.d b b r b+ r
 combine.cut.e b b b b+ b b
-combine.fuse b+ b^ b^ b+ b+ b^ b+ k#
+combine.fuse a#
 combine.fuse.a b b b b b b k k
 combine.fuse.b b+
 combine.fuse.c b b b b b
 combine.fuse.d b b b b b+
 combine.fuse.e b+ b
-combine.common d+ d^ d+ d+ d^ d+ b+ b^ b+
+combine.common b+ b+ a#
 combine.common.a b b b b b b b+
 combine.common.b b a b b b
 combine.common.c b a
@@ -384,7 +399,8 @@ combine.mirror_copy.c b+ b+ b b
 model.copy b* b*^ b* a* a*^ a*
 model.copy.b b b b+ b b*
 model.copy.c b* b* b b b b+ b b
-model.instance b* b*^ b* a
+model.instance b+ b+ b^ a+ a+ a+ a# a# a#
+model.instance.a b* b*^ b* a a a a a a a a a a a a a a a
 model.instance.b b* b* b* a a
 model.instance.c b+ b b b
 model.pattern_row b+ b^ b+ a+ a^ a+ a+ a^ a+ a#
@@ -392,14 +408,15 @@ model.pattern_row.a b b b b b b b b b b
 model.pattern_row.b b b b b b b
 model.pattern_row.c b+ b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b
 model.pattern_row.d b+ b^ b+ a+ a^ a+ a+ a^ a+ a+ a^ a+ a+ a^ a+ a+ a^ a+
-model.pattern_circle b+ b^ a#
+model.pattern_circle b+ a# a# a# a# a#
 model.pattern_circle.a b+ b+ b+ b+ b+ b+
 model.pattern_circle.b b+ b b b+ b b b+ b b b
 model.pattern_circle.c b+ b+ b+ b+ b b
-model.move a
+model.move a# a# a# a# a# a# a#
 model.move.b a+ a a a a a a a a
 model.move.c a a a a a a a a a a a a a a a a a a a+ a a
-model.turn b* b*^ b* a
+model.turn b+ b+ b^ a# a#
+model.turn.a b* b*^ b* a a
 model.turn.b b b b+
 model.turn.c b+ b
 model.place d+ d^ d+ b+ b^ b+ a#
@@ -416,9 +433,13 @@ new.plane.a p+ a a a
 new.plane.b p+ a a
 new.plane.c p+ p
 new.plane.d p+ p a#
-view.section b* b*^ b* r
+view.section b^ b+ a# b+
+view.section.a b* b*^ b* r r r r r r r r
+view.section.b b* b*^ b* b
+view.section.d b* b*^ b* b b
 view.section.c b*^ b b b b b
-inspect.measure b* b*^ b* a
+inspect.measure b^ b+ b+ a# a# a# a# a#
+inspect.measure.a b* b*^ b* a a a a a
 model.material m+ m
 model.material.c m+ m m m m
 model.material.d m m m m m+ m m m m m m m m m m
@@ -976,11 +997,11 @@ mod2d.pattern_ring s# s+ a# a+ a# a+ a# a+ a# a+ a# a+ a#
 mod2d.pattern_ring.a d d d d d d d d d d s# s+ a# a+ a# a+ a# a+ a#
 mod2d.clear s# s+ s# s# s# s# s+ r#
 mod2d.clear.a p+ s# r+ l^
-model.pull p+ p+ s# s+ b+ b^ b+ a+
+model.pull b+ b+ b+ a+ a#
 model.pull.a s# s+ b# b# b# b# b# b# b# b# b# b# b# b# b# b# b# b# a+
-model.remove b+ b^ b^ b+ r^ r+ r+ r# a#
+model.remove b^ b+ b+ r+ r#
 model.remove.a b+ b^ b+ r+ r^ a#
-model.boolean b+ b^ b+ a+ a^ a+
+model.boolean b+ a+ a#
 model.boolean.a b+ b^ b+ b+ b^ b+ b
 model.fuse b+ b^ b^ b+ b+ b^ b+ k#
 model.fuse.a b^ b+ b+ b^ b+ k#
@@ -1026,11 +1047,11 @@ eng.chamfer b+ b^ a+ b+ d#
 eng.chamfer.a b+ b^ a+ b+
 eng.taper b^ a+ b+ l# l# l# l# l# l# a#
 eng.taper.a b+ a+ d d d d d d d a#
-struct.copy b+ b^ b+ a+ a^ a+ a#
+struct.copy b+ b+ b^ a# a+ a+
 struct.copy.a b+ b^ b+ a# a+ a^ a+ a+ a^ a+
 struct.share b+ b^ b+ b+ b^ b+ a# a^ a# a^
 struct.share.a b+ b^ b+ b+ b^ b+ a+ a^ a+ a#
-struct.unshare b+ b^ b^ b+ b+ b^ b+ a# a^ a# a^ r#
+struct.unshare b+ b+ b^ a+ a+ a+ a# a# r# r#
 struct.unshare.a b+ b^ b+ b+ b^ b+ b+ b^ b+ d# r#
 struct.mirror b+ b^ b+ b+ b^ b+ p# p# p# p# p# p# a+ a^ a+ a+ a^ a+
 struct.mirror.a b+ b^ b+ p+ a+
@@ -1140,9 +1161,9 @@ show.sizes l# l# a# l^ l#
 show.sizes.a b+ b^ b+ a#
 util.distance s# s# a# l#
 util.distance.a b+ b^ b+ b+ b^ b+ a#
-util.angle s# s# a#
+util.angle b# b# a#
 util.angle.a b+ b^ b+ b+ a#
-util.size s+ a a a a a a a a l l
+util.size b+ a# a# a# a# a# a#
 util.size.a b+ b^ b+ l^ a#
 util.select l^
 util.select.a l^ a#
@@ -1223,18 +1244,18 @@ print.pose p b+ a a
 vase.lean p b+ p a
 vase.measure_lean p p b a
 file.save_full l+ l b+ b
-edit.scissors r+ r+ r r
+edit.scissors r# r# r# r# r# r# r# r# r# r# r# r# r# r# r# r# r# r#
 # the pictures of icons_ways.txt
 way.rect_centre s+ s a+ a+
 way.rect_turned s+ a+ a+ a+
 way.circle_2 s+ s a+ a+
 way.circle_3 s+ a+ a+ a+
-way.arc_on s s a+ a+ a+
+way.arc_on s# a# l#
 way.arc3 s a+ a+ a+
 way.line_angle d d d d d s a a+ a+
 way.line_touch_angle s a a+ a+ d d
 way.line_touch_point s a a+ a+
-way.line_touch_two s s a a+ a+
+way.line_touch_two s+ s+ a#
 way.conic s+ s a+ a+ a+
 way.helper_level p p p p p p p p p p a+
 way.step_named l^ b+ l l a+ b+
@@ -1242,9 +1263,9 @@ way.mesh_part l l l a a b+ b^ b+
 way.fillet_faces b+ b^ b+ b+ a+ a#
 way.chamfer_faces b+ b^ b+ b+ a+ a#
 way.combine_all b+ b^ b+ a+ a^ a+ l l l
-way.distances b+ b^ b+ a+ a a a a d d d s+ a
+way.distances b+ b+ b+ b+ b^ b^ a# a# a#
 way.angle_faces m+ m^ a
-way.volume a+ a^ a+
+way.volume b+ a# l# l#
 way.mass m+ a a
 way.clash_wide m+ m+ r r r r r r
 way.stud_pt m+ m+ m# m# m# m# m^ a+
@@ -1255,7 +1276,7 @@ way.pin m+ m m
 way.dowel b+ m+ r r
 way.gear_pair m+ l^ m+ l^
 way.vase_more b+ l l a a a
-way.hole_6 b+ a a a a a a
+way.hole_6 b+ r+ a# a# a# a# a# a#
 way.asm_instances b+ b^ b+ b+ b^ b+ b+ b^ b+ b+ b^ b+ a a
 way.asm_copies b+ b^ b+ b+ b^ b+ a+ a^ a+ a+ a^ a+ a a
 way.properties l^ b+ l a+ l s+ l

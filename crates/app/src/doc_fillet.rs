@@ -193,6 +193,11 @@ impl Doc {
         Ok((0..body.faces.len() as u32).filter(|f| fillet::lies(body, frame, *f, &spot)).collect())
     }
 
+    /// the body the edges of `edge_rows(step)` are numbered in, and the plane it is built on
+    pub(crate) fn body_before(&self, step: Option<usize>) -> Result<(cadaster_kernel::Body, Frame), String> {
+        self.own_body(step.map_or(self.steps.len(), |n| n - 1)).map(|(b, f, _)| (b, f))
+    }
+
     /// the edges of the part; `step` (from 1): of the body before that step
     pub fn edge_rows(&self, step: Option<usize>) -> Result<Vec<EdgeRow>, String> {
         let steps = step.map_or(self.steps.len(), |n| n - 1);

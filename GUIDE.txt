@@ -1,4 +1,4 @@
-CADaster 0.0.133   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.134   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
@@ -39,6 +39,17 @@ I WANT TO ...                          -> READ
   write a project as code, parameters  -> New in 0.0.99 (CADaster Code)
   watch a lesson, record a video      -> New in 0.0.105 (a show)
   pictures of parts, an atlas          -> guides\pictures.md ; New in 0.0.96 (pictures)
+
+New in 0.0.134: Fillet and Chamfer: the size by an arrow, and a typed number that waits
+Pick an edge. An arrow stands at the middle of the edge picked last and points out of the body. Drag it: out is larger.
+"Two legs" has a second arrow at three quarters of the same edge (under the mouse it says Size 2). "Leg, angle" has one, for the size.
+At the foot of the panel: Step mm 1 | 0.5 | 0.2 | 0.1. Hold the no-snap key for a free value.
+A click near an edge takes the edge, also under the arrow; on the head of the arrow the arrow is taken.
+The preview follows the drag while one is made within 0.12 s (numbers.gui.time.drag_live), else it comes on release.
+A typed number waits: the field shows it, the preview keeps the old value. Tab or a click in the panel or on an edge
+confirms; Enter confirms and makes the fillet or chamfer. Esc takes the typing back, the next Esc closes the panel.
+A red frame says the text is no number. `set fields.apply each_key` lets every key act, as before.
+In a show: ui:hold{ handle = "Radius" } (Chamfer: "Size", "Size 2"), ui:move{ point = {x, y, z} }, ui:release().
 
 New in 0.0.133: edges are picked by the mouse; Fillet and Chamfer take what is picked
   An edge          Move the mouse near an edge: it lights up, a click selects it (how near: mouse.edge_pixels, 7). Away

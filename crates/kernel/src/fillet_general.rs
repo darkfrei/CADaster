@@ -193,6 +193,20 @@ pub fn edge_faces_any(body: &Body, edge: EdgeId) -> Result<EdgeFaces, Refusal> {
     faces_in(&Around::new(body), edge)
 }
 
+/// the point of an edge at `share` of its curve (0.5: the middle) and the body's own directions of its two faces there
+/// (each square to its face, out of the body). Refused as `edge_faces_any`.
+pub fn edge_normals(body: &Body, edge: EdgeId, share: f64) -> Result<(Vec3, [Vec3; 2]), Refusal> {
+    edge_faces_any(body, edge)?;
+    let at = Around::new(body);
+    let link = at.link(edge, false).ok_or(Refusal::BrokenModel)?;
+    let [Some(on0), Some(on1)] = link.faces.map(|i| at.carrier(i)) else { return Err(Refusal::EdgeKind) };
+    let c = body.edge_curve(edge).ok_or(Refusal::EdgeKind)?;
+    let (a, z) = (c.cuts[0], c.cuts[c.cuts.len() - 1]);
+    let p = (c.at)(a + (z - a) * share).0;
+    let (Some((_, m)), Some((_, n))) = (on0.level(p), on1.level(p)) else { return Err(Refusal::EdgeKind) };
+    Ok((p, [m, n]))
+}
+
 /// `edge_faces_any` for every edge of a body in one pass: the body is mapped once, and a spline surface made ready once for all its
 /// edges. Plain data: worth keeping with a body as long as that does not change
 pub fn edge_faces_all(body: &Body) -> Vec<Result<EdgeFaces, Refusal>> {

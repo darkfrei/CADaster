@@ -383,6 +383,10 @@ fn flash(show: &mut Show, words: &str, kind: char) {
 fn there(app: &App, q: [f64; 3], x: f64, y: f64) -> Result<(), String> {
     // (Fillet and Chamfer take an edge that lies behind the body too, by the second click on its place: edge_pick.rs)
     if app.rounding().is_some() && app.mode == crate::app::Mode::Model {
+        // (a held arrow is carried to any point)
+        if app.blend_arrow_held() {
+            return Ok(());
+        }
         return match app.edges_near(x, y).is_empty() {
             false => Ok(()),
             true => Err(String::from("there is no edge at this point (name it: edge = <number>, part = \"name\")")),

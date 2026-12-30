@@ -1401,12 +1401,12 @@ fn the_chamfer_panel_writes_one_command() {
     };
     view(&mut a, id);
     assert_eq!(a.rounding().unwrap().on.len(), 4);
-    "0.5".chars().for_each(|c| a.key(c));
+    "0.5\t".chars().for_each(|c| a.key(c));
     assert_eq!(a.chamfer_command().unwrap(), format!("chamfer size 0.5 edge {id}"));
     // two legs: Tab goes to the second number; Flip
     click(&mut a, Spot::Kind(1));
     a.key('\t');
-    "1.25".chars().for_each(|c| a.key(c));
+    "1.25\t".chars().for_each(|c| a.key(c));
     assert_eq!(a.chamfer_command().unwrap(), format!("chamfer size 0.5 size2 1.25 edge {id}"));
     click(&mut a, Spot::Flip);
     assert_eq!(a.chamfer_command().unwrap(), format!("chamfer size 0.5 size2 1.25 flip on edge {id}"));
@@ -1419,6 +1419,7 @@ fn the_chamfer_panel_writes_one_command() {
     click(&mut a, Spot::First);
     a.key('\x08');
     a.key('4');
+    a.key('\t');
     assert_eq!(a.chamfer_command().unwrap(), format!("chamfer size 0.4 angle 40 flip on edge {id}"));
     // chain off: every edge is named, a click is for one edge
     click(&mut a, Spot::Follow);

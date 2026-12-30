@@ -1364,6 +1364,11 @@ Lines of a `.cadaster-part` file that are new: `sketch origin .. x_axis .. y_axi
 Keys: a letter with Ctrl held does nothing but: Ctrl with the key of Undo (takes back), Ctrl+C, Ctrl+V; Ctrl+Y and Ctrl+Shift with the key
 of Undo say "there is no redo yet".
 
+## Changed in 0.0.134 (Fillet and Chamfer: the size by an arrow, and a typed number that waits)
+
+No new command, setting or key. In a show: `ui:hold{ handle = "Radius" | "Size" | "Size 2" }` holds the arrow of the open panel
+(the drag counts from where the arrow was taken: move well beyond its tip); `button = "Step 1" | "Step 0.5" | "Step 0.2" | "Step 0.1"`.
+
 ## Changed in 0.0.133 (edges are picked by the mouse; Fillet and Chamfer take what is picked)
 
 No new command and no new setting. The typed `fillet` and `chamfer` are unchanged; the panel Fillet writes `chain off` when its

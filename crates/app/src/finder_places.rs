@@ -95,13 +95,17 @@ impl App {
         found.ok_or_else(|| format!("edge {edge} of {name} is not seen from here: it is behind the body, outside the view or under a panel (turn the view or ui:press(\"Fit\") first)"))
     }
 
-    /// a pixel at which an arrow of the panel Extrude is taken, and no other one
+    /// a pixel at which an arrow of the panel Extrude (or of Fillet, Chamfer) is taken, and no other one
     pub(crate) fn handle_place(&self, what: &str) -> Result<[f64; 2], String> {
+        // the arrows of Fillet and Chamfer
+        if let Some(at) = self.blend_handle_place(what) {
+            return at;
+        }
         let grab = match what.to_ascii_lowercase().as_str() {
             "height" => Grab::Height,
             "back" => Grab::Back,
             "shift" => Grab::Shift,
-            _ => return Err(format!("there is no handle {what}: Height, Back, Shift")),
+            _ => return Err(format!("there is no handle {what}: Height, Back, Shift; in Fillet Radius; in Chamfer Size, Size 2")),
         };
         let handle = self.pull_handles().into_iter().find(|h| h.0 == grab).ok_or_else(|| format!("there is no arrow {what} now: it belongs to the panel Extrude; {}", self.open_words()))?.1;
         let (w, h) = self.size;

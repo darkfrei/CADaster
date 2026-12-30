@@ -2,6 +2,29 @@
 
 All notable changes to CADaster, newest version first. Russian version: [CHANGELOG.ru.md](CHANGELOG.ru.md).
 
+## 0.0.134
+
+Fillet and Chamfer: the size by an arrow, and a typed number that waits (what 0.0.130 and 0.0.133 left to each other).
+
+### Changed
+- **A typed number waits in Fillet and Chamfer too**: only the field changes while it is typed. Tab, or a click in the panel or on
+  an edge, confirms; Enter confirms and makes; Esc takes the typing back, a second Esc leaves; a text that is no number gets a red
+  frame and changes nothing. `set fields.apply each_key` gives the old way.
+
+### Added
+- **An arrow for the radius and the size**: at the middle of the edge picked last, pointing out of the body between its two faces.
+  Dragging it sets the value in the step of the row "Step mm 1 | 0.5 | 0.2 | 0.1" at the foot of the panel; the preview follows.
+  With "Two legs" a second arrow stands at three quarters of the same edge. A click near an edge still takes the edge, except on
+  the head of an arrow.
+- A lesson can hold the arrows: `ui:hold{ handle = "Radius" }`, `"Size"`, `"Size 2"`; the step boxes are buttons "Step 1" to
+  "Step 0.1".
+
+### Known
+- In the view from a corner the arrow of a front upright edge points almost at the viewer and looks short. Where the arrow points
+  left its "x mm" covers part of its head. With two legs on a short edge the two arrows stand close.
+- Not tried: the arrow on round edges, inner edges, mirrored and repeated parts, parts read from STEP, and while a step that is
+  there already is changed.
+
 ## 0.0.133
 
 Edges are picked by the mouse; Fillet and Chamfer take what is picked. The owner on 0.0.120: "I click on an edge, a face gets

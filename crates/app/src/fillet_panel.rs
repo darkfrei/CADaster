@@ -7,6 +7,7 @@
 // step): its edges are those of the body before that step. Smooth edges are no edges to round. With `follow smooth
 // edges` on, edges that run on into each other are taken together and the command names one of them.
 use crate::app::{App, Mode, Sel, Tool};
+use crate::arrow_value::{STEPS, STEP_ROW};
 use crate::doc::short;
 use crate::edge_pick::{Near, Thing};
 use crate::fillet::{EdgeRow, Legs};
@@ -28,9 +29,8 @@ pub(crate) struct Filleting {
     pub node: usize,
     /// the step that is changed (from 1); None: a new fillet
     pub step: Option<usize>,
+    /// the confirmed radius or size (what is typed and waits lies in App::pui.entry: typed_entry.rs)
     pub typed: String,
-    /// the radius is the one the panel opened with: the first digit replaces it
-    fresh: bool,
     /// the edges that can take a fillet
     pub rows: Vec<EdgeRow>,
     pub on: Vec<u32>,
@@ -46,7 +46,14 @@ pub(crate) struct Filleting {
     pub cut: Option<Cutting>,
     /// the body as it would become
     shown: Shown,
+    /// the edges in the order they were picked, each with the row it was clicked on: the arrow stands at the last
+    picks: Vec<(u32, usize)>,
+    /// the arrows that drag the radius or the sizes (blend_arrow.rs)
+    arrows: arrow::Arrows,
 }
+
+#[path = "blend_arrow.rs"]
+mod arrow;
 
 /// the command of the preview, and the body it gives at every place of the part (none: it is refused)
 #[derive(Clone, Default)]
@@ -68,10 +75,15 @@ pub(crate) static PANEL: Panel = Panel {
     open: |app, _| app.fillet_open(None),
     title: |_| Some((String::from("Fillet"), "fillet")),
     tall: |app| Some(app.blend_tall()),
+    shows_typed: true,
+    confirm: App::blend_confirm,
+    revert: |app| app.pui.entry.text.take().is_some(),
     accept: App::fillet_ok,
     cancel: App::fillet_cancel,
     key: App::fillet_key,
     press: App::blend_press,
+    drag: |app, dx, dy| app.blend_drag(dx, dy),
+    drop: |app, _| app.blend_drop(),
     moved: |app, sx, sy| {
         let on = panels::over(app, sx, sy);
         if on {
@@ -97,6 +109,11 @@ pub(crate) static CHAMFER: Panel = Panel {
     open: |app, _| app.chamfer_open(None),
     title: |_| Some((String::from("Chamfer"), "chamfer")),
     tall: PANEL.tall,
+    shows_typed: true,
+    confirm: PANEL.confirm,
+    revert: PANEL.revert,
+    drag: PANEL.drag,
+    drop: PANEL.drop,
     accept: App::chamfer_ok,
     cancel: App::chamfer_cancel,
     key: App::chamfer_key,
@@ -128,8 +145,6 @@ pub(crate) struct Cutting {
     pub second: [String; 2],
     /// the second number is the active field
     pub on_second: bool,
-    /// the first digit replaces the second number
-    fresh: bool,
     /// the second face (as the row names it) of the first edge gets the first leg
     pub flip: bool,
     /// what the step had when the panel opened (the word flip)
@@ -161,6 +176,8 @@ pub(crate) enum Spot {
     Name(usize),
     Cross(usize),
     Follow,
+    /// a box of the row with the step of the arrow
+    Step(usize),
     /// the button Remove (a step that is there already)
     Remove,
     Panel,
@@ -268,16 +285,20 @@ impl App {
                     Legs::Angle(a, w) => (Kind::Angle, [short(a), short(w)]),
                 };
                 let flip = had.as_ref().is_some_and(|h| h.flip != h.second);
-                let cut = Cutting { kind, second, on_second: false, fresh: true, flip, had_flip: had.as_ref().map(|h| h.flip), second_first: had.as_ref().is_some_and(|h| h.second) };
+                let cut = Cutting { kind, second, on_second: false, flip, had_flip: had.as_ref().map(|h| h.flip), second_first: had.as_ref().is_some_and(|h| h.second) };
                 let follow = had.as_ref().is_none_or(|h| h.chain);
                 (short(legs.first()), had.map(|h| h.edges), follow, Some(cut))
             }
         };
         let mut on = on.unwrap_or_default();
         let mut left_out = 0;
+        let mut picks: Vec<(u32, usize)> = on.iter().map(|&id| (id, self.project.part)).collect();
         for &(node, e) in &picked {
             match self.edge_id_of(node, e, &rows) {
-                Some(id) if !on.contains(&id) => on.push(id),
+                Some(id) if !on.contains(&id) => {
+                    on.push(id);
+                    picks.push((id, node));
+                }
                 Some(_) => {}
                 None => left_out += 1,
             }
@@ -290,7 +311,7 @@ impl App {
         (self.mode, self.menu) = (Mode::Model, None);
         self.tool(Tool::Select);
         let count = on.len();
-        panels::open(self, if chamfer { &CHAMFER } else { &PANEL }, Filleting { node, step, typed, fresh: true, rows, was, on, follow, open: false, scroll: 0, cut, shown: Shown::default() });
+        panels::open(self, if chamfer { &CHAMFER } else { &PANEL }, Filleting { node, step, typed, rows, was, on, follow, open: false, scroll: 0, cut, shown: Shown::default(), picks, arrows: Default::default() });
         let size = if chamfer { "the size (Tab: the second number)" } else { "the radius" };
         self.note = format!("{word}: click edges in the view to add them or take them out, type {size}; Enter makes it, Esc cancels");
         if count > 0 {
@@ -371,12 +392,14 @@ impl App {
 
     // the body as the command of the panel would make it, at every place of the part
     fn blend_preview(&mut self) {
+        self.blend_stands();
         let Some(f) = self.rounding() else { return };
         let line = if f.cut.is_some() { self.chamfer_command() } else { self.fillet_command() }.unwrap_or_default();
         if f.shown.line == line {
             return;
         }
         let owner = self.project.owner(f.node);
+        let since = std::time::Instant::now();
         let mut at = vec![];
         if !line.is_empty() {
             let mut doc = self.part_doc().clone();
@@ -401,6 +424,7 @@ impl App {
         }
         if let Some(f) = self.rounding_mut() {
             f.shown = Shown { line, at };
+            f.arrows.slow |= since.elapsed() > std::time::Duration::from_millis(gn!(time.drag_live, u64));
         }
     }
 
@@ -438,18 +462,60 @@ impl App {
         self.note = String::from("chamfer: cancelled");
     }
 
+    // the active field of the panel: its name, and whether it is the second number
+    fn blend_field(&self) -> (&'static str, bool) {
+        match self.rounding().and_then(|f| f.cut.as_ref()) {
+            None => ("Radius", false),
+            Some(c) if c.on_second && c.kind == Kind::Two => ("Size 2", true),
+            Some(c) if c.on_second && c.kind == Kind::Angle => ("Angle", true),
+            Some(_) => ("Size", false),
+        }
+    }
+
+    // the text of the first field, or of the second one
+    fn blend_text(&mut self, second: bool) -> Option<&mut String> {
+        let f = self.rounding_mut()?;
+        match second {
+            false => Some(&mut f.typed),
+            true => f.cut.as_mut()?.second(),
+        }
+    }
+
+    // what is typed goes into the active field, and the preview follows. false: it is no number and stays
+    fn blend_confirm(&mut self) -> bool {
+        let (label, second) = self.blend_field();
+        if self.rounding().is_none() {
+            return true;
+        }
+        let Ok(text) = self.entry_take(label) else { return false };
+        if let Some(t) = text {
+            if let Some(field) = self.blend_text(second) {
+                *field = t;
+            }
+            self.blend_preview();
+        }
+        true
+    }
+
+    // a digit or Backspace: only the field changes
+    fn blend_typed(&mut self, c: char) {
+        let second = self.blend_field().1;
+        let Some(value) = self.blend_text(second).map(|t| t.clone()) else { return };
+        self.pui.entry.key(&value, if c == ',' { '.' } else { c });
+    }
+
     // where the line of the edges stands under the top of the panel, and how many names fit under it
     fn blend_rows(&self) -> (f64, usize) {
         let Some(f) = self.rounding() else { return (0.0, 0) };
         let head = if f.cut.is_some() { 134.0 } else { 58.0 };
-        let room = ((self.size.1 as f64 - self.bar_h() - 60.0 - head - 84.0) / gn!(panel.list_row)).floor().max(3.0) as usize;
+        let room = ((self.size.1 as f64 - self.bar_h() - 60.0 - head - 84.0 - STEP_ROW) / gn!(panel.list_row)).floor().max(3.0) as usize;
         (head, if f.open { f.on.len().min(room) } else { 0 })
     }
 
     fn blend_tall(&self) -> f64 {
         let (head, vis) = self.blend_rows();
         let step = self.rounding().is_some_and(|f| f.step.is_some());
-        head + 24.0 + vis as f64 * gn!(panel.list_row) + 24.0 + if step { 28.0 } else { 0.0 } + 20.0
+        head + 24.0 + vis as f64 * gn!(panel.list_row) + 24.0 + if step { 28.0 } else { 0.0 } + 20.0 + STEP_ROW
     }
 
     /// the places of the panel
@@ -485,6 +551,9 @@ impl App {
         if f.step.is_some() {
             out.push((Spot::Remove, (x + 180.0, at + 27.0, 60.0, 22.0)));
         }
+        for (k, b) in crate::arrow_value::step_boxes(x, self.blend_step_y()).into_iter().enumerate() {
+            out.push((Spot::Step(k), (b.0, b.1, b.2, b.3)));
+        }
         out
     }
 
@@ -503,6 +572,7 @@ impl App {
                 Spot::Follow => Named::new(Name::Button, "Follow smooth edges", b),
                 Spot::Remove => Named::new(Name::Button, "Remove", b),
                 Spot::Name(k) => Named::new(Name::Line, format!("edge {}", f.on.get(k)?), b),
+                Spot::Step(k) => Named::new(Name::Button, format!("Step {}", STEPS[k].1), b),
                 _ => return None,
             })
         }).collect()
@@ -566,8 +636,12 @@ impl App {
         let near = self.blend_near(sx, sy);
         let things = Self::things_of(near, Thing::Front);
         let (thing, k) = self.take_at(sx, sy, &things);
-        if let Thing::Edge(_, id) = thing {
+        if let Thing::Edge(node, id) = thing {
             self.blend_tick(id as u32);
+            if let Some(f) = self.rounding_mut() {
+                f.picks.retain(|p| p.0 != id as u32);
+                f.picks.push((id as u32, node));
+            }
             if things.len() > 1 {
                 let next = if matches!(things[(k + 1) % things.len()], Thing::Front) { "what is in front" } else { "the edge behind" };
                 self.note = format!("{}{} (click again: {next})", self.note, if k > 0 { " (behind)" } else { "" });
@@ -585,7 +659,15 @@ impl App {
                 if sy < self.bar_h() || sx < self.tree_w() {
                     return false;
                 }
+                // (an edge under the mouse wins, but not on the head of an arrow)
+                if self.blend_arrow_press(sx, sy) {
+                    return true;
+                }
                 self.blend_click(sx, sy);
+            }
+            Some(Spot::Step(_)) => {
+                let (x, y) = (panels::corner(self).0, self.blend_step_y());
+                self.step_press("model.drag_round_mm", x, y, sx, sy);
             }
             Some(Spot::Remove) => {
                 let word = if self.rounding().is_some_and(|f| f.cut.is_some()) { "chamfer" } else { "fillet" };
@@ -656,19 +738,15 @@ impl App {
 
     /// a key while the panel is open. true: used
     fn fillet_key(&mut self, c: char) -> bool {
-        let Some(f) = self.rounding_mut() else { return false };
+        if self.rounding().is_none() {
+            return false;
+        }
         match c {
-            '0'..='9' | '.' | ',' => {
-                if std::mem::take(&mut f.fresh) {
-                    f.typed.clear();
-                }
-                f.typed.push(if c == ',' { '.' } else { c });
+            // (only the field changes: the preview waits for the confirmation)
+            '0'..='9' | '.' | ',' | '\x08' => self.blend_typed(c),
+            '\t' => {
+                self.blend_confirm();
             }
-            '\x08' => {
-                f.fresh = false;
-                f.typed.pop();
-            }
-            '\t' => {}
             // the button once more
             KEY => self.fillet_cancel(),
             '\n' | '\x1b' => return false,
@@ -679,35 +757,24 @@ impl App {
                 return false;
             }
         }
-        self.blend_preview();
         true
     }
 
     /// a key while the panel Chamfer is open. true: used
     fn chamfer_key(&mut self, k: char) -> bool {
-        let Some(f) = self.rounding_mut() else { return false };
-        let Some(c) = &mut f.cut else { return false };
-        let on_second = c.on_second && c.kind != Kind::Equal;
+        if self.rounding().is_none_or(|f| f.cut.is_none()) {
+            return false;
+        }
         match k {
-            '0'..='9' | '.' | ',' | '\x08' => {
-                let fresh = std::mem::take(if on_second { &mut c.fresh } else { &mut f.fresh });
-                let text = match c.second().filter(|_| on_second) {
-                    Some(t) => t,
-                    None => &mut f.typed,
-                };
-                match k {
-                    '\x08' => {
-                        text.pop();
-                    }
-                    _ => {
-                        if fresh {
-                            text.clear();
-                        }
-                        text.push(if k == ',' { '.' } else { k });
+            '0'..='9' | '.' | ',' | '\x08' => self.blend_typed(k),
+            // confirmed, and on to the other number (a text that is no number holds it)
+            '\t' => {
+                if self.blend_confirm() {
+                    if let Some(c) = self.rounding_mut().and_then(|f| f.cut.as_mut()) {
+                        c.on_second = c.kind != Kind::Equal && !c.on_second;
                     }
                 }
             }
-            '\t' => c.on_second = c.kind != Kind::Equal && !c.on_second,
             CHAMFER_KEY => self.chamfer_cancel(),
             '\n' | '\x1b' => return false,
             // keys that only change the view leave the panel alone
@@ -717,7 +784,6 @@ impl App {
                 return false;
             }
         }
-        self.blend_preview();
         true
     }
 
@@ -747,7 +813,7 @@ impl App {
         let mut word = None;
         let under = under.or_else(|| {
             let (mx, my) = self.mouse;
-            if over.is_some() || mx < self.tree_w() || my < self.bar_h() {
+            if over.is_some() || mx < self.tree_w() || my < self.bar_h() || self.blend_arrow_takes(mx, my) {
                 return None;
             }
             let things = Self::things_of(self.blend_near(mx, my), Thing::Front);
@@ -771,6 +837,7 @@ impl App {
             }
         }
         c.bold = 0.0;
+        self.blend_arrows_paint(c);
         if let Some(word) = word {
             c.text(self.mouse.0 as isize + 14, self.mouse.1 as isize - 24, &word, col("hover_edge"));
         }
@@ -793,7 +860,8 @@ impl App {
                         }, cut.on_second && two),
                         None => (&f.typed, false),
                     };
-                    self.field(c, b, typed, second == on_second, col("text"));
+                    let marked = second == on_second;
+                    self.field(c, b, self.pui.entry.shown(marked, typed), marked, col("text"));
                 }
                 Spot::Flip => self.plate(c, b, "Flip", f.cut.as_ref().is_some_and(|c| c.flip), true),
                 Spot::Remove => self.plate(c, b, "Remove", false, true),
@@ -852,13 +920,14 @@ impl App {
             }
         }
         // under all: whether the picture shows the new body
-        let low = y + self.blend_tall() - 18.0;
+        let low = self.blend_step_y() - 18.0;
         let said = match f.shown.line.is_empty() {
             true => "Enter makes it, Esc leaves",
             false if f.shown.at.is_empty() => "no preview: Enter says why",
             false => "preview; Enter makes it",
         };
         c.letters(ix + 10, low as isize, said, col("text_dim"));
+        self.step_paint(c, "model.drag_round_mm", x, self.blend_step_y());
     }
 }
 

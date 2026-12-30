@@ -139,7 +139,7 @@ mod fillet_general_path;
 mod fillet_general_room;
 pub use fillet_all::{fillet, fillet_with, FilletMade, FilletRefusal};
 pub use fillet_chain::{tangent_chain, tangent_chains, Chains};
-pub use fillet_general::{edge_faces_all, edge_faces_any, fillet_edges_general, fillet_edges_general_fit, FilletFit, GENERAL_TOLERANCE};
+pub use fillet_general::{edge_faces_all, edge_faces_any, edge_normals, fillet_edges_general, fillet_edges_general_fit, FilletFit, GENERAL_TOLERANCE};
 #[cfg(test)]
 mod fillet_general_bodies;
 #[cfg(test)]

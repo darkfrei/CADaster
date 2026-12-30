@@ -22,7 +22,7 @@ pub(crate) struct ValueArrow {
 }
 
 /// what the panel keeps while the arrow is held
-#[derive(Default)]
+#[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct Held {
     pub on: bool,
     raw: f64,

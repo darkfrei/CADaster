@@ -230,7 +230,7 @@ fn one_group_guarded(b: &Body, gone: &[usize]) -> Result<Closed, Stop> {
 /// A group of faces: a ledge between two rows of faces is walked along (defeature_ledge.rs), all else is searched. What the walk says about a ledge that
 /// cannot go is better than what the search says
 fn one_group_or_ledge(b: &Body, gone: &[usize]) -> Result<Closed, Stop> {
-    one_group_first(b, gone).or_else(|e| {
+    one_group_first(b, gone, true).or_else(|e| {
         let at = Around::new(b);
         let made = Gap::new(&at, gone).ok().and_then(|g| match ledge::close(&g, &mut None) {
             Some(Ok(x)) => Some(x),
@@ -240,14 +240,15 @@ fn one_group_or_ledge(b: &Body, gone: &[usize]) -> Result<Closed, Stop> {
     })
 }
 
-fn one_group_first(b: &Body, gone: &[usize]) -> Result<Closed, Stop> {
+// `long`: with the searches after the first one
+fn one_group_first(b: &Body, gone: &[usize], long: bool) -> Result<Closed, Stop> {
     let at = Around::new(b);
     // (a flat face with outer edges only is a side, a lid or a chamfer: what lies round it is no second row)
     let flat = |f: &usize| matches!(b.faces[*f].surface, Surface::Plane { .. });
     if gone.len() >= b.faces.len() || floor_of(&at, gone).is_some() || (gone.iter().all(flat) && !gone.iter().any(|f| ledge::is_ledge(&at, *f))) {
-        return one_group(b, gone);
+        return one_group(b, gone, long);
     }
-    let Ok(g) = Gap::new(&at, gone) else { return one_group(b, gone) };
+    let Ok(g) = Gap::new(&at, gone) else { return one_group(b, gone, long) };
     let mut why = None;
     let told = match ledge::close(&g, &mut why) {
         Some(Ok((change, volume))) => {
@@ -258,14 +259,17 @@ fn one_group_first(b: &Body, gone: &[usize]) -> Result<Closed, Stop> {
         None => String::new(),
     };
     if !gone.iter().all(|f| ledge::is_ledge(&at, *f)) {
-        return one_group(b, gone);
+        return one_group(b, gone, long);
     }
     let not = |refusal: Refusal, t: String| Stop { refusal, text: format!("{} cannot be deleted: {t}", crate::defeature_words::gone(&at, gone)) };
-    // (two faces that stay apart: no search finds a way round that)
-    if let Some(t) = g.too_far() {
-        return Err(not(Refusal::EdgeKind, t));
+    // (two faces that stay apart need not meet: others beside them may close the gap. Only when nothing does they are the reason)
+    let found = one_group(b, gone, long);
+    if found.is_err() {
+        if let Some(t) = g.too_far() {
+            return Err(not(Refusal::EdgeKind, t));
+        }
     }
-    one_group(b, gone).map_err(|e| if e.refusal == Refusal::EdgeKind && !told.is_empty() { not(e.refusal, told) } else { e })
+    found.map_err(|e| if e.refusal == Refusal::EdgeKind && !told.is_empty() { not(e.refusal, told) } else { e })
 }
 
 /// The whole band of a ledge: the faces, and for each of them that is a ledge (a flat strip with an outer edge on one side and an inner edge on the
@@ -291,9 +295,12 @@ struct Rule {
     back: bool,
     /// may the walls grow as far as faces that do not lie round the gap
     far: bool,
+    /// a search after the first one: ends that lead nowhere yet are waited for, and there is first a short look at every choice of the edges at old
+    /// corners, then a long one at each, so that one of them cannot use up the time of all
+    each: bool,
 }
 
-fn one_group(b: &Body, gone: &[usize]) -> Result<Closed, Stop> {
+fn one_group(b: &Body, gone: &[usize], long: bool) -> Result<Closed, Stop> {
     let at = Around::new(b);
     let what = crate::defeature_words::gone(&at, gone);
     let mut why: Option<Stop> = None;
@@ -305,14 +312,18 @@ fn one_group(b: &Body, gone: &[usize]) -> Result<Closed, Stop> {
     };
     let holes = floor_of(&at, gone);
     let floor = holes.is_some();
-    let mut sets: Vec<(Vec<usize>, Rule)> = vec![(Vec::new(), Rule { back: !floor, far: false })];
+    let mut sets: Vec<(Vec<usize>, Rule)> = vec![(Vec::new(), Rule { back: !floor, far: false, each: false })];
     if let Some(more) = holes {
         if !more.is_empty() {
-            sets.push((more.clone(), Rule { back: false, far: false }));
-            sets.push((more, Rule { back: false, far: true }));
+            sets.push((more.clone(), Rule { back: false, far: false, each: false }));
+            sets.push((more, Rule { back: false, far: true, each: false }));
         } else {
-            sets.push((Vec::new(), Rule { back: false, far: true }));
+            sets.push((Vec::new(), Rule { back: false, far: true, each: false }));
         }
+    } else if long {
+        // (once more by growing alone: the ways back lead a search with many crossings far astray before it is spent; then with them)
+        sets.push((Vec::new(), Rule { back: false, far: false, each: true }));
+        sets.push((Vec::new(), Rule { back: true, far: false, each: true }));
     }
     for (more, rule) in sets {
         let all: Vec<usize> = gone.iter().chain(&more).copied().collect();
@@ -325,7 +336,7 @@ fn one_group(b: &Body, gone: &[usize]) -> Result<Closed, Stop> {
                 // (it is no face any more: it goes too, and the rest closes without it)
                 let with = shrunk.into_iter().map(|k| (k, guard::With::Shrunk)).collect::<Vec<_>>();
                 let more: Vec<usize> = gone.iter().copied().chain(shrunk).collect();
-                match one_group(b, &more) {
+                match one_group(b, &more, long) {
                     Ok(made) if made.with.is_empty() => return Ok(Closed { with, what, ..made }),
                     _ => keep(e, &mut why),
                 }
@@ -545,7 +556,7 @@ impl<'a> Gap<'a> {
         let mut order: Vec<_> = number.iter().map(|(u, n)| (*n, *u)).collect();
         order.sort_unstable_by_key(|x| x.0);
         for (n, u) in order {
-            let lost = || cannot("the outlines round the gap are not understood");
+            let lost = || cannot("the borders of the faces round it are not understood (a fault of the program)");
             let mut y = succ(&u).ok_or_else(lost)?;
             if let Some(m) = number.get(&y) {
                 s.next[n] = Some(*m);
@@ -631,7 +642,8 @@ impl<'a> Gap<'a> {
 
     fn close(&self, rule: Rule) -> Result<Found, Stop> {
         let mut why: Option<Stop> = None;
-        let mut budget = 1500;
+        let most = int!(steps.retries.defeature_budget, i32);
+        let mut budget = most;
         // faces that do not lie round the gap, met by what grows
         let mut me = Gap { at: self.at, b: self.b, gone: self.gone.clone(), list: self.list.clone(), size: self.size, rep: self.rep.clone(), class: self.class.clone(), bare: self.bare.clone(), first: self.first.clone(), near: self.rep.len(), corners: self.corners.clone(), opened: self.opened.clone(), shrunk: self.shrunk.clone() };
         if rule.far && !(me.first.ends.is_empty() && me.corners.is_empty()) {
@@ -642,18 +654,29 @@ impl<'a> Gap<'a> {
             }
         }
         let g = &me;
-        // (the two ways an edge can lie at an old corner)
-        for pick in 0..1usize << g.corners.len().min(4) {
+        // the ways an edge can lie at each old corner: outer or inner edge, or, where the two faces run into each other, the directions of their crossing
+        let ways: Vec<Vec<(bool, Option<Vec3>)>> = g.corners.iter().map(|&(n, m, v)| {
+            let (a, b, p) = (g.first.uses[n].class, g.first.uses[m].class, g.b.pos(v));
+            let l: Vec<(bool, Option<Vec3>)> = g.forks(a, b, p).into_iter().map(|(d, convex)| (convex, Some(d))).collect();
+            if l.is_empty() { vec![(true, None), (false, None)] } else { l }
+        }).collect();
+        let many = if ways.len() > 4 { 1 } else { ways.iter().map(Vec::len).product::<usize>() };
+        let looks: Vec<(usize, Option<i32>)> = if rule.each { [most / 32, most / many as i32].into_iter().flat_map(|b| (0..many).map(move |p| (p, Some(b)))).collect() } else { (0..many).map(|p| (p, None)).collect() };
+        for (pick, own) in looks {
+            budget = own.unwrap_or(budget);
             let mut s = g.first.clone();
             let mut good = g.corners.len() <= 4;
-            for (k, &(n, m, v)) in g.corners.iter().enumerate() {
-                let (a, b, convex, p) = (s.uses[n].class, s.uses[m].class, pick >> k & 1 == 0, self.b.pos(v));
+            let mut left = pick;
+            for (&(n, m, v), l) in g.corners.iter().zip(&ways) {
+                let (convex, along) = l[left % l.len()];
+                left /= l.len();
+                let (a, b, p) = (s.uses[n].class, s.uses[m].class, self.b.pos(v));
                 s.points.push(p);
                 let start = s.points.len() - 1;
-                good &= g.sprout(&mut s, (a, b), convex, start, usize::MAX, Some((n, m)));
+                good = good && g.sprout_along(&mut s, (a, b), convex, along, start, usize::MAX, Some((n, m)));
             }
             if !good {
-                why.get_or_insert_with(|| cannot("the faces that meet at a corner of the gap do not cross there"));
+                why.get_or_insert_with(|| cannot(g.flush()));
                 continue;
             }
             for e in &mut s.ends {
@@ -666,6 +689,16 @@ impl<'a> Gap<'a> {
             }
         }
         Err(why.unwrap_or_else(|| stop(Refusal::EdgeKind, g.apart())))
+    }
+
+    // the words for two faces that touch each other at a corner of the gap without crossing
+    fn flush(&self) -> String {
+        let s = &self.first;
+        let pair = self.corners.iter().map(|&(n, m, v)| (s.uses[n].class, s.uses[m].class, self.b.pos(v))).find(|&(a, b, p)| self.normal(a, p).zip(self.normal(b, p)).is_none_or(|(n, m)| len3(cross3(n, m)) < num!(length.zero_edge.defeature)));
+        match pair {
+            Some((a, b, p)) => format!("{} and {} run into each other smoothly at {}: they give no new edge there", self.named(a), self.named(b), place(p)),
+            None => "the faces that meet at a corner beside it do not cross there".into(),
+        }
     }
 
     // the words for a gap that nothing closes
@@ -711,16 +744,73 @@ impl<'a> Gap<'a> {
         out
     }
 
-    // a new end out of a point, between two classes; `links`: the uses before and behind it in the outlines of a and b
-    #[allow(clippy::too_many_arguments)]
-    fn sprout(&self, s: &mut State, (a, b): (usize, usize), convex: bool, start: usize, third: usize, links: Option<(usize, usize)>) -> bool {
-        let p = s.points[start];
-        let Some((n, m)) = self.normal(a, p).zip(self.normal(b, p)) else { return false };
-        let x = if convex { cross3(n, m) } else { cross3(m, n) };
-        if len3(x) < num!(length.zero_edge.defeature) {
-            return false;
+    /// Two surfaces that touch at p, with one tangent plane there, cross all the same when they bend differently (two cylinders of one radius, a straight
+    /// fillet beside a round one): the directions in which their crossing leaves p, those into the gap first, and whether it is an outer edge there.
+    /// Empty: they do not touch there, or do not cross
+    fn forks(&self, a: usize, b: usize, p: Vec3) -> Vec<(Vec3, bool)> {
+        let Some((n, m)) = self.normal(a, p).zip(self.normal(b, p)) else { return Vec::new() };
+        if len3(cross3(n, m)) >= num!(length.zero_edge.defeature) || dot3(n, m) < 0.0 {
+            return Vec::new();
         }
-        let Some(d) = unit3(x) else { return false };
+        let room = self.list.iter().map(|f| self.at.boxes()[*f]).fold(crate::boxes::NOWHERE, |a, b| crate::boxes::join(&a, &b));
+        let step = num!(param.difference_step.defeature_forks) * len3(sub3(room.1, room.0));
+        let (Some(x), Some(q)) = (unit3(cross3(n, if n[0].abs() < 0.5 { [1.0, 0.0, 0.0] } else { [0.0, 1.0, 0.0] })), unit3(n)) else { return Vec::new() };
+        let y = cross3(q, x);
+        // a place of surface a beside p, and how far it lies off surface b
+        let beside = |t: f64| -> Option<(Vec3, f64)> {
+            let mut q = add3(p, add3(scale3(x, step * t.cos()), scale3(y, step * t.sin())));
+            for _ in 0..3 {
+                let (d, n) = level(self.surface(a), q)?;
+                q = sub3(q, scale3(n, d));
+            }
+            Some((q, level(self.surface(b), q)?.0))
+        };
+        let n = int!(samples.along.defeature_forks, usize);
+        let at = |k: usize| std::f64::consts::TAU * (k as f64 + 0.5) / n as f64;
+        let mut out: Vec<(f64, Vec3, bool)> = Vec::new();
+        let inward = sub3(scale3(add3(room.0, room.1), 0.5), p);
+        for k in 0..n {
+            let (mut lo, mut hi) = (at(k), at(k + 1));
+            let Some((from, to)) = beside(lo).zip(beside(hi)) else { return Vec::new() };
+            if (from.1 > 0.0) == (to.1 > 0.0) {
+                continue;
+            }
+            for _ in 0..int!(steps.bisection.defeature_hits) {
+                let mid = 0.5 * (lo + hi);
+                match beside(mid) {
+                    Some(q) if (q.1 > 0.0) == (from.1 > 0.0) => lo = mid,
+                    _ => hi = mid,
+                }
+            }
+            let Some((q, _)) = beside(lo) else { continue };
+            let (Some(d), Some((n, m))) = (unit3(sub3(q, p)), self.normal(a, q).zip(self.normal(b, q))) else { continue };
+            out.push((dot3(d, inward), d, dot3(cross3(n, m), d) > 0.0));
+        }
+        out.sort_by(|a, b| b.0.total_cmp(&a.0));
+        out.into_iter().filter(|x| x.0 > 0.0).map(|x| (x.1, x.2)).collect()
+    }
+
+    // a new end out of a point, between two classes; `links`: the uses before and behind it in the outlines of a and b
+    fn sprout(&self, s: &mut State, on: (usize, usize), convex: bool, start: usize, third: usize, links: Option<(usize, usize)>) -> bool {
+        self.sprout_along(s, on, convex, None, start, third, links)
+    }
+
+    // `sprout`; `along`: its direction, where the normals do not tell it
+    #[allow(clippy::too_many_arguments)]
+    fn sprout_along(&self, s: &mut State, (a, b): (usize, usize), convex: bool, along: Option<Vec3>, start: usize, third: usize, links: Option<(usize, usize)>) -> bool {
+        let p = s.points[start];
+        let d = match along {
+            Some(d) => d,
+            None => {
+                let Some((n, m)) = self.normal(a, p).zip(self.normal(b, p)) else { return false };
+                let x = if convex { cross3(n, m) } else { cross3(m, n) };
+                if len3(x) < num!(length.zero_edge.defeature) {
+                    return false;
+                }
+                let Some(d) = unit3(x) else { return false };
+                d
+            }
+        };
         let Some(curve) = Way::between([self.surface(a), self.surface(b)], p, d, 3.0 * self.size) else { return false };
         let curve = Rc::new(curve);
         let way = s.ways.len();
@@ -734,7 +824,7 @@ impl<'a> Gap<'a> {
             s.next[inn] = Some(behind);
         }
         let mut e = End { a, b, out, inn, way, curve, convex: Some(convex), old: false, third, hits: Rc::default() };
-        e.hits = Rc::new(self.hits(&e, Rule { back: false, far: false }));
+        e.hits = Rc::new(self.hits(&e, Rule { back: false, far: false, each: false }));
         s.ends.push(e);
         true
     }
@@ -794,7 +884,12 @@ impl<'a> Gap<'a> {
                 }
             }
             go.sort_by(|x, y| x.0.abs().total_cmp(&y.0.abs()));
-            if best.as_ref().map_or(true, |b| go.len() < b.1.len()) {
+            // An end that leads nowhere now may be met by one that comes later. The first search takes it for a dead end all the same: that keeps it
+            // short, and most gaps close so; the ones after it (`Rule::each`) go on as long as any end leads on
+            if go.is_empty() && !rule.each {
+                return None;
+            }
+            if !go.is_empty() && best.as_ref().map_or(true, |b| go.len() < b.1.len()) {
                 best = Some((i, go));
             }
         }
@@ -1195,7 +1290,7 @@ impl<'a> Gap<'a> {
             let (from, to) = (points[&w.start], points[&to]);
             let e = match &w.curve.exact {
                 Some(e) => with_ends(e.clone(), from, to),
-                None => followed(self.b, [self.rep[w.a], self.rep[w.b]], (from, b.pos(from)), (to, b.pos(to)), w.curve.slope(0.0), self.size)?,
+                None => followed(self.b, [self.rep[w.a], self.rep[w.b]], (from, b.pos(from)), (to, b.pos(to)), w.curve.slope(0.0), self.size).or_else(|e| w.curve.laid(b, from, to).ok_or(e))?,
             };
             id[k] = Some(b.push_edge(e));
             c.edges.push(meet(w.a, w.b));
@@ -1376,8 +1471,14 @@ impl<'a> Gap<'a> {
     // triangles closing against the rest and holding what the formulas say), what they run into, and the number of solids
     fn proved(&self, c: Change) -> Result<Found, Stop> {
         let r = &c.body;
-        let bad = |t: &str| touching(format!("the faces round it do not close to a sound body ({t})"));
-        r.check_quick().map_err(|_| bad("their edges do not pair"))?;
+        // (a person knows the faces of the body that is there, not the numbers in the one that is being made)
+        let named = |f: usize| if let Source::Old(o) = c.faces[f] { words(self.b, o as usize) } else { words(r, f) };
+        let fresh = |f: usize| loops_of(&r.faces[f]).flatten().find(|u| !matches!(c.edges[u.0 .0 as usize], Source::Old(_))).map(|u| format!(" near {}", place(r.pos(r.edge_ends(u.0, u.1).0))));
+        let bad = |f: Option<usize>, t: &str| touching(match f.or_else(|| (0..r.faces.len()).find(|f| fresh(*f).is_some())) {
+            Some(f) => format!("the faces round it grow, but they do not close the body: the new border of {}{} {t}", named(f), fresh(f).unwrap_or_default()),
+            None => String::from("the faces round it grow, but they do not close the body"),
+        });
+        r.check_quick().map_err(|_| bad(None, "would have no face on its other side"))?;
         if let Some(f) = guard::shrunk(&c) {
             self.shrunk.set(Some(f));
             return Err(touching(format!("{} would shrink to nothing: select it too", words(self.b, f))));
@@ -1394,7 +1495,7 @@ impl<'a> Gap<'a> {
         let tol = 1.5 * old + 20.0 * num!(length.lies_on.boolean_fit);
         for f in &news {
             if !matches!(r.faces[f.0 as usize].surface, Surface::Screw { .. }) {
-                crate::step_check::check_face(r, f.0 as usize, tol).map_err(|x| bad(&x.1))?;
+                crate::step_check::check_face(r, f.0 as usize, tol).map_err(|x| bad(Some(f.0 as usize), if x.1.contains("leaves") || x.1.contains(" off ") { "would lie beside that face, not on it" } else { "would turn over" }))?;
             }
         }
         let near = Around::new(r);
@@ -1402,15 +1503,15 @@ impl<'a> Gap<'a> {
         if r.has_screw() {
             let m = r.mesh(chord);
             if m.triangles.is_empty() || !crate::clear::closed(&m) {
-                return Err(bad("its triangles do not close"));
+                return Err(bad(None, "would run across another border"));
             }
         } else if !part_closes(&near, &news, chord) {
-            return Err(bad("its triangles do not close"));
+            return Err(bad(None, "would run across another border"));
         }
         // the formulas against the triangles (each face seen from a place of its own: far from it a hair of a round border counts for much)
         let own = |f: u32| r.pos(r.edge_ends(r.faces[f as usize].outer[0].0, false).0);
         let from = r.pos(r.edge_ends(r.faces[news[0].0 as usize].outer[0].0, false).0);
-        let flat = r.mesh_part(chord, &news).map_err(|_| bad("a face cannot be meshed"))?;
+        let flat = r.mesh_part(chord, &news).map_err(|_| bad(None, "would run across itself"))?;
         let mut flux: HashMap<u32, (f64, f64)> = HashMap::new();
         for (t, f) in flat.triangles.iter().zip(&flat.face_of) {
             let c = own(*f);
@@ -1423,7 +1524,7 @@ impl<'a> Gap<'a> {
             let Some((v, _)) = r.face_flux_at(f.0 as usize, own(f.0)) else { continue };
             let m = flux.get(&f.0).copied().unwrap_or_default();
             if (v / 3.0 - m.0).abs() > num!(relative.result_check.defeature_proved_2) * chord * m.1 + num!(relative.result_check.defeature_proved) {
-                return Err(bad(&format!("{} is not bounded as it should be", words(r, f.0 as usize))));
+                return Err(bad(Some(f.0 as usize), "would run across itself"));
             }
         }
         // what is new lies between the borders of the gap and the new edges (a cone up to its tip; balls and rings: the whole face)
@@ -1445,7 +1546,7 @@ impl<'a> Gap<'a> {
         if let Some((f, g, p)) = crossing(&near, &news, &room, chord) {
             // (round faces of coarse triangles may seem to cross: once more, finer)
             if let Some((f, g, p)) = crossing(&near, &news, &room, chord / 8.0).or_else(|| (chord < num!(mesh.chord.defeature_proved_3)).then_some((f, g, p))) {
-                return Err(touching(format!("{} would grow into {} at {}", words(r, f), words(r, g), place(p))));
+                return Err(touching(format!("{} would grow into {} at {}", named(f), named(g), place(p))));
             }
         }
         // solids
@@ -1467,10 +1568,10 @@ impl<'a> Gap<'a> {
                 let v: f64 = g.iter().filter_map(|f| r.face_flux_at(*f, from)).map(|x| x.0).sum();
                 if v < 0.0 {
                     let rest: Vec<FaceId> = now.iter().filter(|h| *h != g).flatten().map(|f| FaceId(*f as u32)).collect();
-                    let m = r.mesh_part(chord, &rest).map_err(|_| bad("a face cannot be meshed"))?;
+                    let m = r.mesh_part(chord, &rest).map_err(|_| bad(None, "would run across itself"))?;
                     let p = r.pos(r.edge_ends(r.faces[g[0]].outer[0].0, false).0);
                     if !point_in_mesh(&m, p) {
-                        return Err(touching(format!("{} would be left as a hollow outside of the material at {}", words(r, g[0]), place(p))));
+                        return Err(touching(format!("{} would be left as a hollow outside of the material at {}", named(g[0]), place(p))));
                     }
                 }
             }
@@ -1478,8 +1579,8 @@ impl<'a> Gap<'a> {
             let chosen: Vec<&Vec<usize>> = now.iter().filter(|g| !g.iter().any(|f| news.contains(&FaceId(*f as u32)))).collect();
             if !chosen.is_empty() {
                 let main: Vec<FaceId> = now.iter().filter(|g| g.iter().any(|f| news.contains(&FaceId(*f as u32)))).flatten().map(|f| FaceId(*f as u32)).collect();
-                let m = r.mesh_part(chord, &main).map_err(|_| bad("a face cannot be meshed"))?;
-                let was = self.b.mesh_part(chord, &(0..self.b.faces.len()).filter(|f| before.iter().any(|g| g.contains(f) && g.iter().any(|x| self.gone[*x]))).map(|f| FaceId(f as u32)).collect::<Vec<_>>()).map_err(|_| bad("a face cannot be meshed"))?;
+                let m = r.mesh_part(chord, &main).map_err(|_| bad(None, "would run across itself"))?;
+                let was = self.b.mesh_part(chord, &(0..self.b.faces.len()).filter(|f| before.iter().any(|g| g.contains(f) && g.iter().any(|x| self.gone[*x]))).map(|f| FaceId(f as u32)).collect::<Vec<_>>()).map_err(|_| bad(None, "would run across itself"))?;
                 for g in chosen {
                     let p = r.pos(r.edge_ends(r.faces[g[0]].outer[0].0, false).0);
                     if point_in_mesh(&m, p) != point_in_mesh(&was, p) {

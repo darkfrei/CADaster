@@ -313,8 +313,8 @@ pub fn refusal_words(r: &StepRefusal) -> String {
 
 fn plain_refusal(r: kernel::Refusal) -> &'static str {
     match r {
-        kernel::Refusal::Unsupported => "the kernel does not know a face of this form",
-        kernel::Refusal::BrokenModel => "the faces do not close",
+        kernel::Refusal::Unsupported => "one of its faces has a shape that the program cannot draw",
+        kernel::Refusal::BrokenModel => "its faces do not close",
         _ => "the kernel refused it",
     }
 }

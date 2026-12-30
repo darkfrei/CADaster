@@ -38,7 +38,7 @@ fn narrow(b: &Body, f: usize) -> bool {
     area < num!(mesh.heuristic.defeature_narrow) * (0.5 * round).powi(2)
 }
 
-/// the words behind a refusal: what can be deleted that these faces belong to; "" when nothing was found
+/// the words behind a refusal: what can be deleted that these faces belong to, or that nothing of the kind can
 pub(super) fn instead(b: &Body, gone: &[usize]) -> String {
     let at = Around::new(b);
     // the end of one round wall: nothing else is there that it could meet
@@ -49,20 +49,24 @@ pub(super) fn instead(b: &Body, gone: &[usize]) -> String {
         }
     }
     // (a narrow ledge belongs to nothing smaller than the body)
+    let none = || String::from(". No hollow, boss or chain that it belongs to can be deleted as a whole either");
     if gone.iter().all(|f| ledge::is_ledge(&at, *f) && narrow(b, *f)) {
-        return String::new();
+        return none();
     }
+    let mut large = false;
     let mut tried: Vec<Vec<usize>> = vec![gone.to_vec()];
     let ways: [&dyn Fn(Option<bool>) -> bool; 3] = [&|x| x.is_none(), &|x| x != Some(true), &|x| x != Some(false)];
     for over in ways {
         let set = spread(&at, gone, over);
+        // (that much is not tried, and not said to be impossible)
+        large |= set.len() > int!(steps.retries.defeature_most, usize) && 2 * set.len() <= b.faces.len() + 2;
         if set.len() > int!(steps.retries.defeature_most, usize) || 2 * set.len() > b.faces.len() + 2 || tried.contains(&set) {
             continue;
         }
-        if one_group_first(b, &set).is_ok_and(|c| c.with.is_empty() && guard::measured(&at, &set, &c.swallowed, &c.change, c.volume).is_ok()) {
+        if one_group_first(b, &set, false).is_ok_and(|c| c.with.is_empty() && guard::measured(&at, &set, &c.swallowed, &c.change, c.volume).is_ok()) {
             return format!(". What can be deleted: {} together ({})", list(&set), crate::defeature_words::gone(&at, &set));
         }
         tried.push(set);
     }
-    String::new()
+    if large { format!(". It belongs to something of more than {} faces; whether that can be deleted as a whole was not tried", int!(steps.retries.defeature_most, usize)) } else { none() }
 }

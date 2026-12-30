@@ -477,3 +477,29 @@ fn a_piece_of_a_split_wall_takes_the_others_with_it() {
     assert!(a.note.contains("2 more pieces of the same surface went with it"), "{}", a.note);
     holds(&a, 12000.0);
 }
+
+/// one piece out of a chain of chamfers goes alone, and a refusal says what can go instead or that nothing can
+#[test]
+fn one_chamfer_out_of_a_chain() {
+    let mut a = app("rect from 0 0 to 40 30; extrude height 10");
+    // (the edge with its middle here)
+    let edge = |a: &App, p: [f64; 3]| -> usize {
+        let b = &a.project.part_doc().part.as_ref().unwrap().solid;
+        (0..b.edges.len()).find(|e| {
+            let (x, y) = b.edge_ends(cadaster_kernel::EdgeId(*e as u32), false);
+            (0..3).all(|k| ((b.vertices[x.0 as usize][k] + b.vertices[y.0 as usize][k]) / 2.0 - p[k]).abs() < 1e-6)
+        }).unwrap()
+    };
+    let e = edge(&a, [0.0, 0.0, 5.0]);
+    ok(&mut a, &format!("fillet radius 8 edge {e}"));
+    let e = edge(&a, [24.0, 0.0, 10.0]);
+    ok(&mut a, &format!("chamfer size 2 edge {e}"));
+    let cones = |a: &App| -> Vec<usize> { let s = &a.project.part_doc().part.as_ref().unwrap().solid; (0..s.faces.len()).filter(|f| matches!(s.faces[*f].surface, cadaster_kernel::Surface::Cone { .. })).collect() };
+    let (c, v) = (cones(&a), vol(&a));
+    assert_eq!(c.len(), 1);
+    ok(&mut a, &format!("delete face {}", c[0]));
+    assert!(cones(&a).is_empty() && vol(&a) > v && vol(&a) < v + 20.0, "{} {v}: {}", vol(&a), a.note);
+    replays(&a);
+    let mut b = app("rect from 0 0 to 40 30; extrude height 10");
+    no(&mut b, "delete face near 20 15 10", "can be deleted as a whole either");
+}

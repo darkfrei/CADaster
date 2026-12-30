@@ -1364,6 +1364,10 @@ Lines of a `.cadaster-part` file that are new: `sketch origin .. x_axis .. y_axi
 Keys: a letter with Ctrl held does nothing but: Ctrl with the key of Undo (takes back), Ctrl+C, Ctrl+V; Ctrl+Y and Ctrl+Shift with the key
 of Undo say "there is no redo yet".
 
+## Changed in 0.0.136 (the scissors cut one chamfer or fillet out of a chain)
+
+No new word. `delete face` cuts more and its refusals name the faces of the part on the screen. New entries of the number table: `defeature_forks`, `defeature_budget`.
+
 ## Changed in 0.0.135 (the menu "More ..." of a right click is a context menu)
 
 No new command, setting or key. `view.right_menu list` keeps its words; its menu stays inside the window now.

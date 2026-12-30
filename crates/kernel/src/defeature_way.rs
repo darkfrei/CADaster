@@ -144,7 +144,8 @@ impl Way {
             // (a form that does not fit is not taken)
             let off = |q: Vec3| on.iter().map(|s| crate::step_check::surface_gap(s, q)).fold(0.0, f64::max);
             let span = way.range[1].min(TAU);
-            if (0..int!(samples.along.defeature_between)).all(|k| off(way.at(span * f64::from(k) / 9.0)) < num!(length.lies_on.defeature_spot)) {
+            let leaves = unit3(way.slope(0.0)).is_some_and(|x| dot3(x, d) > num!(angle.same_direction.defeature_free));
+            if leaves && (0..int!(samples.along.defeature_between)).all(|k| off(way.at(span * f64::from(k) / 9.0)) < num!(length.lies_on.defeature_spot)) {
                 return Some(way);
             }
         }
@@ -323,6 +324,24 @@ impl Way {
             t = go;
         }
         (t, d(t))
+    }
+
+    /// The piece of a followed way from its start to `to` as a spline edge through its own places. For an end where the two surfaces only touch: there
+    /// `followed` finds no direction to go
+    pub fn laid(&self, b: &Body, from: VertexId, to: VertexId) -> Option<Edge> {
+        let Form::Free { on, .. } = &self.form else { return None };
+        let (p, q) = (b.pos(from), b.pos(to));
+        let (end, far) = self.foot(q, [0.0, self.range[1]]);
+        if far > num!(length.contact.boolean_near) || end <= 0.0 {
+            return None;
+        }
+        let at = |x: f64| -> Result<Vec3, crate::refusal::Refusal> { Ok(if x <= 0.0 { p } else if x >= 1.0 { q } else { self.at(x * end) }) };
+        let off = |q: Vec3, _: f64| -> Result<f64, crate::refusal::Refusal> {
+            let d = |s: &Surface| level(s, q).map(|l| l.0.abs()).ok_or(crate::refusal::Refusal::FilletPath);
+            Ok(d(&on[0])?.max(d(&on[1])?))
+        };
+        let curve = crate::boolean_any_trim::fitted(&at, &off, int!(samples.along.defeature_length, usize) / 3).ok()?;
+        Some(Edge::Spline { from, to, curve: Box::new(curve), range: [0.0, 1.0], meet: None })
     }
 
     /// about how long it is between two parameters

@@ -2,6 +2,25 @@
 
 All notable changes to CADaster, newest version first. Russian version: [CHANGELOG.ru.md](CHANGELOG.ru.md).
 
+## 0.0.136
+
+The scissors cut one chamfer or fillet out of a chain (the second part of the work on `delete face`).
+
+### Mended
+- **One chamfer or one fillet out of a chain is cut** where the faces beside it close the gap; also the ball between three equal
+  fillets, the cone at a chamfered round corner, pieces of rings. Of 300 cuts of the survey that were refused although the gap
+  closes, 83 cut now (2 before).
+- **A refusal named the wrong faces**: "face 3 would grow into face 4" gave the numbers of the unfinished new body. The numbers are
+  those of the part on the screen now.
+- No inner word in a refusal: each names the face, nearly always the place, and what can be deleted instead.
+
+### Known
+- All 3491 right cuts of the survey give the volume they gave; all 88 runaways stay refused.
+- Of the 217 that stay refused: 72 could only close by also taking faces the person did not choose (refused by the rule); 7 would
+  run away; 35 could close by the neighbours alone and are work left (some ball corners, notches in flat walls, holes whose floor
+  is left hanging); 103 were not looked at one by one.
+- A refusal takes longer, because more is searched: at most 5.2 s in the sample (0.3 s before).
+
 ## 0.0.135
 
 The menu "More ..." of a right click is a context menu. The owner, with a picture: "it does not look like a context menu (not all the

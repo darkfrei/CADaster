@@ -1229,6 +1229,7 @@ table! {
             chamfer_curl = 0.001, "chamfer_edges:curl, chamfer_edges:stop";
             chamfer_curl_2 = 0.002, "chamfer_edges:curl";
             chamfer_stop = 0.01, "chamfer_edges:stop";
+            defeature_forks = 0.02, "defeature:forks (how far beside a corner the crossing of two touching faces is looked for, of the size of the gap)";
             defeature_slope = 0.0001, "defeature_way:slope";
             fillet_curl = 0.002, "fillet_general_path:curl";
             fillet_curl_2 = 2.0, "fillet_general_path:curl";
@@ -1550,6 +1551,7 @@ table! {
             chamfer_straight = 8.0, "chamfer_edges:straight";
             chamfer_strides = 8.0, "const STRIDES";
             defeature_between = 9.0, "defeature_way:between";
+            defeature_forks = 72.0, "defeature:forks (directions round a corner)";
             defeature_length = 24.0, "defeature_way:length";
             defeature_steps = 24.0, "const STEPS";
             drawing_draw_walk = 32.0, "drawing:draw_walk";
@@ -1749,6 +1751,7 @@ table! {
             chamfer_beyond = 4000.0, "chamfer_edges:beyond";
             chamfer_volume = 48.0, "chamfer_edges:volume";
             defeature_any_tips = 12.0, "defeature_ledge:any_tips";
+            defeature_budget = 1500.0, "defeature:close (so many steps of the search for the new edges)";
             defeature_guard = 8.0, "defeature_guard:way (so many deleted faces are looked at, the largest ones)";
             defeature_most = 40.0, "const MOST";
             defeature_places = 3.0, "defeature_guard:way (places looked at on each of them)";

@@ -1,4 +1,4 @@
-CADaster 0.0.135   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.136   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
@@ -39,6 +39,15 @@ I WANT TO ...                          -> READ
   write a project as code, parameters  -> New in 0.0.99 (CADaster Code)
   watch a lesson, record a video      -> New in 0.0.105 (a show)
   pictures of parts, an atlas          -> guides\pictures.md ; New in 0.0.96 (pictures)
+
+New in 0.0.136: the scissors cut one chamfer or fillet out of a chain
+  Delete face      One chamfer or one fillet out of a chain is cut where the faces beside it close the gap: "deleted 1
+                   face: the chamfer 2.479 wide; the edge is sharp again". Also the ball between three equal fillets and
+                   the cone at a chamfered round corner.
+  A refusal        Names the face of the part on the screen and the place where the new border would turn over, run across
+                   another or lie beside the face, and says what can be deleted instead. No inner words any more.
+  Still refused    A cut that could only close by also taking faces you did not choose; some ball corners, notches in
+                   flat walls and holes whose floor would be left hanging.
 
 New in 0.0.135: the menu "More ..." of a right click is a context menu
   More ...         Holds only what fits what was clicked, with a picture on every line. A face: History, Cut (by a sketch),

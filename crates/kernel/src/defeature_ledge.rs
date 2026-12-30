@@ -179,7 +179,7 @@ pub(super) fn any_tips(g: &Gap) -> Option<Found> {
             }
             proofs += 1;
             let Some(s) = w.state(&p, Some(tips), None) else { continue };
-            if let Some(x) = g.finish(&s, Rule { back: true, far: false }, &mut why) {
+            if let Some(x) = g.finish(&s, Rule { back: true, far: false, each: false }, &mut why) {
                 return Some(x);
             }
         }
@@ -197,7 +197,7 @@ fn close_one(g: &Gap, why: &mut Option<Stop>) -> Option<Result<Found, Lost>> {
         let c = cycles.remove(i);
         isle = Some([c[0], c[1]]);
     }
-    let rule = Rule { back: true, far: false };
+    let rule = Rule { back: true, far: false, each: false };
     let mut worst: Option<Lost> = None;
     let mut keep = |l: Lost| {
         if worst.as_ref().map_or(true, |w| l.steps > w.steps) {

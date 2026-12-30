@@ -187,7 +187,7 @@ fn the_set_default_is_the_ribbon_of_before() {
         ("Sketch", "XY | XZ | YZ | New | To XY | To YZ | To XZ | Select | Line | Rectangle | Circle | Polygon | Spline | Parallel | Square | At angle | Auxiliary | Mark | Grid | Snap | Extrude | Revolve | Look at | Section | Undo | Clear | Mirror"),
         ("Model", "New | Extrude | Revolve | Chamfer | Fillet | Hole | Fuse | Cut | Common | Mirror | Material | Move | Measure | Measure | Angle | Section | Undo"),
         ("Sheet", "Sheet | From block | Flange L | Flange Z | Flat | Unfold view | Bend Anim | By numbers | Material | Undo"),
-        ("Structure", "Part | Assembly | Standard | Bearings | Profiles | Vase | Gear | Pins | Move | Array | Copy | Negative | End negative | Fix | Join | Place | Properties | Replace"),
+        ("Structure", "Part | Assembly | Standard | Bearings | Profiles | Vase | Gear | Pins | Move | Array | Chain | Copy | Negative | End negative | Fix | Join | Place | Properties | Replace"),
         ("Print", "Z is up | Lean | Lean deg | Save STL | All as STL | As placed"),
         ("View", "At sketch | Corner | Fit | Section | Axes | Sizes | Sketches | Aux lines | Holes | Sinks | Chamfers | Lists | Program | Commands"),
     ];

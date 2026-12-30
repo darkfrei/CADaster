@@ -229,7 +229,7 @@ impl Project {
     }
 
     // the plane of a sketch in the coordinates of what stands at `base`: zero point, X, Y, normal
-    fn plane_seen(&self, i: usize, base: &Pose) -> [V3; 4] {
+    pub(super) fn plane_seen(&self, i: usize, base: &Pose) -> [V3; 4] {
         let f = self.doc_at(i).map_or(crate::model::WORLD, |d| d.frame());
         let (t, s) = after(&inverse(base), &self.pose_of(i));
         let o = super::apply(&t, f.o);

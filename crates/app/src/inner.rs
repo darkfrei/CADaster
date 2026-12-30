@@ -563,7 +563,7 @@ mod of_program {
     use crate::doc::{Detail, Negative, Op, Print, Role, Sink};
     use crate::fillet::{FaceWord, Legs, Pick, Round};
     use crate::model::{Drill, Flat, Frame, How, Outline, Sheet};
-    use crate::project::{Kind, Node, Way};
+    use crate::project::{Hinge, Kind, Node, Way};
     use crate::regions::{Piece, Src};
     use cadaster_kernel::Span;
     use crate::stepin::Read;
@@ -591,9 +591,10 @@ mod of_program {
     inner_enum!(Counter { 0 Ratio(w), 1 Law(p) });
     inner_fields!(Kept { kind, count, drawn, size, depth, inner, round, height, radius, twist, between, wall, floor, tolerance } + { counter = None, pair = true, apart = None, blend = 0.0, rings = false, band = 0.0, left = vec![] });
     inner_fields!(Read { faces, edges, paint, volume, area, boxed, uncertainty });
-    inner_enum!(Way { 0 Line { by, whole, second }, 1 Around { axis, at, angle, step }, 2 Helix { axis, at, step, rise }, 3 Along { part, edge, edges, from, to, normal, face }, 4 Wall { part, piece, from, to, normal } });
+    inner_enum!(Way { 0 Line { by, whole, second }, 1 Around { axis, at, angle, step }, 2 Helix { axis, at, step, rise }, 3 Along { part, edge, edges, from, to, normal, face }, 4 Wall { part, piece, from, to, normal }, 5 Chain { sketch, other, adapter, fit, start, reverse, over, near } });
     inner_enum!(Kind { 0 Assembly, 1 Part(d), 2 Instance(n), 3 Array(a), 4 Sharer(n), 5 Mesh(u) });
-    inner_fields!(Node { name, parent, kind, shown, shift, turn, fixed, joined, folder, item });
+    inner_fields!(Hinge { a, b, axis });
+    inner_fields!(Node { name, parent, kind, shown, shift, turn, fixed, joined, folder, item } + { hinge = None });
 }
 
 /// the name a STEP text of ours gives its body

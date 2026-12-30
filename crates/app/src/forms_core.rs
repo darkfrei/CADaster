@@ -43,7 +43,19 @@ const OFFSET_CORNERS: &[(&str, &str)] = &[("as set", ""), ("round", "corners rou
 const BETWEEN: &[(&str, &str)] = &[("as set", ""), ("smooth", "smooth"), ("ruled", "ruled")];
 const MATCH: &[(&str, &str)] = &[("as set", ""), ("corners", "match corners"), ("length", "match length")];
 
-pub(crate) static TOOLS: [FormTool; 29] = [
+const WALK: Kind = Pick(&[("as the line goes", ""), ("the other way", "reverse on")]);
+const SIDE: Kind = Pick(&[("as drawn", ""), ("turned over", "over on")]);
+
+pub(crate) static TOOLS: [FormTool; 30] = [
+    FormTool {
+        id: crate::forms::chain_panel::TOOL, title: "Chain", icon: "model.pattern_ring", key: '\u{e0f2}', help: "array", addon: "", stays: true,
+        tip: "a chain of links along the lines and arcs of a sketch, hinge to hinge; first each link says its two hinge points (tab Hinges)",
+        modes: &[
+            FormMode { name: "Lay", line: "array", about: "click the link, then the line of the sketch. By turns: a second link; Adapter: the last one, for an odd count. Count empty: all that fit", fields: &[f("row", "First link", Row(false)), f("chain", "Line (sketch)", Path), f("near", "Near", Raw("")), f("other", "By turns", Spare), f("adapter", "Adapter", Spare), f("count", "Count", Num("")), f("start", "Start mm", Num("")), f("", "Walk", WALK), f("", "Links", SIDE)], go: Some(crate::forms::chain_panel::lay), ..PLAIN },
+            FormMode { name: "Hinges", line: "hinge", about: "click the two pin holes of a link: the rim of each, or its round wall (or a flat face). The axis is that of the hole. Or type", fields: &[f("row", "Link", Row(false)), f("a", "Hinge 1 X", Hinge), f("a", "Hinge 1 Y", Hinge), f("a", "Hinge 1 Z", Hinge), f("b", "Hinge 2 X", Hinge), f("b", "Hinge 2 Y", Hinge), f("b", "Hinge 2 Z", Hinge), f("axis", "Axis X", Num("")), f("axis", "Axis Y", Num("")), f("axis", "Axis Z", Num(""))], ..PLAIN },
+            FormMode { name: "Change", line: "array", about: "other numbers of a chain that is there; what is empty stays. By turns, Adapter: a row, or the word none", fields: &[f("row", "Chain", Row(false)), f("chain", "Line (sketch)", Spare), f("other", "By turns", Spare), f("adapter", "Adapter", Spare), f("count", "Count", Num("")), f("fit", "All that fit", Flag), f("start", "Start mm", Num("")), f("", "Walk", Pick(&[("stays", ""), ("the other way", "reverse on"), ("as the line goes", "reverse off")])), f("", "Links", Pick(&[("stay", ""), ("turned over", "over on"), ("as drawn", "over off")]))], ..PLAIN },
+        ],
+    },
     FormTool {
         id: crate::new_sketch::TOOL, title: "New sketch", icon: "sketch.new", key: '\u{e0db}', help: "sketch", addon: "", stays: false,
         tip: "a new sketch: on a plane or a flat face, at a distance from one, by a point and a direction, through three points, by numbers",

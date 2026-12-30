@@ -1,4 +1,4 @@
-CADaster 0.0.136   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.137   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
@@ -39,6 +39,18 @@ I WANT TO ...                          -> READ
   write a project as code, parameters  -> New in 0.0.99 (CADaster Code)
   watch a lesson, record a video      -> New in 0.0.105 (a show)
   pictures of parts, an atlas          -> guides\pictures.md ; New in 0.0.96 (pictures)
+
+New in 0.0.137: a chain of links along a sketch
+  Lays the links of a track or a bicycle chain along the lines and arcs of a sketch, hinge to hinge.
+  1. The link: button Chain > tab Hinges: click the rim of the first pin hole, then of the second; OK.
+     (command: hinge row Link a -8 0 0 b 8 0 0)
+  2. The line: a sketch of its own, straight pieces and arcs, open or a closed loop.
+  3. Chain > tab Lay: click the link, then the line; Count empty = all that fit; OK.
+     (command: array row Link chain Sketch.1 fit)
+  By turns: a second link (even count). Adapter: the last link (odd count). All links have the same step.
+  What is left of the line is said below the panel and in the status line. Nothing is stretched.
+  Walk: the other way; Links: turned over; Start mm: where the first hinge sits.
+  Change later: right click on the chain > Change array (or array row Array.1 count 20). Take apart: array row Array.1 apart.
 
 New in 0.0.136: the scissors cut one chamfer or fillet out of a chain
   Delete face      One chamfer or one fillet out of a chain is cut where the faces beside it close the gap: "deleted 1

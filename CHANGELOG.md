@@ -2,6 +2,33 @@
 
 All notable changes to CADaster, newest version first. Russian version: [CHANGELOG.ru.md](CHANGELOG.ru.md).
 
+## 0.0.137
+
+A chain of links along a sketch. The owner: "laying the links out in the assembly along a sketch: placing them by hand is boring.
+Add an array of links along a sketch, with the turning counted", "both ways: rope and chain; the rope later, now only the chain",
+and: "look how a bicycle chain is made: the links are outer, then inner, by turns, the step is one."
+
+### Added
+- **A link keeps its two hinge points** (Structure > Chain > tab Hinges: click the rims of the two pin holes; `hinge row Link
+  a -8 0 0 b 8 0 0`). The distance between them is the step of the link.
+- **A chain along a line of a sketch** (tab Lay; `array row Link chain Sketch.1 fit`): straight pieces and arcs, an open line
+  or a closed loop. Every link is an instance, joined hinge to hinge and turned with the line; on an arc the hinges step along
+  chords. As many as fit, or a count.
+- **Three kinds**: all links alike; two links by turns (an even count); by turns with one adapter as the last (an odd count).
+  All links of a chain have one step: links with different hinge distances are refused with both numbers.
+- What is left of the line is said and nothing is stretched: "the loop closes exactly with 18 links", "the loop is 0.328 mm
+  longer than 18 links".
+
+### Known
+- Where the first hinge sits (`start`) decides whether a loop closes: hinges that straddle the joins of arcs and straights take
+  another length.
+- The program does not check the links for collision with each other or with wheels: the link must leave the room itself.
+- A link of a chain is not moved by hand: change the line, the hinges or the chain, or take it apart.
+- Not here yet: the rope (the step along the line), skipping links, a hint which distance of the wheels would close a loop, a
+  line of splines. Tried with one link shape only; the three kinds with really different bodies by tests of copies.
+- Checked with the parts of lessons 2.8 and 2.10: 18 links round two sprockets, no overlap between any two bodies, 0.2 mm
+  between neighbours.
+
 ## 0.0.136
 
 The scissors cut one chamfer or fillet out of a chain (the second part of the work on `delete face`).

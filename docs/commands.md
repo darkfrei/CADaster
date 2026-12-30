@@ -1364,6 +1364,13 @@ Lines of a `.cadaster-part` file that are new: `sketch origin .. x_axis .. y_axi
 Keys: a letter with Ctrl held does nothing but: Ctrl with the key of Undo (takes back), Ctrl+C, Ctrl+V; Ctrl+Y and Ctrl+Shift with the key
 of Undo say "there is no redo yet".
 
+## Changed in 0.0.137 (a chain of links along a sketch)
+
+- `hinge row <part> a <x> <y> <z> b <x> <y> <z>`: the two hinge points of a link, kept in the part.
+- `array row <link> chain <sketch> [fit | count <n>] [other <link>] [adapter <link>] [start <mm>] [reverse] [over] [near <x> <y>]`:
+  the chain along the line of the sketch; `other` gives the second link of a chain by turns, `adapter` the last link of an odd one.
+- `array row <array> count <n>`, `array row <array> apart`: as for the other arrays.
+
 ## Changed in 0.0.136 (the scissors cut one chamfer or fillet out of a chain)
 
 No new word. `delete face` cuts more and its refusals name the faces of the part on the screen. New entries of the number table: `defeature_forks`, `defeature_budget`.

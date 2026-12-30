@@ -10,6 +10,8 @@
 //   array row <source> along wall [of <turned part>] [piece <n>] count <n> [from <0..1>] [to <0..1>] [orient normal|keep]
 //   array row <array> count 12 | step 20 | dx 5 | skip 3 5 | skip off ...       (other numbers, the same row)
 //   array row <array> apart                                                     (ordinary copies)
+//   array row <link A> chain <sketch> [other <link B> [adapter <link C>]] count <n> | fit [start <mm>] [reverse on|off] [over on|off]
+//       [near <x> <y> <z>]                                                      (a chain along a drawn line: repeats_chain.rs)
 //   negative row <tool> [<tool> ..] of <part> | negative row <tool> off
 //   negative change row <hole> diameter <mm> ...        (other numbers for a hole that is there: holes.rs)
 //   negative hole diameter <mm> depth <mm>|through [mouth fillet|chamfer <mm>] [bottom flat | bottom cone <deg>] [at ..] [normal ..] [of <part>]
@@ -36,6 +38,10 @@ use std::f64::consts::TAU;
 #[path = "repeats_rail.rs"]
 mod rail;
 use rail::{Rail, Wall};
+#[path = "repeats_chain.rs"]
+mod links;
+pub(crate) use links::{hinge_read, Hinge};
+use links::hinge_line;
 
 type V3 = [f64; 3];
 /// a member: its place along the first and the second way, from 0. (0, 0) is the source
@@ -53,6 +59,9 @@ pub enum Way {
     Along { part: String, edge: Pick, edges: usize, from: f64, to: f64, normal: bool, face: Option<FaceWord> },
     /// at equal distances along the wall line of a turned body: a line of the outline it was turned from, by the number of one piece of it
     Wall { part: String, piece: usize, from: f64, to: f64, normal: bool },
+    /// a chain of links along the lines of a sketch, hinge to hinge. `other`: the link that takes turns with the first one,
+    /// `adapter`: the last link; `fit`: as many as fit, else the count is given
+    Chain { sketch: String, other: Option<String>, adapter: Option<String>, fit: bool, start: f64, reverse: bool, over: bool, near: Option<V3> },
 }
 
 impl Way {
@@ -60,12 +69,14 @@ impl Way {
     fn hangs(&self) -> Option<(&String, bool)> {
         match self {
             Way::Along { part, normal, .. } | Way::Wall { part, normal, .. } => Some((part, *normal)),
+            Way::Chain { sketch, .. } => Some((sketch, false)),
             _ => None,
         }
     }
     fn hangs_mut(&mut self) -> Option<&mut String> {
         match self {
             Way::Along { part, .. } | Way::Wall { part, .. } => Some(part),
+            Way::Chain { sketch, .. } => Some(sketch),
             _ => None,
         }
     }
@@ -138,6 +149,36 @@ impl Array {
         }
     }
 
+    /// the label of the link that member k (from 0) is: of a chain the links take turns and the adapter is last
+    pub(crate) fn link_of(&self, k: usize) -> &str {
+        match &self.way {
+            Way::Chain { adapter: Some(c), .. } if k + 1 == self.count => c,
+            Way::Chain { other: Some(b), .. } if k % 2 == 1 => b,
+            _ => &self.source,
+        }
+    }
+
+    /// the place (from 0) where the first one of this link itself stands, which is no instance
+    pub(crate) fn home(&self, label: &str) -> Option<usize> {
+        if label == self.source {
+            return Some(0);
+        }
+        match &self.way {
+            Way::Chain { other: Some(b), .. } if b == label => Some(1),
+            Way::Chain { adapter: Some(c), .. } if c == label => Some(self.count.saturating_sub(1)),
+            _ => None,
+        }
+    }
+
+    /// the rows that are repeated: the source, and of a chain the other link and the adapter
+    pub(crate) fn firsts(&self) -> Vec<&String> {
+        let more = match &self.way {
+            Way::Chain { other, adapter, .. } => [other.as_ref(), adapter.as_ref()],
+            _ => [None, None],
+        };
+        std::iter::once(&self.source).chain(more.into_iter().flatten()).collect()
+    }
+
     /// how many places it has, skipped ones too
     pub fn places(&self) -> usize {
         self.count * self.second()
@@ -187,6 +228,11 @@ impl Array {
             Way::Helix { axis: a, at, step, rise } => format!("{n} on a helix around {} through {}, step {} deg and {} mm", axis(a), nums(*at), short(*step), short(*rise)),
             Way::Along { part, edge, normal, .. } => format!("{n} along {} of {part}{}", edge.text(), if *normal { ", square to its face" } else { "" }),
             Way::Wall { part, piece, normal, .. } => format!("{n} along the wall of {part}, piece {piece}{}", if *normal { ", square to it" } else { "" }),
+            Way::Chain { sketch, other, adapter, .. } => {
+                let by = other.as_ref().map_or(String::new(), |b| format!(", by turns with \"{b}\""));
+                let last = adapter.as_ref().map_or(String::new(), |c| format!(", \"{c}\" last"));
+                format!("a chain of {n} links along {sketch}{by}{last}")
+            }
         }
     }
 
@@ -199,7 +245,7 @@ impl Array {
 // ---------------------------------------------------------------- the rows of an array
 
 pub(super) fn node(name: String, parent: Option<usize>, kind: Kind, pose: Pose) -> Node {
-    Node { name, parent, kind, shown: true, shift: pose.1, turn: pose.0, fixed: None, joined: vec![], folder: true, item: 0 }
+    Node { name, parent, kind, shown: true, shift: pose.1, turn: pose.0, fixed: None, joined: vec![], folder: true, item: 0, hinge: None }
 }
 
 /// everything a refused line has to put back
@@ -291,7 +337,7 @@ impl Project {
     /// the array that has this row as its source
     pub(crate) fn source_of(&self, i: usize) -> Option<usize> {
         let p = self.nodes[i].parent?;
-        self.array_of(p).filter(|a| a.source == self.nodes[i].name).map(|_| p)
+        self.array_of(p).filter(|a| a.firsts().contains(&&self.nodes[i].name)).map(|_| p)
     }
 
     /// the row and all that lies in it, what holds a row before that row
@@ -314,15 +360,28 @@ impl Project {
             let Some(mut a) = self.array_of(i).cloned() else { continue };
             // what was made beside the source (a copy, an instance of it) stands beside the array
             for c in 0..self.nodes.len() {
-                if self.nodes[c].parent == Some(i) && self.nodes[c].name != a.source && !a.labels.values().any(|l| *l == self.nodes[c].name) {
+                if self.nodes[c].parent == Some(i) && !a.firsts().contains(&&self.nodes[c].name) && !a.labels.values().any(|l| *l == self.nodes[c].name) {
                     self.put_out(c);
                 }
             }
-            let Some(src) = self.at_label(&a.source).filter(|s| self.nodes[*s].parent == Some(i)) else { continue };
-            let rows: Vec<usize> = self.rows_from(src).into_iter().filter(|&r| !self.is_sketch(r)).collect();
+            if self.at_label(&a.source).is_none_or(|s| self.nodes[s].parent != Some(i)) {
+                continue;
+            }
+            // how many links a chain has follows from its line (a chain that cannot be laid keeps what it had; place_members says why)
+            if let Way::Chain { .. } = a.way {
+                if let Ok(layout) = self.chain_layout(&a) {
+                    a.count = layout.count;
+                }
+            }
             let mut stay = BTreeSet::new();
-            let keys: Vec<Key> = a.keys().filter(|k| *k != (0, 0) && !a.skip.contains(k)).collect();
+            let keys: Vec<Key> = a.keys().filter(|k| !a.skip.contains(k)).collect();
             for k in keys {
+                let link = a.link_of(k.0).to_string();
+                if k.1 == 0 && a.home(&link) == Some(k.0) {
+                    continue;
+                }
+                let Some(src) = self.at_label(&link).filter(|s| self.nodes[*s].parent == Some(i)) else { continue };
+                let rows: Vec<usize> = self.rows_from(src).into_iter().filter(|&r| !self.is_sketch(r)).collect();
                 // the row of this member for a row of the source
                 let mut twin: HashMap<usize, usize> = HashMap::new();
                 for &r in &rows {
@@ -435,6 +494,8 @@ impl Project {
                 let first = inverse(&places[0]);
                 (a.keys().zip(&places).map(|(k, p)| (k, if k.0 == 0 { zero } else { after(p, &first) })).collect(), places[0], None)
             }
+            // (a chain places every link by its own hinges: place_chain)
+            Way::Chain { .. } => return Err(String::from("array: a chain is shown by its own panel")),
         })
     }
 
@@ -447,6 +508,14 @@ impl Project {
             for &i in &order {
                 let label = self.nodes[i].name.clone();
                 let Some(a) = self.array_of(i) else { continue };
+                if matches!(a.way, Way::Chain { .. }) {
+                    if let Err(e) = self.place_chain(i) {
+                        if round == 0 {
+                            self.tie_trouble.push(format!("{label}: {}", e.trim_start_matches("array: ")));
+                        }
+                    }
+                    continue;
+                }
                 let (members, first, kept) = match self.members_at(a, &self.pose_of(i)) {
                     Ok(m) => m,
                     Err(e) => {
@@ -510,6 +579,11 @@ impl Project {
             if a.source == old {
                 a.source = new.to_string();
             }
+            if let Way::Chain { other, adapter, .. } = &mut a.way {
+                for x in [other, adapter].into_iter().flatten().filter(|x| *x == old) {
+                    *x = new.to_string();
+                }
+            }
             if let Some(part) = a.way.hangs_mut().filter(|p| *p == old) {
                 *part = new.to_string();
             }
@@ -527,6 +601,13 @@ impl Project {
         if let Some(part) = a.way.hangs_mut() {
             if let Some((n, _)) = names.get(part) {
                 *part = n.clone();
+            }
+        }
+        if let Way::Chain { other, adapter, .. } = &mut a.way {
+            for x in [other, adapter].into_iter().flatten() {
+                if let Some((n, _)) = names.get(x) {
+                    *x = n.clone();
+                }
             }
         }
     }
@@ -552,13 +633,21 @@ impl Project {
                 match w[0] {
                     "pick" if !matches!(self.nodes[i].kind, Kind::Assembly) => {}
                     "delete" => return Err(format!("{row} is member {n} of {array}: switch it off (array row \"{array}\" skip {n}), or take the array apart (array row \"{array}\" apart)")),
+                    _ if matches!(self.array_of(a).map(|a| &a.way), Some(Way::Chain { .. })) => return Err(format!("{row} is link {n} of the chain {array}, which says where it stands: change the line, the hinges or the chain, or take it apart (array row \"{array}\" apart)")),
                     _ => return Err(format!("{row} is member {n} of {array}, which says where it stands: move or change the first one (\"{src}\") and all follow, move \"{array}\" itself, or take it apart (array row \"{array}\" apart)")),
                 }
+            }
+            let chain = self.source_of(i).filter(|a| matches!(self.array_of(*a).map(|a| &a.way), Some(Way::Chain { .. })));
+            if let (Some(a), true) = (chain, matches!(w[0], "place" | "turn" | "fix" | "join")) {
+                return Err(format!("{} is a link of the chain {}, which says where it stands: change the line, the hinges or the chain, or take it apart (array row \"{1}\" apart)", self.nodes[i].name, self.nodes[a].name));
             }
             if let (Some(a), "move") = (self.source_of(i).filter(|_| k == from), w[0]) {
                 return Err(format!("{} is what {} repeats: it stays in it (array row \"{1}\" apart gives ordinary rows)", self.nodes[i].name, self.nodes[a].name));
             }
             if let (Some((way, (part, _))), true) = (self.array_of(i).and_then(|a| Some((&a.way, a.way.hangs()?))), matches!(w[0], "place" | "turn" | "fix" | "join")) {
+                if matches!(way, Way::Chain { .. }) {
+                    return Err(format!("{} is laid along the lines of {part}: draw them elsewhere (or move {part}), or take the chain apart", self.nodes[i].name));
+                }
                 let on = if matches!(way, Way::Wall { .. }) { "the wall" } else { "an edge" };
                 return Err(format!("{} hangs on {on} of {part}: move {part}, or the first one (\"{}\"): all members move by the same", self.nodes[i].name, self.array_of(i).map_or("", |a| a.source.as_str())));
             }
@@ -1013,9 +1102,9 @@ pub(crate) fn cut_rounded(body: &Body, tool: &Body, tolerance: f64) -> Option<Re
 const FORM_ARRAY: Form = Form {
     cmd: "array",
     example: "array row Pin around axis z at 0 0 0 count 6   or   array row Pin line dx 20 dy 0 dz 0 count 4   or   array row Pin helix axis z count 24 step 20 rise 3   or   array row Pin along edge 12 of Vase count 20   or   array row Pin along wall of Pot piece 1 count 8   or, for an array that is there,   array row Array.1 count 12   array row Array.1 skip 3 5   array row Array.1 apart   (the selected row when row is left out)",
-    names: &[("row", REST), ("line", 0), ("around", 0), ("helix", 0), ("along", 0), ("dx", 1), ("dy", 1), ("dz", 1), ("to", REST), ("line2", 0), ("count", 1), ("count2", 1), ("axis", 1), ("at", 3), ("angle", 1), ("step", 1), ("rise", 1), ("edge", 1), ("wall", 0), ("piece", 1), ("of", REST), ("from", 1), ("orient", 1), ("face", REST), ("skip", REST), ("apart", 0)],
+    names: &[("row", REST), ("line", 0), ("around", 0), ("helix", 0), ("along", 0), ("dx", 1), ("dy", 1), ("dz", 1), ("to", REST), ("line2", 0), ("count", 1), ("count2", 1), ("axis", 1), ("at", 3), ("angle", 1), ("step", 1), ("rise", 1), ("edge", 1), ("wall", 0), ("piece", 1), ("of", REST), ("from", 1), ("orient", 1), ("face", REST), ("skip", REST), ("apart", 0), ("chain", REST), ("other", REST), ("adapter", REST), ("fit", 0), ("start", 1), ("reverse", 1), ("over", 1), ("near", 3)],
     repeat: &["dx", "dy", "dz"],
-    text: &["row", "axis", "of", "orient", "face", "skip"],
+    text: &["row", "axis", "of", "orient", "face", "skip", "chain", "other", "adapter", "reverse", "over"],
 };
 
 const FORM_NEGATIVE: Form = Form {
@@ -1026,9 +1115,9 @@ const FORM_NEGATIVE: Form = Form {
     text: &["row", "of", "mouth", "bottom", "name"],
 };
 
-const KINDS: [&str; 4] = ["line", "around", "helix", "along"];
+const KINDS: [&str; 5] = ["line", "around", "helix", "along", "chain"];
 /// the numbers that belong to each kind
-const OF_KIND: [&[&str]; 4] = [&["dx", "dy", "dz", "to", "line2", "count2"], &["axis", "at", "angle", "step"], &["axis", "at", "step", "rise"], &["edge", "wall", "piece", "of", "from", "to", "orient", "face"]];
+const OF_KIND: [&[&str]; 5] = [&["dx", "dy", "dz", "to", "line2", "count2"], &["axis", "at", "angle", "step"], &["axis", "at", "step", "rise"], &["edge", "wall", "piece", "of", "from", "to", "orient", "face"], &["other", "adapter", "fit", "start", "reverse", "over", "near"]];
 
 fn is_kind(p: &Pairs) -> Option<usize> {
     KINDS.iter().position(|k| p.has(k))
@@ -1040,6 +1129,9 @@ fn quoted(v: &[String]) -> String {
 
 /// `array ...` and `negative ...` as the log keeps them (pairs.rs asks)
 pub(crate) fn line(cmd: &str, args: &[String], c: &Ctx) -> Result<Norm, String> {
+    if cmd == "hinge" {
+        return hinge_line(args, c);
+    }
     let f = if cmd == "array" { &FORM_ARRAY } else { &FORM_NEGATIVE };
     let known = |a: &String| f.names.iter().any(|n| n.0 == a.split('=').next().unwrap_or(""));
     if let Some(a) = args.first().filter(|a| !known(a)) {
@@ -1054,11 +1146,11 @@ pub(crate) fn line(cmd: &str, args: &[String], c: &Ctx) -> Result<Norm, String> 
     let _ = row;
     let more: Vec<&'static str> = p.items.iter().map(|i| i.0).filter(|n| *n != "row").collect();
     if more.is_empty() {
-        return Err(pairs::refuse(f, "say how: line, around, helix or along; or what changes: count, skip, apart ..."));
+        return Err(pairs::refuse(f, "say how: line, around, helix, along or chain; or what changes: count, skip, apart ..."));
     }
     let kinds = KINDS.iter().filter(|k| p.has(k)).count();
     if kinds > 1 {
-        return Err(pairs::refuse(f, "line, around, helix and along: give one of them"));
+        return Err(pairs::refuse(f, "line, around, helix, along and chain: give one of them"));
     }
     if let Some(k) = is_kind(&p) {
         if p.has("apart") {
@@ -1067,8 +1159,14 @@ pub(crate) fn line(cmd: &str, args: &[String], c: &Ctx) -> Result<Norm, String> 
         if let Some(n) = more.iter().find(|n| !matches!(**n, "count" | "skip") && !KINDS.contains(n) && !OF_KIND[k].contains(n)) {
             return Err(pairs::refuse(f, &format!("{n} does not go with {}", KINDS[k])));
         }
-        if !p.has("count") {
-            return Err(pairs::refuse(f, "count is missing: how many, the first one counted"));
+        if !p.has("count") && !p.has("fit") {
+            return Err(pairs::refuse(f, if k == 4 { "count <n> or fit is missing: how many links, or as many as fit" } else { "count is missing: how many, the first one counted" }));
+        }
+        if p.has("count") && p.has("fit") {
+            return Err(pairs::refuse(f, "count and fit: give one of them"));
+        }
+        if p.has("adapter") && !p.has("other") {
+            return Err(pairs::refuse(f, "adapter ends a chain whose links take turns: say other <link B> too"));
         }
         for n in match k { 2 => &["step", "rise"][..], 3 if !p.has("wall") => &["edge"][..], _ => &[] } {
             if !p.has(n) {
@@ -1089,7 +1187,10 @@ pub(crate) fn line(cmd: &str, args: &[String], c: &Ctx) -> Result<Norm, String> 
         return Err(pairs::refuse(f, "apart stands alone"));
     }
     for (n, v) in p.items.iter().filter(|i| i.0 != "row") {
-        o.put(n, if *n == "of" { vec![quoted(v)] } else { v.clone() });
+        // ("none", which a code says as "none" and a line writes as off)
+        let name = matches!(*n, "of" | "chain" | "other" | "adapter") && !(v.len() == 1 && matches!(v[0].trim_matches('"'), "none" | "off"));
+        let plain = matches!(*n, "other" | "adapter") && !name;
+        o.put(n, if name { vec![quoted(v)] } else if plain { vec![String::from("off")] } else { v.clone() });
     }
     let zero = |n: usize| vec![String::from("0"); n];
     match is_kind(&p) {
@@ -1110,6 +1211,13 @@ pub(crate) fn line(cmd: &str, args: &[String], c: &Ctx) -> Result<Norm, String> 
                 o.fill("of", vec![part]);
             }
             for (n, v) in [("from", "0"), ("to", "1"), ("orient", "normal")] {
+                if !p.has(n) {
+                    o.fill(n, vec![v.to_string()]);
+                }
+            }
+        }
+        Some(4) => {
+            for (n, v) in [("start", "0"), ("reverse", "off"), ("over", "off")] {
                 if !p.has(n) {
                     o.fill(n, vec![v.to_string()]);
                 }
@@ -1226,7 +1334,11 @@ impl Project {
             Way::Around { .. } => 1,
             Way::Helix { .. } => 2,
             Way::Along { .. } | Way::Wall { .. } => 3,
+            Way::Chain { .. } => 4,
         };
+        if kind == 4 && p.has("skip") {
+            return Err(String::from("array: a chain has no gaps: skip does not go with it (a shorter line or count <n>)"));
+        }
         if let Some(n) = p.items.iter().map(|i| i.0).find(|n| !matches!(*n, "row" | "count" | "skip") && !KINDS.contains(n) && !OF_KIND[kind].contains(n)) {
             return Err(format!("array: {n} does not go with an array of the kind {} (it takes count, skip, {})", KINDS[kind], OF_KIND[kind].join(", ")));
         }
@@ -1235,6 +1347,38 @@ impl Project {
         }
         let axis_word = |v: &str| ["x", "y", "z"].iter().position(|a| *a == v).ok_or(format!("array: axis is x, y or z, not {v}"));
         match &mut a.way {
+            Way::Chain { sketch, other, adapter, fit, start, reverse, over, near } => {
+                let name = |v: &[String]| -> Result<String, String> { Ok(self.nodes[self.find(v[0].trim_matches('"'))?].name.clone()) };
+                if let Some(v) = p.get("chain") {
+                    *sketch = name(v)?;
+                }
+                for (word, link) in [("other", &mut *other), ("adapter", &mut *adapter)] {
+                    if let Some(v) = p.get(word) {
+                        *link = match v[0].trim_matches('"') {
+                            "none" | "off" => None,
+                            _ => Some(name(v)?),
+                        };
+                    }
+                }
+                if adapter.is_some() && other.is_none() {
+                    return Err(String::from("array: an adapter ends a chain whose links take turns: adapter none, or other <link B>"));
+                }
+                if p.has("fit") {
+                    *fit = true;
+                } else if p.has("count") {
+                    *fit = false;
+                }
+                *start = number(p, "start").unwrap_or(*start);
+                *near = point(p, "near").or(*near);
+                for (word, switch) in [("reverse", reverse), ("over", over)] {
+                    match p.one(word) {
+                        Some("on") => *switch = true,
+                        Some("off") => *switch = false,
+                        Some(v) => return Err(format!("array: {word} is on or off, not {v}")),
+                        None => {}
+                    }
+                }
+            }
             Way::Line { by, whole, second } => {
                 let [one, two] = steps(p);
                 if let Some(v) = p.get("to") {
@@ -1366,6 +1510,9 @@ impl Project {
 
     /// the word `array`
     pub(super) fn array_run(&mut self, canon: &str) -> Result<String, String> {
+        if canon.starts_with("hinge ") {
+            return self.hinge_run(canon);
+        }
         let p = asked(&FORM_ARRAY, canon)?;
         let i = self.find(p.get("row").map_or("", |v| v[0].trim_matches('"')))?;
         if self.replaying {
@@ -1387,7 +1534,17 @@ impl Project {
                 return self.array_apart(i);
             }
             self.array_numbers(&mut a, &p)?;
+            let (links, out) = self.chain_settled(&mut a, Some(i))?;
             self.nodes[i].kind = Kind::Array(Box::new(a));
+            // links that are none any more stand beside the array, new ones go into it
+            for r in out {
+                self.put_out(r);
+            }
+            for r in links {
+                if self.nodes[r].parent != Some(i) {
+                    self.nodes[r].parent = Some(i);
+                }
+            }
             self.proved_array(was, &before, &label, canon)?;
             return Ok(self.array_said(&label));
         };
@@ -1402,7 +1559,8 @@ impl Project {
             return Err(format!("{} is repeated by {a} already: change that (array row \"{a}\" count 12), or repeat {a} itself for a second way", self.nodes[i].name));
         }
         let zero = [0.0; 3];
-        let a = self.array_begun(i, kind, &p)?;
+        let mut a = self.array_begun(i, kind, &p)?;
+        let (links, _) = self.chain_settled(&mut a, None)?;
         let along = match a.way.hangs() {
             Some((part, normal)) => {
                 let j = self.at_label(part).unwrap_or(i);
@@ -1422,6 +1580,10 @@ impl Project {
         self.nodes.push(node(name.clone(), parent, Kind::Array(Box::new(a)), seen_from(&above, &(ID, zero))));
         let at = self.nodes.len() - 1;
         self.nodes[i].parent = Some(at);
+        // the other link and the adapter of a chain
+        for r in links.into_iter().filter(|r| *r != i) {
+            self.nodes[r].parent = Some(at);
+        }
         // (it stood in what holds the array: nothing is computed when that is the origin)
         if parent.is_some() {
             (self.nodes[i].turn, self.nodes[i].shift) = seen_from(&self.pose_of(at), &world);
@@ -1436,6 +1598,17 @@ impl Project {
         self.proved_array(was, &before, &name, canon)?;
         let hidden = self.array_of_a_hidden_tool(i, at);
         Ok(self.array_said(&name) + &hidden)
+    }
+
+    // the links of a chain and how many of them there are, before anything is changed: their rows, and the rows that leave
+    fn chain_settled(&self, a: &mut Array, array: Option<usize>) -> Result<(Vec<usize>, Vec<usize>), String> {
+        if !matches!(a.way, Way::Chain { .. }) {
+            return Ok((vec![], vec![]));
+        }
+        let links = self.chain_links_fit(a, array)?;
+        a.count = self.chain_layout(a)?.count;
+        let out = array.and_then(|i| self.array_of(i)).map(|old| old.firsts().iter().filter_map(|l| self.at_label(l)).filter(|r| !links.contains(r)).collect()).unwrap_or_default();
+        Ok((links, out))
     }
 
     // a tool that cuts and is out of sight is repeated: the array is what is hidden then (one `show` brings all of it back)
@@ -1456,6 +1629,7 @@ impl Project {
             0 => Way::Line { by: zero, whole: false, second: None },
             1 => Way::Around { axis: 2, at: zero, angle: 360.0, step: false },
             2 => Way::Helix { axis: 2, at: zero, step: 0.0, rise: 0.0 },
+            4 => Way::Chain { sketch: String::new(), other: None, adapter: None, fit: true, start: 0.0, reverse: false, over: false, near: None },
             _ if p.has("wall") => Way::Wall { part: String::new(), piece: 0, from: 0.0, to: 1.0, normal: true },
             _ => Way::Along { part: String::new(), edge: Pick::Edge(0, None), edges: 0, from: 0.0, to: 1.0, normal: true, face: None },
         };
@@ -1487,6 +1661,9 @@ impl Project {
     fn array_said(&self, label: &str) -> String {
         let Some((i, a)) = self.at_label(label).and_then(|i| Some((i, self.array_of(i)?))) else { return String::new() };
         let mut said = format!("{label}: \"{}\", {}", a.source, a.words());
+        if let (Way::Chain { .. }, Ok(layout)) = (&a.way, self.chain_layout(a)) {
+            said += &format!("; {}", layout.said);
+        }
         if !a.skip.is_empty() {
             said += &format!("; {} stand (without {})", a.members(), a.skip.iter().filter(|k| k.0 < a.count && k.1 < a.second()).map(|k| a.number(*k).to_string()).collect::<Vec<_>>().join(", "));
         }
@@ -1532,7 +1709,7 @@ impl Project {
             return Err(format!("{label} is what {0} has in common with, all of it together: make that a step of {0} first (apply row \"{0}\"), or take it back (combine row \"{0}\")", n.name));
         }
         // what cuts (or is fused to) each part, with the rows in the source that repeat it there
-        let inside: BTreeSet<String> = self.at_label(&a.source).map(|s| self.rows_from(s)).unwrap_or_default().into_iter().map(|r| self.nodes[r].name.clone()).collect();
+        let inside: BTreeSet<String> = a.firsts().iter().filter_map(|l| self.at_label(l)).flat_map(|s| self.rows_from(s)).map(|r| self.nodes[r].name.clone()).collect();
         let tools: HashMap<usize, Vec<(char, String, Vec<String>)>> = self.nodes.iter().enumerate().filter_map(|(c, n)| match &n.kind {
             Kind::Part(d) if !d.combined.is_empty() => Some((c, d.combined.iter().map(|(how, t)| {
                 let twins = if *how == 'm' { vec![] } else { self.at_label(t).map(|j| self.twins(j, c)).unwrap_or_default() };
@@ -1557,6 +1734,7 @@ impl Project {
                 let (plain, _) = self.split(of);
                 let name = self.numbered(&plain, &[]);
                 (d.name, d.tint, d.body) = (name.clone(), None, None);
+                self.nodes[r].hinge = self.hinge_of(of);
                 self.nodes[r].kind = Kind::Part(Box::new(d));
                 self.give_words(r, words);
                 self.relabel(r, name.clone());
@@ -1600,6 +1778,7 @@ impl Project {
         if let Some(at) = self.at_label(&label) {
             self.delete(at)?;
         }
+        let count = count + a.firsts().len() - 1;
         Ok(format!("{label} is taken apart: \"{}\" and {count} more of its kind, each a row of its own that follows nothing", a.source))
     }
 
@@ -1615,7 +1794,7 @@ impl Project {
         self.arrays().into_iter().filter(|&a| !gone[a]).filter(|&a| {
             let Some(it) = self.array_of(a) else { return false };
             let lost = |l: &String| self.at_label(l).is_some_and(|r| gone[r]);
-            lost(&it.source) || it.way.hangs().is_some_and(|h| lost(h.0))
+            it.firsts().into_iter().any(lost) || it.way.hangs().is_some_and(|h| lost(h.0))
         }).collect()
     }
 
@@ -1625,9 +1804,11 @@ impl Project {
     pub(super) fn delete_row(&mut self, i: usize, apart: bool) -> Result<String, String> {
         let name = self.nodes[i].name.clone();
         if let Some(a) = self.array_of(i) {
-            let (src, n) = (a.source.clone(), a.members() - 1);
-            if let Some(s) = self.at_label(&src) {
-                self.put_out(s);
+            let (src, n) = (a.source.clone(), a.members() - a.firsts().len());
+            for first in a.firsts().into_iter().cloned().collect::<Vec<_>>() {
+                if let Some(s) = self.at_label(&first) {
+                    self.put_out(s);
+                }
             }
             self.delete(i)?;
             return Ok(format!("{name} deleted with {n} member{}; \"{src}\", the first one, stays", if n == 1 { "" } else { "s" }));

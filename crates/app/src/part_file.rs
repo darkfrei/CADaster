@@ -60,6 +60,7 @@ impl Project {
             }
         }
         v.extend(self.words_of(row).lines());
+        v.extend(self.hinge_of(row).map(|h| format!("hinge {}", h.words())));
         let pose = self.pose_of(row);
         if pose != (ID, [0.0; 3]) {
             v.push(format!("place {}", pose_words(&pose)));
@@ -75,6 +76,10 @@ impl Project {
         Some(match word {
             "sketch" if empty && rest.starts_with("origin ") => self.begun_on(rest),
             "precision" => rest.trim().parse::<f64>().map_err(|_| format!("precision: {rest} is no length")).and_then(|z| crate::built_with::allowed(z).map(|_| z)).and_then(|z| self.part_doc_mut().take_zero(z)).map(|_| String::from("precision of zero")),
+            "hinge" => super::hinge_read(rest).map(|h| {
+                self.nodes[i].hinge = Some(h);
+                String::from("hinges")
+            }),
             "mirror" => match rest.trim() {
                 "off" => Ok(None),
                 at => pose_plane(at).map(Some),

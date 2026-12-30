@@ -75,7 +75,7 @@ const DRAW: &[&str] = &["rect", "line", "touchline", "poly", "polyarc", "chainar
 const REDRAW: &[&str] = &["len", "dia", "moveline", "movecircle", "movepiece", "mirrorpiece", "clear", "auxline", "auxcircle", "auxhelper", "auxset", "delpiece", "delsize"];
 const PULL: &[&str] = &["extrude", "revolve", "helix", "sheet", "conecut"];
 /// these change a row from outside: they fit a row that is not complete as well
-const OUTSIDE: &[&str] = &["pick", "hide", "show", "eye", "place", "turn", "color", "material", "standard", "threadform", "rename", "move", "delete", "up", "precision"];
+const OUTSIDE: &[&str] = &["pick", "hide", "show", "eye", "place", "turn", "color", "material", "standard", "threadform", "hinge", "rename", "move", "delete", "up", "precision"];
 
 /// `revolve add|cut` changes the active part, also with a sketch that lies on no face
 fn turned_onto(canon: &str) -> bool {

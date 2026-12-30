@@ -174,6 +174,10 @@ impl App {
         } else if let Some(a) = p.source_of(i) {
             i = a;
         }
+        // a chain has a panel of its own
+        if !again && p.array_of(i).is_some_and(|a| matches!(a.way, Way::Chain { .. })) {
+            return self.chain_open(i);
+        }
         if p.is_sketch(i) {
             self.note = format!("! array: {} is a sketch: pull it first, a part is repeated", p.nodes[i].name);
             return;
@@ -212,6 +216,8 @@ impl App {
             s.skip.sort_unstable();
             let count = vec![number("count", "Count", a.count as f64)];
             match &a.way {
+                // (handled above)
+                Way::Chain { .. } => {}
                 Way::Line { by, whole, second: two } => {
                     s.kind = 0;
                     let one = if *whole { vec![number("to", "Whole way X", by[0]), number("to", "Whole way Y", by[1]), number("to", "Whole way Z", by[2])] } else { step(*by) };

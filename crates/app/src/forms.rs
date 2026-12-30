@@ -14,6 +14,8 @@ use crate::view::Canvas;
 mod open_faces;
 #[path = "shell_arrow.rs"]
 mod shell_arrow;
+#[path = "chain_panel.rs"]
+pub(crate) mod chain_panel;
 
 /// what a field is and how it goes into the command
 #[derive(Clone, Copy, Debug)]
@@ -57,12 +59,17 @@ pub(crate) enum Kind {
     Toward,
     /// a text in quotes with letters of every script that the stroke font has (stroke_font.rs); it may not be empty
     Letters,
+    /// for a chain (chain_panel.rs): a row that may be left out; the sketch of the line, by a click on the line too; a hinge
+    /// point of a link in the link's own coordinates, by a click on a round edge or face, or on a flat face
+    Spare,
+    Path,
+    Hinge,
 }
 
 impl Kind {
     /// a number that counts when it is confirmed
     fn holds_number(self) -> bool {
-        matches!(self, Kind::Num(_) | Kind::Need(_) | Kind::Space | Kind::Own | Kind::Flat | Kind::Spot)
+        matches!(self, Kind::Num(_) | Kind::Need(_) | Kind::Space | Kind::Own | Kind::Flat | Kind::Spot | Kind::Hinge)
     }
 }
 
@@ -197,7 +204,7 @@ impl App {
 
     /// the marked field of the open tool takes a part by a click (hover_look.rs lights it whole)
     pub(crate) fn row_asked(&self) -> bool {
-        self.filling().is_some_and(|f| f.tool.modes[f.mode].fields.get(f.now).is_some_and(|d| matches!(d.kind, Kind::Row(_))))
+        self.filling().is_some_and(|f| f.tool.modes[f.mode].fields.get(f.now).is_some_and(|d| matches!(d.kind, Kind::Row(_) | Kind::Spare | Kind::Path)))
     }
 
     /// opens a tool at one of its modes
@@ -295,7 +302,7 @@ impl App {
             let missing = || Err(format!("{} is missing", d.label));
             k += 1;
             match d.kind {
-                Kind::Space | Kind::Spot | Kind::Own | Kind::Flat => {
+                Kind::Space | Kind::Spot | Kind::Own | Kind::Flat | Kind::Hinge => {
                     // all fields of the point
                     let last = k - 1 + m.fields[k - 1..].iter().take_while(|x| x.word == d.word).count();
                     let all: Vec<&str> = (k - 1..last).map(at).collect();
@@ -322,7 +329,7 @@ impl App {
                         cmd += &format!(" {words}");
                     }
                 }
-                Kind::Need(_) | Kind::Edge | Kind::Face | Kind::Line | Kind::Circle | Kind::Helper | Kind::Plane | Kind::Toward | Kind::OwnFace | Kind::Text(true) | Kind::Letters | Kind::Row(true) if v.is_empty() => return missing(),
+                Kind::Need(_) | Kind::Edge | Kind::Face | Kind::Line | Kind::Circle | Kind::Helper | Kind::Plane | Kind::Toward | Kind::OwnFace | Kind::Text(true) | Kind::Letters | Kind::Row(true) | Kind::Path if v.is_empty() => return missing(),
                 _ if v.is_empty() => {}
                 Kind::Num(_) | Kind::Need(_) => {
                     let n = number(v)?;
@@ -330,7 +337,7 @@ impl App {
                     cmd += &if k >= 2 && m.fields[k - 2].word == d.word && !at(k - 2).is_empty() { format!(" {n}") } else { format!(" {} {n}", d.word) };
                 }
                 Kind::Letters => cmd += &format!(" {} \"{}\"", d.word, v.replace('"', "\u{201d}")),
-                Kind::Text(_) | Kind::Row(_) => cmd += &format!(" {} \"{}\"", d.word, v.replace('"', "")),
+                Kind::Text(_) | Kind::Row(_) | Kind::Spare | Kind::Path => cmd += &format!(" {} \"{}\"", d.word, v.replace('"', "")),
                 _ => cmd += format!(" {} {v}", d.word).trim_end(),
             }
         }
@@ -374,7 +381,7 @@ impl App {
         if self.params_of_code() {
             return crate::code::held(&self.code).form.edit.is_some();
         }
-        self.filling().and_then(|f| f.tool.modes[f.mode].fields.get(f.now)).is_some_and(|d| matches!(d.kind, Kind::Text(_) | Kind::Letters | Kind::Raw(_) | Kind::Row(_) | Kind::OwnFace))
+        self.filling().and_then(|f| f.tool.modes[f.mode].fields.get(f.now)).is_some_and(|d| matches!(d.kind, Kind::Text(_) | Kind::Letters | Kind::Raw(_) | Kind::Row(_) | Kind::Spare | Kind::Path | Kind::OwnFace))
     }
 
     /// what stands in the marked field, for Ctrl+C
@@ -533,7 +540,7 @@ impl App {
             return tall;
         }
         let n = self.filling().map_or(0, |f| f.tool.modes[f.mode].fields.len());
-        self.form_top() + n as f64 * gn!(panel.field_row) + self.form_about().len() as f64 * 16.0 + 12.0 + self.params_tall() + if self.shell_on() { crate::arrow_value::STEP_ROW } else { 0.0 }
+        self.form_top() + n as f64 * gn!(panel.field_row) + (self.form_about().len() + self.chain_foot().len()) as f64 * 16.0 + 12.0 + self.params_tall() + if self.shell_on() { crate::arrow_value::STEP_ROW } else { 0.0 }
     }
 
     fn form_things(&self) -> Vec<Named> {
@@ -589,8 +596,9 @@ impl App {
             Kind::Flag => *v = String::from(if v == "1" { "" } else { "1" }),
             Kind::Pick(list) if list.len() == 2 => *v = String::from(if v == "1" { "0" } else { "1" }),
             Kind::Pick(list) => self.popup_open("form_pick", list.iter().map(|l| l.0.to_string()).collect()),
-            Kind::Row(_) => {
-                let rows: Vec<String> = self.project.nodes.iter().map(|n| n.name.clone()).collect();
+            Kind::Row(_) | Kind::Spare | Kind::Path => {
+                let path = matches!(f.tool.modes[f.mode].fields[k].kind, Kind::Path);
+                let rows: Vec<String> = (0..self.project.nodes.len()).filter(|&i| !path || self.project.is_sketch(i)).map(|i| self.project.nodes[i].name.clone()).collect();
                 self.popup_open("form_row", rows);
             }
             _ => {}
@@ -627,7 +635,7 @@ impl App {
             return false;
         }
         let tree = sx < self.tree_w();
-        if tree && !matches!(d.kind, Kind::Row(_) | Kind::Plane) {
+        if tree && !matches!(d.kind, Kind::Row(_) | Kind::Plane | Kind::Spare | Kind::Path) {
             return false;
         }
         let body = if tree { None } else { self.pick_body_pub(sx, sy) };
@@ -637,7 +645,15 @@ impl App {
             _ => (now, d),
         };
         let found: Result<Vec<String>, &str> = match d.kind {
-            Kind::Row(_) if tree => match self.tree_row(sy) {
+            Kind::Path if tree => match self.tree_row(sy) {
+                Some(Some(n)) if self.project.is_sketch(n) => Ok(vec![self.project.name_of(n)]),
+                _ => return false,
+            },
+            Kind::Path => return self.chain_line_clicked(now, sx, sy),
+            Kind::Hinge => return self.chain_hinge_clicked(now, sx, sy),
+            // (a pin hole clicked while the link itself is still marked names the link and is its first hinge at once)
+            Kind::Row(_) if !tree && fields.get(now + 1).is_some_and(|d| matches!(d.kind, Kind::Hinge)) && self.chain_hinge_under(sx, sy).is_some() => return self.chain_hinge_clicked(now + 1, sx, sy),
+            Kind::Row(_) | Kind::Spare if tree => match self.tree_row(sy) {
                 Some(Some(n)) if sx >= 26.0 => Ok(vec![self.project.nodes[n].name.clone()]),
                 _ => return false,
             },
@@ -648,7 +664,7 @@ impl App {
             Kind::Plane => self.plane_under(sx, sy).map(|p| vec![p]),
             Kind::Toward => self.toward_under(sx, sy).map(|p| vec![p]),
             Kind::Spot => self.corner_under(sx, sy).or_else(|| self.space_under(sx, sy).map(|p| p.1)).map(|p| p.iter().map(|v| short(crate::drawing::clean(*v))).collect()).ok_or("click a corner, the end of a sketch line, the origin (0 0 0) or a place on a body, or type it"),
-            Kind::Row(_) => body.map(|b| vec![self.project.nodes[b.0].name.clone()]).ok_or("click a part"),
+            Kind::Row(_) | Kind::Spare => body.map(|b| vec![self.project.nodes[b.0].name.clone()]).ok_or("click a part"),
             Kind::Edge | Kind::EdgeToo => self.hover_edge.map(|e| vec![format!("{} \"{}\"", e.1, self.project.nodes[e.0].name)]).ok_or("click an edge (it lights up under the mouse)"),
             Kind::Face | Kind::FaceToo => body.and_then(|(n, t)| Some(vec![format!("{} \"{}\"", self.part_of(n)?.face_of.get(t)?, self.project.nodes[n].name)])).ok_or("click a face"),
             Kind::OwnFace => match body.filter(|b| self.project.has_part() && self.project.owner(b.0) == self.project.owner(self.project.part)) {
@@ -757,7 +773,8 @@ impl App {
                     self.chooser(c, b, list[v.parse::<usize>().unwrap_or(0).min(list.len() - 1)].0, marked);
                     continue;
                 }
-                Kind::Edge | Kind::Face | Kind::Line | Kind::Circle | Kind::Helper | Kind::Plane | Kind::Toward | Kind::OwnFace | Kind::Row(true) if v.is_empty() => (String::from("click it"), "text_dim"),
+                Kind::Edge | Kind::Face | Kind::Line | Kind::Circle | Kind::Helper | Kind::Plane | Kind::Toward | Kind::OwnFace | Kind::Row(true) | Kind::Path if v.is_empty() => (String::from("click it"), "text_dim"),
+                Kind::Spare if v.is_empty() => (String::from("none"), "text_dim"),
                 Kind::Row(false) if v.is_empty() => (stands.unwrap_or(String::from("selected")), "text_dim"),
                 Kind::Text(false) if v.is_empty() && stands.is_some() => (stands.unwrap_or_default(), "text_dim"),
                 _ if v.is_empty() && !marked => (String::from("-"), "text_dim"),
@@ -769,6 +786,11 @@ impl App {
         for (k, l) in self.form_about().iter().enumerate() {
             c.letters(x as isize + 10, (y + below) as isize + 16 * k as isize, l, self.col("text_dim"));
         }
+        let below = below + self.form_about().len() as f64 * 16.0;
+        for (k, l) in self.chain_foot().iter().enumerate() {
+            c.letters(x as isize + 10, (y + below) as isize + 16 * k as isize, l, self.col("text"));
+        }
+        self.chain_paint(c);
         self.params_paint(c, x, y + tall - self.params_tall() - 4.0);
         if self.shell_on() {
             self.step_paint(c, "model.drag_round_mm", x, y + tall - crate::arrow_value::STEP_ROW - 2.0);

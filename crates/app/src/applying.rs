@@ -470,7 +470,7 @@ impl Project {
     }
 
     /// the finished body of a row in the coordinates of that row, and how exact a file says it is
-    pub(super) fn finished(&self, j: usize) -> Result<(Body, Option<f64>), String> {
+    pub(crate) fn finished(&self, j: usize) -> Result<(Body, Option<f64>), String> {
         let name = &self.nodes[j].name;
         let k = self.owner(j);
         let Some(d) = self.doc_at(k).filter(|_| !self.is_sketch(k)) else { return Err(format!("apply: {name} is not a part: the tool is a body")) };

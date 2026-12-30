@@ -418,7 +418,7 @@ impl Project {
         };
         let u = Underlay { file: file.to_string(), scale, read, placed: None };
         let words = u.words();
-        self.nodes.push(Node { name: name.clone(), parent: self.home, kind: Kind::Mesh(Box::new(u)), shown: true, shift: [0.0; 3], turn: ID, fixed: None, joined: vec![], folder: true, item: 0 });
+        self.nodes.push(Node { name: name.clone(), parent: self.home, kind: Kind::Mesh(Box::new(u)), shown: true, shift: [0.0; 3], turn: ID, fixed: None, joined: vec![], folder: true, item: 0, hinge: None });
         Ok(format!("{name}: {words}"))
     }
 

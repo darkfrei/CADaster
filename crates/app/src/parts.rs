@@ -709,7 +709,7 @@ impl Project {
                 (doc.name.clone(), says, Kind::Part(Box::new(doc)))
             }
         };
-        self.nodes.push(Node { name: name.clone(), parent: self.home, kind, shown: true, shift: [0.0; 3], turn: ID, fixed: None, joined: vec![], folder: true, item: 0 });
+        self.nodes.push(Node { name: name.clone(), parent: self.home, kind, shown: true, shift: [0.0; 3], turn: ID, fixed: None, joined: vec![], folder: true, item: 0, hinge: None });
         let i = self.nodes.len() - 1;
         (self.part, self.open) = (i, NONE);
         self.give_words(i, words.clone());

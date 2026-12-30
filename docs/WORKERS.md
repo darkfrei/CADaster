@@ -673,6 +673,8 @@ and what you did that was not needed.
 - A work that hands in and goes on in the same copy: the lead takes a copy of the source at the hand-in first. Without it the hand-in must be put together again from the worker's memory.
 - A click sequence can be tried against a built program without building the tests: `cadaster --run "size 1600 1200; ...; click point x y z; where point x y z; list"` (finder: `click`, `hover`, `where` with names). Print what lies under the mouse before you guess a point in a test.
 - What a right click does, and what a click on a point hidden behind a body does, differ by the tool that is open (Fillet and Chamfer take the edge behind by the second click): say the case in the brief when a work touches picking.
+- cargo is run from crates/app (`cd crates/app && bash ../../tools/work/cargo.sh ...`); the program lands in crates/app/target/<profile>/cadaster.
+- A lesson played headless needs `size 1600 1200` (or larger) before `theatre`: at the default size points lie under panels.
 - A scene for a picture: since 0.0.126 the program starts empty (`files.start_with`); a copy older than that opens the last project again, so build the scene with a scratch settings folder there.
 
 ## Tools for a work (since 2026-12-28)

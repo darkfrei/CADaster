@@ -1805,7 +1805,7 @@ pub(crate) fn normalize(cmd: &str, c: &Ctx) -> Result<Option<Norm>, String> {
         return step_open(args).map(Some);
     }
     // one thing in many places, and bodies that take material away (repeats.rs)
-    if name == "array" || name == "negative" {
+    if name == "array" || name == "negative" || name == "hinge" {
         return crate::project::repeats_line(name, args, c).map(Some);
     }
     // `sheet.plate`, `sheet`, and the words that moved into an add-on

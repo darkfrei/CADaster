@@ -323,6 +323,7 @@ pub(crate) fn register(r: &mut Registry) {
     r.place_run("Structure", "New", "new.assembly", "macro new-assembly");
     r.place("Structure", "Model", "model.move");
     r.place("Structure", "Repeat", "rows.array");
+    r.place_small("Structure", "Repeat", "tool.chain");
     r.place_small("Structure", "Repeat", "tool.copy");
     r.place_small("Structure", "Repeat", "combine.negative");
     r.place_small("Structure", "Repeat", "combine.negative_off");

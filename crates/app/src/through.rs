@@ -442,6 +442,8 @@ impl Project {
         let (h, of, old) = (self.owner(i), self.leader(i), self.nodes[i].name.clone());
         let mut d = Box::new(self.doc_at(i).cloned().ok_or(format!("own: {old} is not a part"))?);
         d.cancel_preview();
+        // the hinges of a link go with the part
+        self.nodes[i].hinge = self.hinge_of(i);
         let (words, base) = (self.words_of(i), self.nodes[if of == i { h } else { of }].name.clone());
         let volume = d.part.as_ref().map(|p| p.volume);
         // a tool of another part stands in space where the model is carried: here it is needed at the same place of the part. An
@@ -462,7 +464,7 @@ impl Project {
                 let (plain, under) = self.split(src);
                 let name = self.numbered(&plain, &under);
                 let (parent, shown) = (self.nodes[i].parent, self.nodes[t].shown);
-                self.nodes.push(Node { name: name.clone(), parent, kind: Kind::Instance(src), shown, shift, turn, fixed: None, joined: vec![], folder: true, item: 0 });
+                self.nodes.push(Node { name: name.clone(), parent, kind: Kind::Instance(src), shown, shift, turn, fixed: None, joined: vec![], folder: true, item: 0, hinge: None });
                 c.1 = name.clone();
                 tools.push(name);
             }
@@ -502,7 +504,7 @@ impl Project {
                 f.part = name.clone();
             }
             let n = &self.nodes[c];
-            let node = Node { name: label, parent: Some(i), kind: Kind::Part(sk), shown: n.shown, shift: n.shift, turn: n.turn, fixed: None, joined: vec![], folder: true, item: 0 };
+            let node = Node { name: label, parent: Some(i), kind: Kind::Part(sk), shown: n.shown, shift: n.shift, turn: n.turn, fixed: None, joined: vec![], folder: true, item: 0, hinge: None };
             self.nodes.push(node);
         }
         // a sketch that lay on a face of the instance lies on that of the new part

@@ -67,6 +67,7 @@ pub struct Node {
     pub folder: bool,
     /// the number of its part (`Project::items`, parts.rs); 0: none (an assembly, a sketch, an instance: that has the part of its row)
     pub item: usize,
+    pub hinge: Option<Hinge>, // of a link of a chain: its two hinge points (repeats_chain.rs)
 }
 
 /// where a row stands: a point p of it lies at turn * p + shift
@@ -257,7 +258,7 @@ pub(crate) use holes::{Mouth, Skin};
 mod tools_many;
 #[path = "mirror_copy.rs"]
 mod mirror_copy;
-pub(crate) use repeats::{cut_rounded, line as repeats_line};
+pub(crate) use repeats::{cut_rounded, hinge_read, line as repeats_line, Hinge};
 #[path = "through.rs"]
 mod through;
 pub(crate) use through::AS_INSTANCE;
@@ -488,7 +489,7 @@ impl Project {
                 Kind::Array(a) => format!("{a:?}"),
                 Kind::Mesh(u) => format!("mesh {} {}", u.file, u.scale),
             };
-            format!("{} {:?} {} {} {} {:?} {:?} {:?} {:?} {doc}", n.name, n.parent, n.item, n.shown, n.folder, n.shift, n.turn, n.fixed, n.joined)
+            format!("{} {:?} {} {} {} {:?} {:?} {:?} {:?} {:?} {doc}", n.name, n.parent, n.item, n.shown, n.folder, n.shift, n.turn, n.fixed, n.joined, n.hinge)
         }).collect();
         let mut names: Vec<String> = self.names.iter().map(|x| format!("{x:?}")).chain(self.counts.iter().map(|x| format!("{x:?}"))).collect();
         names.sort();
@@ -1661,7 +1662,7 @@ impl Project {
     // the rows a STEP file becomes; nothing is changed when it cannot be read
     fn open_step(&mut self, file: &str, kind: &str, name: &str, exact: bool) -> Result<String, String> {
         let home = self.home;
-        let node = |name: String, parent, kind, turn, shift| Node { name, parent, kind, shown: true, shift, turn, fixed: None, joined: vec![], folder: true, item: 0 };
+        let node = |name: String, parent, kind, turn, shift| Node { name, parent, kind, shown: true, shift, turn, fixed: None, joined: vec![], folder: true, item: 0, hinge: None };
         let import = match self.imports.take(file, self.quality) {
             Ok(i) => i,
             Err(e) if self.replaying => {
@@ -2130,7 +2131,7 @@ impl Project {
                 if crate::pairs::word_value(&canon_given, crate::pairs::ORIGIN_LINES).as_deref() == Some("on") {
                     doc.put_origin_lines();
                 }
-                self.nodes.push(Node { name, parent: None, kind: Kind::Part(Box::new(doc)), shown: true, shift, turn, fixed: None, joined: vec![], folder: true, item: 0 });
+                self.nodes.push(Node { name, parent: None, kind: Kind::Part(Box::new(doc)), shown: true, shift, turn, fixed: None, joined: vec![], folder: true, item: 0, hinge: None });
                 self.open = self.nodes.len() - 1;
                 Ok(said)
             }
@@ -2145,7 +2146,7 @@ impl Project {
                 };
                 let mut doc = Doc::new(&name, WORLD, "XY");
                 (doc.default_height, doc.quality) = (self.height, self.quality);
-                self.nodes.push(Node { name: name.clone(), parent: self.home, kind: Kind::Part(Box::new(doc)), shown: true, shift: [0.0; 3], turn: ID, fixed: None, joined: vec![], folder: true, item: 0 });
+                self.nodes.push(Node { name: name.clone(), parent: self.home, kind: Kind::Part(Box::new(doc)), shown: true, shift: [0.0; 3], turn: ID, fixed: None, joined: vec![], folder: true, item: 0, hinge: None });
                 (self.part, self.open) = (self.nodes.len() - 1, NONE);
                 Ok(format!("new part {name} {place}, empty: the next body pulled from a sketch goes into it"))
             }
@@ -2164,7 +2165,7 @@ impl Project {
                 })?;
                 let name = doc.name.clone();
                 let volume = doc.part.as_ref().map_or(0.0, |p| p.volume);
-                self.nodes.push(Node { name: name.clone(), parent: self.home, kind: Kind::Part(Box::new(doc)), shown: true, shift: [0.0; 3], turn: ID, fixed: None, joined: vec![], folder: true, item: 0 });
+                self.nodes.push(Node { name: name.clone(), parent: self.home, kind: Kind::Part(Box::new(doc)), shown: true, shift: [0.0; 3], turn: ID, fixed: None, joined: vec![], folder: true, item: 0, hinge: None });
                 (self.part, self.open) = (self.nodes.len() - 1, NONE);
                 let article = self.part_doc().bar.as_ref().map(|b| b.article.clone()).filter(|a| !a.is_empty());
                 self.give_words(self.part, Words { material, article, ..Words::default() });
@@ -2331,7 +2332,7 @@ impl Project {
                     Some(g) => self.given(&g, exact, None),
                     None => self.numbered("Assembly", &[]),
                 };
-                self.nodes.push(Node { name: name.clone(), parent: self.home, kind: Kind::Assembly, shown: true, shift: [0.0; 3], turn: ID, fixed: None, joined: vec![], folder: true, item: 0 });
+                self.nodes.push(Node { name: name.clone(), parent: self.home, kind: Kind::Assembly, shown: true, shift: [0.0; 3], turn: ID, fixed: None, joined: vec![], folder: true, item: 0, hinge: None });
                 self.home = Some(self.nodes.len() - 1);
                 Ok(format!("new assembly {name} {place}; new parts go into it"))
             }
@@ -2448,7 +2449,7 @@ impl Project {
                 }
                 let (plain, under) = self.split(src);
                 let name = self.numbered(&plain, &under);
-                self.nodes.push(Node { name: name.clone(), parent, kind: Kind::Instance(src), shown: true, shift, turn, fixed: None, joined: vec![], folder: true, item: 0 });
+                self.nodes.push(Node { name: name.clone(), parent, kind: Kind::Instance(src), shown: true, shift, turn, fixed: None, joined: vec![], folder: true, item: 0, hinge: None });
                 Ok(format!("{name} is an instance of {base}: the same part once more, it lies on the first until it is moved"))
             }
             // an instance becomes a part of its own (through.rs)
@@ -2523,7 +2524,7 @@ impl Project {
                     let (mid, reach) = self.placed.get(i).and_then(|p| p.as_ref()).map_or(([0.0; 3], 0.0), |p| (p.middle, p.reach));
                     let shift = [mid[0] + reach + 10.0 - lo[0], mid[1] - size[1] / 2.0, mid[2]];
                     let volume = doc.part.as_ref().map_or(0.0, |p| p.volume);
-                    self.nodes.push(Node { name: name.clone(), parent: None, kind: Kind::Part(Box::new(doc)), shown: true, shift, turn: ID, fixed: None, joined: vec![], folder: true, item: 0 });
+                    self.nodes.push(Node { name: name.clone(), parent: None, kind: Kind::Part(Box::new(doc)), shown: true, shift, turn: ID, fixed: None, joined: vec![], folder: true, item: 0, hinge: None });
                     if matches!(&self.nodes[src].kind, Kind::Part(d) if d.has_flanges()) {
                         return Ok(format!("{name}: the flat blank, {:.3} x {:.3} mm, {} corners in its outline, {} bend lines, {:.3} mm3; order of bending {}", size[0], size[1], outline.len(), lines.len(), volume, match &self.nodes[src].kind {
                             Kind::Part(d) => crate::addons::sheet::flange::order_words(d.flanges_kept().0),
@@ -2547,7 +2548,7 @@ impl Project {
                 doc.run(&format!("sheet.plate thickness {} radius {} k {}", f.sheet.t, f.sheet.r, f.sheet.k))?;
                 let (mid, reach) = self.placed.get(i).and_then(|p| p.as_ref()).map_or(([0.0; 3], 0.0), |p| (p.middle, p.reach));
                 let shift = [mid[0] + reach + 10.0, mid[1] - f.length / 2.0, mid[2]];
-                self.nodes.push(Node { name: name.clone(), parent: None, kind: Kind::Part(Box::new(doc)), shown: true, shift, turn: ID, fixed: None, joined: vec![], folder: true, item: 0 });
+                self.nodes.push(Node { name: name.clone(), parent: None, kind: Kind::Part(Box::new(doc)), shown: true, shift, turn: ID, fixed: None, joined: vec![], folder: true, item: 0, hinge: None });
                 let lines: Vec<String> = f.bends.iter().map(|(at, deg)| format!("{:.2} ({:.0} deg)", at, deg)).collect();
                 Ok(format!(
                     "{name}: {:.2} x {:.2} mm, {} thick; bend lines at {}. It is a part of its own: it does not follow later changes of the bent part",
@@ -2620,7 +2621,7 @@ impl Project {
                 self.delete_row(i, crate::pairs::has_word(&canon_given, "apart"))
             }
             // one thing in many places, and bodies that take material away (repeats.rs)
-            Some("array") => self.array_run(&canon_given),
+            Some("array") | Some("hinge") => self.array_run(&canon_given),
             Some("negative") => self.negative_run(&canon_given),
             Some("hide") | Some("show") => {
                 let i = self.row(&w, 1)?;
@@ -2815,7 +2816,7 @@ impl Project {
             None => {
                 let above = self.home.map_or((ID, [0.0; 3]), |h| self.pose_of(h));
                 let (turn, shift) = seen_from(&above, &world);
-                self.nodes.push(Node { name: name.clone(), parent: self.home, kind: Kind::Part(Box::new(doc)), shown: true, shift, turn, fixed: None, joined: vec![], folder: true, item: 0 });
+                self.nodes.push(Node { name: name.clone(), parent: self.home, kind: Kind::Part(Box::new(doc)), shown: true, shift, turn, fixed: None, joined: vec![], folder: true, item: 0, hinge: None });
                 self.part = self.nodes.len() - 1;
             }
         }
@@ -2983,7 +2984,7 @@ impl Project {
             // the rows in it keep their eyes; the copy itself is shown
             let (shown, folder) = (n.shown || c == top, (c == top && self.is_sketch(c)) || n.folder || matches!(kind, Kind::Instance(_) | Kind::Sharer(_)) || !ask.sketches);
             let own = matches!(kind, Kind::Part(_) | Kind::Sharer(_)) && !matches!(&kind, Kind::Part(d) if d.free);
-            let node = Node { name, parent: n.parent, kind, shown, shift: n.shift, turn: n.turn, fixed: n.fixed.clone(), joined: n.joined.clone(), folder, item: 0 };
+            let node = Node { name, parent: n.parent, kind, shown, shift: n.shift, turn: n.turn, fixed: n.fixed.clone(), joined: n.joined.clone(), folder, item: 0, hinge: self.hinge_of(c) };
             new.insert(c, self.nodes.len());
             self.nodes.push(node);
             if own {

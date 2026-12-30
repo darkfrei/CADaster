@@ -263,8 +263,8 @@ fn counter_round_takes_the_creases_away() {
     let mut a = app();
     ok(&mut a, &format!("{WAIST} name Waist"));
     let (sharp, was) = (jump(part(&a, "Waist.1"), 97.0, 103.0), volume(&a, "Waist.1"));
-    ok(&mut a, "vase.change row Waist.1 counter_round 3");
-    assert!(last(&a).contains("counter_round 3") && a.note.contains("creases rounded, radius 3") && a.note.contains("at z = 100: that ring is rounded too"), "{}", a.note);
+    ok(&mut a, "vase.change row Waist.1 counter_round 3 all");
+    assert!(last(&a).contains("counter_round 3 counter_where all") && a.note.contains("creases rounded, radius 3") && a.note.contains("at z = 100: that ring is rounded too"), "{}", a.note);
     // the list says what the answer said
     let said = a.note.split("height 150").nth(1).unwrap().to_string();
     assert!(said.contains("filled by up to 1.5"), "{said}");
@@ -285,7 +285,7 @@ fn counter_round_takes_the_creases_away() {
     // 0 brings the creases back, one spiral has none
     ok(&mut a, "vase.change row Waist.1 counter_round 0");
     assert!((volume(&a, "Waist.1") / was - 1.0).abs() < 1e-9);
-    ok(&mut a, "vase.change row Waist.1 counter_round 2 wall 2 floor 3");
+    ok(&mut a, "vase.change row Waist.1 counter_round 2 all wall 2 floor 3");
     assert!(volume(&a, "Waist.1") < was / 3.0);
     ok(&mut a, "vase.change row Waist.1 counter off");
     assert_eq!(part(&a, "Waist.1").vase.as_ref().unwrap().blend, 0.0);
@@ -306,7 +306,12 @@ fn the_panel_rounds_the_creases() {
     // (a number that is new to it: the picture at once, the body with the command)
     assert!(a.vasing().is_some(), "{}", a.note);
     a.key('\n');
-    assert!(a.vasing().is_none() && last(&a).ends_with("counter_round 3"), "{} {}", a.note, last(&a));
+    assert!(a.vasing().is_none() && last(&a).ends_with("counter_round 3 counter_where rings"), "{} {}", a.note, last(&a));
+    // the choice beside it: all creases
+    super::panel::open(&mut a, Some(row));
+    click(&mut a, Hit::Rings);
+    a.key('\n');
+    assert!(a.vasing().is_none() && last(&a).ends_with("counter_round 3 counter_where all"), "{} {}", a.note, last(&a));
     // changed again the field holds it; emptied, the creases come back
     super::panel::open(&mut a, Some(row));
     click(&mut a, Hit::Field(Field::Blend));
@@ -314,4 +319,127 @@ fn the_panel_rounds_the_creases() {
     a.key('\n');
     a.key('\n');
     assert!(a.vasing().is_none() && last(&a).ends_with("counter_round 0"), "{} {}", a.note, last(&a));
+}
+
+#[test]
+fn counter_round_alone_takes_only_the_level_creases() {
+    let mut a = app();
+    ok(&mut a, &format!("{WAIST} name Waist"));
+    let (was, faces) = (volume(&a, "Waist.1"), part(&a, "Waist.1").part.as_ref().unwrap().solid.faces.len());
+    ok(&mut a, "vase.change row Waist.1 counter_round 3");
+    assert!(last(&a).contains("counter_round 3 counter_where rings"), "{}", last(&a));
+    assert!(a.note.contains("level creases rounded, radius 3") && a.note.contains("at z = 100: that ring is rounded between z 8") && a.note.contains("the upright seams stay sharp outside"), "{}", a.note);
+    let band = a.note.clone();
+    ok(&mut a, "vase.list");
+    assert!(a.note.contains(band.split("height 150").nth(1).unwrap().split(" (by default").next().unwrap()), "{} {band}", a.note);
+    // (0.015 on the true surface; the triangles lie within 0.002 mm, up to 0.016 of a slope more)
+    assert!(jump(part(&a, "Waist.1"), 90.0, 110.0) < 0.035);
+    let ringed = volume(&a, "Waist.1");
+    assert!(ringed > was && ringed < 1.01 * was, "{ringed} {was}");
+    // the short way of saying it, a band of another height, and what is not named stays
+    ok(&mut a, &format!("{WAIST} counter_round 3 rings name Short"));
+    assert_eq!(volume(&a, "Short.1"), ringed);
+    ok(&mut a, "vase.change row Short.1 counter_band 50");
+    assert!(a.note.contains("between z 75 and z 125"), "{}", a.note);
+    ok(&mut a, "vase.change row Short.1 counter_round 4");
+    let k = part(&a, "Short.1").vase.clone().unwrap();
+    assert!(k.rings && k.band == 50.0 && k.blend == 4.0);
+    ok(&mut a, "vase.change row Short.1 counter_where all counter_round 3");
+    let all = volume(&a, "Short.1");
+    assert!(all > ringed);
+    // no ring inside: united as they are, and the answer says what would round something
+    ok(&mut a, "vase.change row Waist.1 twist 60 counter 60");
+    assert!(a.note.contains("no level crease that counter_round could round") && a.note.contains("counter_round 3 all rounds the upright seams"), "{}", a.note);
+    ok(&mut a, &format!("{} name Plain", WAIST.replace("twist 90 counter 90", "twist 60 counter 60")));
+    assert_eq!(volume(&a, "Waist.1"), volume(&a, "Plain.1"));
+    assert!(part(&a, "Waist.1").part.as_ref().unwrap().solid.faces.len() < faces);
+    no(&mut a, "vase.change row Waist.1 counter_round 3 seams", "not built");
+    no(&mut a, "vase.change row Waist.1 counter_round 3 some", "rings");
+    no(&mut a, "vase.change row Waist.1 counter_band -2", "0 or more");
+}
+
+// the faces of a part whose surface reaches just between two heights
+fn faces_between(d: &Doc, from: f64, to: f64) -> Vec<usize> {
+    let of = |f: &kernel::Face| if let kernel::Surface::Spline(s) = &f.surface { s.points.iter().fold([f64::MAX, f64::MIN], |m, p| [m[0].min(p[2]), m[1].max(p[2])]) } else { [0.0; 2] };
+    d.part.as_ref().unwrap().solid.faces.iter().enumerate().filter(|(_, f)| { let z = of(f); z[0] > from && z[1] < to && z[1] > z[0] }).map(|x| x.0).collect()
+}
+
+#[test]
+fn the_scissors_give_one_level_crease_back() {
+    let mut a = app();
+    ok(&mut a, &format!("{} name Two", WAIST.replace("twist 90 counter 90", "twist 180 counter 180")));
+    let was = volume(&a, "Two.1");
+    ok(&mut a, "vase.change row Two.1 counter_round 3");
+    let both = volume(&a, "Two.1");
+    let band = |a: &App| faces_between(part(a, "Two.1"), 85.0, 115.0);
+    assert_eq!(band(&a).len(), 6);
+    // one face of the band is enough, and the window does it with the key Delete
+    let node = a.project.find("Two.1").unwrap();
+    (a.picks, a.chosen.faces) = (vec![node], vec![(node, band(&a)[2] as u32)]);
+    assert!(a.delete_chosen());
+    assert!(last(&a).ends_with("counter_left 100") && a.note.starts_with("the rounding of the ring at z 100 taken away") && a.note.contains("the level crease at z = 100 stays"), "{} {}", last(&a), a.note);
+    let one = volume(&a, "Two.1");
+    assert!(was < one && one < both, "{was} {one} {both}");
+    assert!(jump(part(&a, "Two.1"), 97.0, 103.0) > 0.3 && band(&a).is_empty());
+    // the file and undo hold it
+    let k = part(&a, "Two.1").vase.clone().unwrap();
+    assert_eq!(k.left, [100.0]);
+    ok(&mut a, "undo");
+    assert_eq!(volume(&a, "Two.1"), both);
+    let first = band(&a)[0];
+    ok(&mut a, &format!("delete face {first}"));
+    assert_eq!(volume(&a, "Two.1"), one);
+    // the wall beside is no band
+    let wall = faces_between(part(&a, "Two.1"), -1.0, 49.0);
+    no(&mut a, &format!("delete face {}", wall[0]), "only the band of a rounded ring");
+    // the last one: the vase without a rounding, exactly
+    let low = faces_between(part(&a, "Two.1"), 30.0, 70.0);
+    ok(&mut a, &format!("delete face {}", low.iter().map(|f| f.to_string()).collect::<Vec<_>>().join(" ")));
+    assert!(last(&a).ends_with("counter_round 0"), "{}", last(&a));
+    assert_eq!(volume(&a, "Two.1"), was);
+    // said by hand: taller vases take the heights along, off lets none stay
+    ok(&mut a, "vase.change row Two.1 counter_round 3 counter_left 52");
+    ok(&mut a, "vase.change row Two.1 height 300");
+    assert_eq!(part(&a, "Two.1").vase.as_ref().unwrap().left, [104.0]);
+    ok(&mut a, "vase.change row Two.1 height 150 counter_left off");
+    assert_eq!(volume(&a, "Two.1"), both);
+    no(&mut a, "vase.change row Two.1 counter_left some", "heights");
+}
+
+#[test]
+fn the_scissors_say_whose_the_rounding_is() {
+    let mut a = app();
+    ok(&mut a, &format!("{WAIST} counter_round 3 all name All"));
+    no(&mut a, "delete face 3", "belongs to the vase");
+    assert!(a.note.contains("counter_round 0") && a.note.contains("Crease radius"), "{}", a.note);
+    // a step on the vase is deleted as ever
+    ok(&mut a, "fillet radius 1 edge 1");
+    let round = part(&a, "All.1").part.as_ref().unwrap().solid.faces.len() - 1;
+    a.run(&format!("delete face {round}"));
+    assert!(!a.note.contains("belongs to the vase"), "{}", a.note);
+}
+
+/// a line of a file of 0.0.120 says nothing of where: it stays what it was, all creases; and so does a vase whose numbers were kept then
+#[test]
+fn a_file_of_the_version_before_keeps_its_vase() {
+    let mut a = app();
+    ok(&mut a, &format!("{WAIST} counter_round 3 all name New"));
+    a.project.run(&format!("{WAIST} counter_round 3 name \"Old\"")).unwrap();
+    assert!(!part(&a, "Old.1").vase.as_ref().unwrap().rings);
+    assert_eq!(volume(&a, "Old.1"), volume(&a, "New.1"));
+    // the file itself, in both forms of a command
+    let all = volume(&a, "New.1");
+    for line in [format!("{WAIST} counter_round 3 name \"File.1\" exact_name"), String::from("vase:make { name = \"File.1\", section = {\"lobes\", count = 3, depth = 9}, height = 150, radius_at = {{0, 32}, {60, 46}, {120, 28}, {150, 34}}, twist = 90, counter = 90, between = \"smooth\", counter_round = 3, exact = true }")] {
+        let mut b = app();
+        assert_eq!(b.load(&format!("{}\n# written by CADaster 0.0.120\n{line}\n", App::FILE_HEAD)).unwrap(), 1);
+        assert_eq!(volume(&b, "File.1"), all, "{line}");
+        // written again and read again it is still the same
+        let text = b.project_text();
+        let mut c = app();
+        c.load(&text).unwrap();
+        assert_eq!(volume(&c, "File.1"), all, "{text}");
+    }
+    // its rounding is changed in size and stays one of all creases
+    ok(&mut a, "vase.change row Old.1 counter_round 2");
+    assert!(!part(&a, "Old.1").vase.as_ref().unwrap().rings);
 }

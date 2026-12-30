@@ -52,6 +52,8 @@ pub(super) enum Hit {
     Take,
     Between,
     Counter,
+    /// which creases are rounded
+    Rings,
     Field(Field),
     Remove(usize),
     Add,
@@ -86,6 +88,8 @@ pub(crate) struct Open {
     pub(super) counter: Second,
     /// the radius of the creases between the two spirals, empty: they stay; and had the vase that is changed one
     blend: (String, bool),
+    /// only their level creases
+    rings: bool,
     /// the settings: a new vase would get a second spiral, and nothing is made of two that do not unite
     settings: (bool, bool),
     /// of two spirals the coarse nets are shown, `shown` says nothing yet: the lean by the formula, and is it exact
@@ -188,6 +192,7 @@ fn of(k: &Kept, row: Option<String>) -> Open {
             Some(Counter::Law(_)) => Second::Heights,
         },
         blend: (if k.blend > 0.0 { text(k.blend) } else { String::new() }, k.blend > 0.0),
+        rings: k.rings || k.blend == 0.0,
         settings: (false, false),
         waits: None,
         work: None,
@@ -217,6 +222,10 @@ fn fresh(app: &App) -> Open {
     let wall = app.set.n("vase.wall_mm");
     (o.wall, o.floor) = (if wall > 0.0 { text(wall) } else { String::new() }, text(app.set.n("vase.floor_mm")));
     o
+}
+
+fn rounds_word(rings: bool) -> &'static str {
+    if rings { "rings" } else { "all" }
 }
 
 /// the one command the panel stands for
@@ -276,7 +285,7 @@ pub(crate) fn command(o: &Open) -> Result<String, String> {
         None => cmd += " wall 0",
     }
     match n(&o.blend.0).filter(|r| *r > 0.0) {
-        Some(r) if o.counter != Second::None => cmd += &format!(" counter_round {r}"),
+        Some(r) if o.counter != Second::None => cmd += &format!(" counter_round {r} counter_where {}", rounds_word(o.rings)),
         _ if o.blend.1 => cmd += " counter_round 0",
         _ => {}
     }
@@ -659,6 +668,12 @@ fn press(app: &mut App, sx: f64, sy: f64) -> bool {
             o.between = if o.between == Between::Smooth { Between::Straight } else { Between::Smooth };
             refresh(app);
         }
+        Some(Hit::Rings) => {
+            o.rings = !o.rings;
+            if !o.blend.0.is_empty() {
+                refresh(app);
+            }
+        }
         Some(Hit::Take) => {
             o.keep = false;
             refresh(app);
@@ -769,6 +784,7 @@ fn boxes(app: &App, o: &Open) -> Vec<Box5> {
         v.push((x + 182.0, at + 2.0 * gn!(panel.field_row), 58.0, h, Hit::Field(Field::Counter)));
     }
     if o.counter != Second::None {
+        v.push((x + 108.0, at + 3.0 * gn!(panel.field_row), 70.0, h, Hit::Rings));
         v.push((x + 182.0, at + 3.0 * gn!(panel.field_row), 58.0, h, Hit::Field(Field::Blend)));
     }
     v
@@ -883,7 +899,7 @@ fn paint(app: &App, c: &mut Canvas) {
     label(if o.wall.is_empty() { 122.0 } else { 130.0 }, low + gn!(panel.field_row), if o.wall.is_empty() { "none: solid" } else { "Floor" });
     label(10.0, low + 2.0 * gn!(panel.field_row), "Counter");
     if o.counter != Second::None {
-        label(10.0, low + 3.0 * gn!(panel.field_row), "Round creases, radius");
+        label(10.0, low + 3.0 * gn!(panel.field_row), "Crease radius");
     }
     if o.scroll == 0 {
         label(16.0, table_top(o), "0");
@@ -896,6 +912,7 @@ fn paint(app: &App, c: &mut Canvas) {
             Hit::Kind => (KINDS[o.kind].to_string(), false),
             Hit::Take => (String::from("Take"), true),
             Hit::Between => (String::from(super::between_word(o.between)), true),
+            Hit::Rings => (String::from(rounds_word(o.rings)), true),
             Hit::Counter => (String::from(match &o.counter {
                 Second::None => "none",
                 Second::Ratio(_) => "ratio",

@@ -136,7 +136,7 @@ impl Kept {
         let other = self.other_way()?;
         // (an arc that is parted at the peak of a lobe is a corner just where the two walls are tangent: the joint goes)
         let drawn = self.drawn.as_ref().map(kernel::without_splits);
-        let of = |twist: Vec<[f64; 2]>| Kept { twist: if twist.iter().all(|p| p[1] == 0.0) { vec![] } else { twist }, counter: None, apart: None, blend: 0.0, drawn: drawn.clone(), ..self.clone() };
+        let of = |twist: Vec<[f64; 2]>| Kept { twist: if twist.iter().all(|p| p[1] == 0.0) { vec![] } else { twist }, counter: None, apart: None, blend: 0.0, rings: false, band: 0.0, left: vec![], drawn: drawn.clone(), ..self.clone() };
         Some([of(self.twist.clone()), of(other)])
     }
 
@@ -168,8 +168,22 @@ impl Kept {
             Counter::Law(p) if p.len() > 2 || p[0][1] != 0.0 => String::from(" (counter_at)"),
             Counter::Law(_) => String::new(),
         };
-        let round = if self.blend > 0.0 { format!(", creases rounded, radius {}", short(self.blend)) } else { String::new() };
+        let round = if self.blend > 0.0 { format!(", {}creases rounded, radius {}", if self.rings { "level " } else { "" }, short(self.blend)) } else { String::new() };
         format!(", two spirals: {} deg and {} deg the other way{of}{round}", short(super::tidy(end(&self.twist))), short(super::tidy(end(&other))))
+    }
+
+    /// is there a crease to round: the level ones alone may be none, then the two are united as they are
+    fn softens(&self) -> bool {
+        self.blend > 0.0 && (!self.rings || self.rings().is_some_and(|r| self.staying(&r.heights).len() < r.heights.len()))
+    }
+
+    /// the rings that keep their crease, by their places in the list of heights
+    fn staying(&self, heights: &[f64]) -> Vec<usize> {
+        let near = |z: f64| (0..heights.len()).min_by(|&i, &j| (heights[i] - z).abs().total_cmp(&(heights[j] - z).abs()));
+        let mut v: Vec<usize> = self.left.iter().filter_map(|z| near(*z)).collect();
+        v.sort_unstable();
+        v.dedup();
+        v
     }
 
     /// where the sections of the two lie on each other
@@ -182,18 +196,25 @@ impl Kept {
     pub(crate) fn ring_note(&self) -> String {
         let Some(r) = self.rings().filter(|r| !r.heights.is_empty() && self.apart.is_none()) else { return String::new() };
         let at = r.heights.iter().map(|z| short(super::tidy(*z))).collect::<Vec<_>>().join(", ");
-        format!(", they lie on each other at z = {at} ({})", if self.blend > 0.0 { "rounded" } else { "a level crease all round" })
+        format!(", they lie on each other at z = {at} ({})", if self.blend > 0.0 && self.left.is_empty() { "rounded" } else if self.blend > 0.0 { "rounded but where counter_left says" } else { "a level crease all round" })
     }
 
     /// "the two spirals lie on each other at z = 100: a level crease all round; none up to a twist of 60 and 60"
-    pub(crate) fn ring_words(&self) -> String {
+    pub(crate) fn ring_words(&self, bands: &[[f64; 2]]) -> String {
         let (Some(r), Some(other)) = (self.rings(), self.other_way()) else { return String::new() };
         let at = r.heights.iter().map(|z| short(super::tidy(*z))).collect::<Vec<_>>().join(", ");
         // a section without equal parts lies on itself after a whole turn only
         let parts = if r.parts == 1 { String::from(" (this section has no equal parts: it lies on itself only after a whole turn of 360 deg)") } else { String::new() };
         let end = |p: &[[f64; 2]]| short(super::tidy(p.iter().map(|p| p[1].abs()).fold(0.0, f64::max) * r.most));
         let most = if r.most.is_finite() { format!("none up to a twist of {} and {}{parts}", end(&self.twist), end(&other)) } else { String::from("they turn the same way together") };
+        let mm = |z: f64| short((z * 10.0).round() / 10.0);
+        let stay = self.staying(&r.heights).iter().map(|&i| short(super::tidy(r.heights[i]))).collect::<Vec<_>>().join(", ");
+        let stay = if stay.is_empty() || !self.rings { String::new() } else { format!("; the level crease at z = {stay} stays (counter_left)") };
+        let one = bands.len() == 1;
+        let bands = bands.iter().map(|b| format!("between z {} and z {}", mm(b[0]), mm(b[1]))).collect::<Vec<_>>().join(", ");
         match (r.heights.len(), self.blend > 0.0) {
+            (0, true) if self.rings => format!("the two spirals lie on each other at no height inside: no level crease that counter_round could round ({most}); counter_round {} all rounds the upright seams", short(self.blend)),
+            (n, true) if self.rings && !bands.is_empty() => format!("the two spirals lie on each other at z = {at}: {} rounded {bands}, the upright seams stay sharp outside{stay}", if n == 1 { "that ring is" } else if stay.is_empty() { "these rings are" } else if one { "the other one is" } else { "the others are" }),
             (0, _) => format!("the two spirals lie on each other at no height inside: no level crease ({most})"),
             (_, true) => format!("the two spirals lie on each other at z = {at}: that ring is rounded too"),
             (1, _) => format!("the two spirals lie on each other at z = {at}: a level crease all round; {most}; counter_round 3 rounds it"),
@@ -268,7 +289,7 @@ fn made(k: &Kept, quality: [f64; 2], halt: &dyn Fn() -> bool) -> Result<Built, N
     let why = |e: kernel::VaseRefusal| No::Why(k.refusal(&e));
     k.counter_fits().map_err(No::Why)?;
     let halves = k.halves().ok_or_else(|| No::Why(String::from("vase: it has one spiral")))?;
-    if k.blend > 0.0 {
+    if k.softens() {
         return rounded(k, &halves, quality).map_err(No::Why);
     }
     let solid = halves.clone().map(|h| Kept { wall: 0.0, floor: 0.0, ..h });
@@ -306,7 +327,7 @@ fn made(k: &Kept, quality: [f64; 2], halt: &dyn Fn() -> bool) -> Result<Built, N
             if halt() {
                 return Err(No::Stopped);
             }
-            Ok(Built { read: ReadPart::made("vase", body, volume, uncertainty, quality), formula: volume, volume, faces, lean, narrow, wide, apart: None, lean_by, filled: 0.0 })
+            Ok(Built { read: ReadPart::made("vase", body, volume, uncertainty, quality), formula: volume, volume, faces, lean, narrow, wide, apart: None, lean_by, filled: 0.0, bands: vec![] })
         }
         Err(e) if !k.pair => Err(No::Why(format!("vase: the two spirals do not unite: {e}. A little more or less twist, another ratio or a section without corners at its peaks often does; if_refused pair makes two bodies in one model instead"))),
         Err(e) => {
@@ -320,26 +341,31 @@ fn made(k: &Kept, quality: [f64; 2], halt: &dyn Fn() -> bool) -> Result<Built, N
             crate::model::put_beside(&mut body, &bodies[1].body);
             let faces = body.faces.len();
             let lean = steeper(&halves).map_err(No::Why)?;
-            Ok(Built { read: ReadPart::made("vase", body, volume, uncertainty, quality), formula: volume, volume, faces, lean, narrow, wide, apart: Some(e), lean_by: OF_THE_PAIR, filled: 0.0 })
+            Ok(Built { read: ReadPart::made("vase", body, volume, uncertainty, quality), formula: volume, volume, faces, lean, narrow, wide, apart: Some(e), lean_by: OF_THE_PAIR, filled: 0.0, bands: vec![] })
         }
     }
 }
 
 /// the two with their creases rounded: nothing is united, one wall is made from both sections at once (kernel vase_blend.rs)
 fn rounded(k: &Kept, halves: &[Kept; 2], quality: [f64; 2]) -> Result<Built, String> {
-    let near = num!(iterate.residual.addons_blend).max(k.tolerance);
     let o = halves[0].outline().map_err(|e| k.refusal(&e))?;
-    let b = kernel::vase_blended(&o, &halves[0].laws(), &halves[1].laws(), k.blend, near).map_err(|e| match e.why {
+    let [one, two] = [halves[0].laws(), halves[1].laws()];
+    let made = match k.rings {
+        true => kernel::vase_ringed(&o, &one, &two, k.blend, (k.band > 0.0).then_some(k.band), &k.left, num!(iterate.residual.addons_rings).max(k.tolerance)),
+        false => kernel::vase_blended(&o, &one, &two, k.blend, num!(iterate.residual.addons_blend).max(k.tolerance)),
+    };
+    let b = made.map_err(|e| match e.why {
         Refusal::RoundTooLarge => String::from("vase: counter_round needs a section without sharp corners: this one has one. Round it (round 3, or an arc in the sketch), or counter_round 0"),
         Refusal::SelfOverlap => String::from("vase: counter_round blends the two spirals by their radius at every angle, and a ray from the axis meets this section twice: a section that is open to the axis all round, or counter_round 0"),
         Refusal::Empty => String::from("vase: counter_round finds no crease: the two spirals lie on each other all the way up"),
+        Refusal::Pieces => format!("vase: counter_round .. rings follows the seams from foot to top, and in this section seams of the two spirals begin or end at the height {} mm: counter_round {} all rounds all creases, counter_round 0 none", short(super::tidy(e.z.unwrap_or(0.0))), short(k.blend)),
         Refusal::LawTooFast => String::from("vase: the rounded wall changes too fast to be drawn: a larger counter_round, or less twist"),
         _ => k.refusal(&e),
     })?;
     let lean = by_triangles(&b.body, k.wall > 0.0).ok_or("vase: the rounded body has no wall")?;
     let faces = b.body.faces.len();
     let uncertainty = k.tolerance.max(num!(iterate.integral.addons_made));
-    Ok(Built { read: ReadPart::made("vase", b.body, b.volume, uncertainty, quality), formula: b.volume, volume: b.volume, faces, lean, narrow: b.narrow, wide: b.wide, apart: None, lean_by: BY_ROUNDED, filled: b.filled })
+    Ok(Built { read: ReadPart::made("vase", b.body, b.volume, uncertainty, quality), formula: b.volume, volume: b.volume, faces, lean, narrow: b.narrow, wide: b.wide, apart: None, lean_by: BY_ROUNDED, filled: b.filled, bands: b.bands })
 }
 
 fn steeper(halves: &[Kept; 2]) -> Result<VaseLean, String> {
@@ -349,7 +375,7 @@ fn steeper(halves: &[Kept; 2]) -> Result<VaseLean, String> {
 
 /// What a part of two spirals was made to, without uniting anything again: a file brings its body along
 pub(crate) fn built_of(k: &Kept, d: &crate::doc::Doc, quality: [f64; 2]) -> Result<Arc<Built>, String> {
-    if k.blend > 0.0 {
+    if k.softens() {
         // (nothing is united for it: a second at most, and what was made is remembered)
         return build(k, quality);
     }
@@ -363,7 +389,7 @@ pub(crate) fn built_of(k: &Kept, d: &crate::doc::Doc, quality: [f64; 2]) -> Resu
     };
     let volume = read.part.volume;
     let faces = read.part.body.faces.len();
-    Ok(Arc::new(Built { read, formula: volume, volume, faces, lean, narrow: first.narrow, wide: first.wide, apart: k.apart.clone(), lean_by, filled: 0.0 }))
+    Ok(Arc::new(Built { read, formula: volume, volume, faces, lean, narrow: first.narrow, wide: first.wide, apart: k.apart.clone(), lean_by, filled: 0.0, bands: vec![] }))
 }
 
 /// the largest lean of the walls of a body by its triangles, with the normals of the true walls at their corners. `hollow`: walls that look to the
@@ -386,6 +412,60 @@ fn by_triangles(b: &Body, hollow: bool) -> Option<VaseLean> {
     worst
 }
 
+/// `delete face ..` on a vase of two spirals whose creases are rounded: the rounding is no step that could be deleted, it is a number of the vase. On the
+/// band of a ring the line becomes the change of that number, and the crease comes back; anywhere else on its wall the answer says how the rounding
+/// is taken away. None: another face of the part, or another part
+pub(super) fn unrounded(app: &crate::app::App, words: &[String]) -> Option<Result<crate::addons::profiles::bar::Full, String>> {
+    let p = &app.project;
+    let i = Some(p.part).filter(|_| p.has_part())?;
+    let k = super::kept_at(p, i)?.clone();
+    if k.blend <= 0.0 {
+        return None;
+    }
+    let crate::project::Kind::Part(d) = &p.nodes[p.owner(i)].kind else { return None };
+    let (body, frame) = d.bare_body().ok()?;
+    let picks = crate::deleting::ask(words).ok()?;
+    let b = super::built_at(p, i, &k).ok()?;
+    let own = &b.read.part.body;
+    let wall = |f: &kernel::Face| matches!(&f.surface, kernel::Surface::Spline(s) if own.faces.iter().any(|o| matches!(&o.surface, kernel::Surface::Spline(t) if s == t)));
+    let faces: Vec<&kernel::Face> = picks.iter().map(|q| crate::deleting::find(&body, &frame, q).ok().and_then(|f| body.faces.get(f as usize))).collect::<Option<_>>()?;
+    if !faces.iter().any(|f| wall(f)) {
+        return None;
+    }
+    let name = p.nodes[p.owner(i)].name.clone();
+    let near = num!(length.same_geometry.solids);
+    let band = |f: &kernel::Face| {
+        let kernel::Surface::Spline(s) = &f.surface else { return None };
+        let z = s.points.iter().fold([f64::MAX, f64::MIN], |m, p| [m[0].min(p[2]), m[1].max(p[2])]);
+        b.bands.iter().position(|b| (b[0] - z[0]).abs() < near && (b[1] - z[1]).abs() < near)
+    };
+    let mut hit: Vec<usize> = match faces.iter().map(|f| band(f).filter(|_| wall(f))).collect::<Option<_>>() {
+        Some(v) => v,
+        None => {
+            let how = if b.bands.is_empty() { String::from("the rounding of the creases belongs to the vase and is no face of its own") } else { String::from("that is the wall of the vase; only the band of a rounded ring can be taken away with the scissors") };
+            return Some(Err(format!("delete face: {how}: vase.change row \"{name}\" counter_round 0 takes the rounding away, or empty the field Crease radius of the panel Vase")));
+        }
+    };
+    hit.sort_unstable();
+    hit.dedup();
+    // (a band and its ring: the bands stand in the order of the rings that are rounded)
+    let heights = k.rings()?.heights;
+    let stay = k.staying(&heights);
+    let round: Vec<f64> = (0..heights.len()).filter(|i| !stay.contains(i)).map(|i| heights[i]).collect();
+    let of = |b: &[f64; 2]| round.iter().copied().find(|z| *z > b[0] && *z < b[1]);
+    let gone: Vec<f64> = hit.iter().filter_map(|&i| of(&b.bands[i])).collect();
+    let line = if gone.len() == b.bands.len() {
+        // (the last one: a vase without a rounding, the very body it was before)
+        format!("vase.change row \"{name}\" counter_round 0")
+    } else {
+        let mut all: Vec<f64> = stay.iter().map(|&i| heights[i]).chain(gone.iter().copied()).map(super::tidy).collect();
+        all.sort_by(f64::total_cmp);
+        format!("vase.change row \"{name}\" counter_left {}", all.iter().map(|z| format!("{z}")).collect::<Vec<_>>().join(" "))
+    };
+    let at = gone.iter().map(|z| short(super::tidy(*z))).collect::<Vec<_>>().join(", ");
+    Some(Ok(crate::addons::profiles::bar::Full { line, said: vec![], warning: None, became: Some(format!("the rounding of the ring at z {at} taken away, the crease is back")) }))
+}
+
 /// what an answer says of the two spirals: united, or loudly that they are not
 pub(crate) fn says(k: &Kept, b: &Built) -> String {
     match (&k.counter, &b.apart) {
@@ -393,7 +473,7 @@ pub(crate) fn says(k: &Kept, b: &Built) -> String {
         (_, None) => {
             // (what the rounding adds: the vase is a little thicker there)
             let filled = if b.filled > 0.0 { format!("; the creases are filled by up to {:.2} mm", b.filled) } else { String::new() };
-            format!("{}, united into one body; {}{filled}", k.counter_words(), k.ring_words())
+            format!("{}, united into one body; {}{filled}", k.counter_words(), k.ring_words(&b.bands))
         }
         (_, Some(why)) => format!("{}. NOT UNITED: delivered as a PAIR, two bodies in one model that run through each other (the volume counts what both have twice), because {why}. set vase.counter_refused refuse makes nothing instead", k.counter_words()),
     }

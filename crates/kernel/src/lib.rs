@@ -227,6 +227,8 @@ mod offset_body;
 pub use offset_body::{shell_skin, thickened, Thickened};
 mod fillet_over;
 mod vase_blend;
+mod vase_rings;
+pub use vase_rings::vase_ringed;
 pub use vase_blend::{vase_blended, VaseBlended};
 pub use fillet_over::{along_small_corners, roll_over, Over, RolledOver};
 mod ridge;

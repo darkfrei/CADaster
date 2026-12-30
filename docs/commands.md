@@ -1364,6 +1364,17 @@ Lines of a `.cadaster-part` file that are new: `sketch origin .. x_axis .. y_axi
 Keys: a letter with Ctrl held does nothing but: Ctrl with the key of Undo (takes back), Ctrl+C, Ctrl+V; Ctrl+Y and Ctrl+Shift with the key
 of Undo say "there is no redo yet".
 
+## Changed in 0.0.127 (a vase of two spirals: only the level crease is rounded)
+
+| What | New |
+|---|---|
+| `vase.change .. counter_round <mm>` | rounds only the level rings; the upright seams stay sharp. With no ring inside the vase it changes nothing and says so |
+| `counter_round <mm> rings\|all`, `counter_where rings\|all` | `all` rounds the upright seams too (what 0.0.120 did). `seams` is refused |
+| `counter_band <mm>` | the height of the band of a ring |
+| `counter_left <z>`, `counter_left off` | the ring nearest to that height keeps its crease; `off`: none does. Written by Delete on the band of a ring |
+| `delete face` on a vase with rounded rings | on a band: `the rounding of the ring at z <z> taken away, the crease is back`; elsewhere on that wall: one sentence that the rounding belongs to the vase and how it is taken away |
+| in a code | `counter_where = "rings"`, `counter_band = 50`, `counter_left = {50}` |
+
 ## Changed in 0.0.126 (a start with an empty project, and Open shows what was open before)
 
 No new command words or keys.

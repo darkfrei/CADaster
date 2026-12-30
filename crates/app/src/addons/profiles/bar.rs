@@ -143,6 +143,8 @@ pub(crate) struct Full {
     /// what was filled in
     pub said: Vec<String>,
     pub warning: Option<String>,
+    /// the line became another command: what that means, the answer begins with it
+    pub became: Option<String>,
 }
 
 /// a command with a size, everything written out. None: not this command, or it is complete
@@ -220,7 +222,7 @@ fn fill(app: &App, p: &pairs::Pairs) -> Result<Full, String> {
         Some(n) => format!(" name {}{}", n.join(" "), if p.has(EXACT) { " exact_name" } else { "" }),
         None => format!(" name \"{} x {}\"", s.name, short(len)),
     };
-    Ok(Full { line, said, warning: (miss.abs() > num!(relative.result_check.addons_fill)).then(text) })
+    Ok(Full { line, said, warning: (miss.abs() > num!(relative.result_check.addons_fill)).then(text), became: None })
 }
 
 /// the part a complete command describes. `w`: the length, type, norm, size, material, origin,

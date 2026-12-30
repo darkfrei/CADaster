@@ -1,4 +1,4 @@
-CADaster 0.0.126   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.127   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
@@ -39,6 +39,21 @@ I WANT TO ...                          -> READ
   write a project as code, parameters  -> New in 0.0.99 (CADaster Code)
   watch a lesson, record a video      -> New in 0.0.105 (a show)
   pictures of parts, an atlas          -> guides\pictures.md ; New in 0.0.96 (pictures)
+
+New in 0.0.127: a vase of two spirals: only the level crease is rounded, and the scissors take a rounding away
+  Rings      counter_round 3 (the field "Crease radius" of the vase) now rounds only the LEVEL rings where the two
+             spirals lie on each other; the upright seams between them stay sharp, as the vase without rounding has
+             them. The button rings | all beside the field (or: counter_round 3 all) gives the look of 0.0.120
+             back, with the seams rounded too. The answer says where: "that ring is rounded between z 84 and z 116".
+  What it is No arc of that radius lies in the wall: the wall is a free-form face that follows a formula. The number
+             says how soft the ring gets (as soft as "all" makes it with the same number).
+  Taking it  counter_round 0, or the field emptied, gives the vase without rounding; undo works. With rings the
+  away       rounded band of each ring is a face of its own: click it and press Delete (the scissors): only that
+             ring gets its crease back ("the rounding of the ring at z 100 taken away, the crease is back").
+             Elsewhere on such a wall the scissors say in one sentence how the rounding is taken away.
+  Old files  A project saved by 0.0.120 gives what it gave (all). A code run anew with counter_round = 3 gives rings.
+  Limits     counter_round 3 seams (only the upright seams) is not built and is refused with a sentence. The edges
+             of a band are drawn as two thin level lines although the wall is smooth there.
 
 New in 0.0.126: a start with an empty project, and Open shows what was open before
   The start  CADaster starts with a new, empty project. What you did not save is not lost: it is the first line of

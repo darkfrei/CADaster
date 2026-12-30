@@ -803,7 +803,7 @@ fn written(app: &App, cmd: &str) -> Option<Result<Full, String>> {
 }
 
 fn full(o: Out, cmd: &str, said: Vec<String>, warn: Vec<String>) -> Full {
-    Full { line: o.finish(cmd, String::new()).canon, said, warning: (!warn.is_empty()).then(|| warn.join("; ")) }
+    Full { line: o.finish(cmd, String::new()).canon, said, warning: (!warn.is_empty()).then(|| warn.join("; ")), became: None }
 }
 
 fn written_one(app: &App, f: &Form, p: &Pairs) -> Result<Full, String> {

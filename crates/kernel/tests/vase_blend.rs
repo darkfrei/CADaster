@@ -170,3 +170,106 @@ fn the_rim_of_a_drop_is_refused_for_its_corner_and_not_as_an_open_body() {
         assert_eq!(chamfer_with(&b, &[e], 1.0, true, GENERAL_TOLERANCE).unwrap_err().why, Refusal::EdgesShareVertex);
     }
 }
+
+/// the largest jump of the slope along a level circle, by steps of a quarter degree, and its angle in degrees
+fn level(m: &Mesh, z: f64) -> (f64, f64) {
+    let step = 0.25f64.to_radians();
+    let r: Vec<f64> = (0..=1441).map(|i| radius(m, 0.0007 + step * i as f64, z)).collect();
+    (1..=1440).map(|i| ((r[i + 1] - 2.0 * r[i] + r[i - 1]).abs() / (step * r[i]), 0.25 * i as f64)).fold((0.0, 0.0), |a, b| if b.0 > a.0 { b } else { a })
+}
+
+/// how far two walls are apart at most between two heights
+fn apart(a: &Mesh, b: &Mesh, from: f64, to: f64) -> f64 {
+    (0..=12).flat_map(|j| (0..180).map(move |i| (from + 0.0173 + (to - from - 0.04) * j as f64 / 12.0, 0.0031 + std::f64::consts::TAU * i as f64 / 180.0))).map(|(z, w)| (radius(a, w, z) - radius(b, w, z)).abs()).fold(0.0, f64::max)
+}
+
+fn united(o: &Outline, a: &Vase, b: &Vase) -> Body {
+    let made = [a, b].map(|v| vase(&without_splits(o), v).unwrap().body);
+    combine_crossing_unless(&made[0], &made[1], Combine::Fuse, &|| false).unwrap().unwrap_or_else(|e| panic!("{}", e.text)).body
+}
+
+#[test]
+fn only_the_ring_goes_and_the_seams_stay() {
+    let o = lobes(3, 32.0, 9.0).unwrap();
+    let (a, b) = (spiral(90.0, None), spiral(-90.0, None));
+    let old = sound("creased", &united(&o, &a, &b));
+    let t = std::time::Instant::now();
+    let r = vase_ringed(&o, &a, &b, 3.0, None, &[], 0.005).unwrap_or_else(|e| panic!("{} {}", e.why, e.text));
+    println!("rings: {:.2} s, error {:.4}, filled {:.3}, bands {:?}, points {}", t.elapsed().as_secs_f64(), r.error, r.filled, r.bands, r.body.faces.iter().map(|f| if let Surface::Spline(s) = &f.surface { s.points.len() } else { 0 }).sum::<usize>());
+    let m = sound("rings", &r.body);
+    // six seams: six faces under the band, six in it, six over it, the foot and the top
+    assert_eq!(r.body.faces.len(), 20);
+    let [low, high] = r.bands[0];
+    let reach = |f: &Face| if let Surface::Spline(s) = &f.surface { s.points.iter().fold([f64::MAX, f64::MIN], |m, p| [m[0].min(p[2]), m[1].max(p[2])]) } else { [0.0; 2] };
+    assert_eq!(r.body.faces.iter().filter(|f| { let z = reach(f); (z[0] - low).abs() < 1e-9 && (z[1] - high).abs() < 1e-9 }).count(), 6);
+    assert!(r.bands.len() == 1 && (low + high - 200.0).abs() < 1e-6 && high - low > 20.0 && high - low < 45.0);
+    let (was, now) = (jump(&old, low - 2.0, high + 2.0), jump(&m, low - 2.0, high + 2.0));
+    println!("  slope up and down: {was:.4} before, {now:.4} in the band and beside it");
+    // (the triangles lie within 0.002 mm: that alone is up to 0.016 of a slope over half a millimetre; on the true surface it is 0.015)
+    assert!(was > 0.3 && now < 0.03);
+    // nothing changes outside the band, and a seam there is as sharp as it was
+    let far = apart(&old, &m, 0.5, low).max(apart(&old, &m, high, 149.5));
+    println!("  the walls outside the band are {far:.4} mm apart at most");
+    assert!(far < 0.015);
+    for z in [20.03, 50.03, 70.03, 130.03] {
+        let (x, y) = (level(&old, z), level(&m, z));
+        println!("  z {z}: seam {:.4} before, {:.4} now", x.0, y.0);
+        assert!(x.0 > 0.3 && (y.0 / x.0 - 1.0).abs() < 0.02, "{x:?} {y:?}");
+    }
+    // in the band no seam is sharper than before; at the ring there is none
+    for by in [0.03, 1.0, 2.0, 4.0, 8.0, 12.0, 15.0] {
+        let (x, y) = (level(&old, 100.0 + by).0, level(&m, 100.0 + by).0);
+        println!("  {by} mm over the ring: {x:.4} before, {y:.4} now");
+        assert!(y < x.max(0.025) + 0.002, "{by}: {y} {x}");
+    }
+    // a band of another height
+    let wide = vase_ringed(&o, &a, &b, 3.0, Some(60.0), &[], 0.005).unwrap();
+    assert!((wide.bands[0][0] - 70.0).abs() < 1e-9 && (wide.bands[0][1] - 130.0).abs() < 1e-9 && wide.filled > r.filled);
+    sound("rings60", &wide.body);
+}
+
+#[test]
+fn rings_that_are_many_near_an_end_walled_and_none() {
+    let o = lobes(3, 32.0, 9.0).unwrap();
+    let make = |o: &Outline, a: f64, b: f64, band: Option<f64>, wall: Option<VaseWall>| vase_ringed(o, &spiral(a, wall), &spiral(b, wall), 3.0, band, &[], 0.005);
+    let say = |name: &str, r: VaseBlended| { println!("{name}: bands {:?}, error {:.4}, filled {:.3}, {} faces", r.bands, r.error, r.filled, r.body.faces.len()); sound(name, &r.body); r };
+    let two = say("tworings", make(&o, 180.0, -180.0, None, None).unwrap());
+    assert!(two.bands.len() == 2 && two.bands[0][1] <= two.bands[1][0] + 1e-9);
+    let full = say("bandstouch", make(&o, 180.0, -180.0, Some(80.0), None).unwrap());
+    assert!((full.bands[0][1] - 75.0).abs() < 1e-9 && (full.bands[1][0] - 75.0).abs() < 1e-9);
+    // just under the top, and just over the foot
+    let top = say("neartop", make(&o, 62.0, -62.0, None, None).unwrap());
+    assert!(top.bands[0][1] == HEIGHT);
+    let late = |s: f64| Vase { twist: vec![[0.0, s * 55.0], [HEIGHT, s * 90.0]], ..spiral(0.0, None) };
+    let foot = say("nearfoot", vase_ringed(&o, &late(1.0), &late(-1.0), 3.0, Some(60.0), &[], 0.005).unwrap());
+    assert!(foot.bands[0][0] == 0.0 && foot.bands[0][1] > 40.0);
+    let wall = Some(VaseWall { thickness: 2.0, floor: 3.0 });
+    let r = say("walledrings", make(&o, 90.0, -90.0, None, wall).unwrap());
+    assert!(r.volume < 100_000.0);
+    // the seams wander with two different turns; other sections
+    say("ratio", make(&o, 120.0, -74.2, None, None).unwrap());
+    say("starrings", make(&star(5, 32.0, 24.0, 4.0).unwrap(), 60.0, -37.0, None, None).unwrap());
+    say("polygonrings", make(&rounded(&[[32.0, 0.0], [0.0, 32.0], [-32.0, 0.0], [0.0, -32.0]], 6.0).unwrap(), 90.0, -90.0, None, None).unwrap());
+    assert_eq!(make(&o, 60.0, -60.0, None, None).unwrap_err().why, Refusal::Empty);
+    assert_eq!(make(&o, 90.0, -90.0, Some(0.0), None).unwrap_err().why, Refusal::NotPositive);
+    assert_eq!(make(&star(5, 32.0, 24.0, 0.0).unwrap(), 60.0, -60.0, None, None).unwrap_err().why, Refusal::RoundTooLarge);
+}
+
+#[test]
+fn one_ring_of_two_keeps_its_crease() {
+    let o = lobes(3, 32.0, 9.0).unwrap();
+    let (a, b) = (spiral(180.0, None), spiral(-180.0, None));
+    let old = sound("tworingscreased", &united(&o, &a, &b));
+    let r = vase_ringed(&o, &a, &b, 3.0, None, &[52.0], 0.005).unwrap();
+    let m = sound("oneleft", &r.body);
+    assert!(r.bands.len() == 1 && r.bands[0][0] > 90.0);
+    let at = |m: &Mesh, z: f64| jump(m, z - 2.0, z + 2.0);
+    println!("left: {:.3} at 50, {:.3} at 100; before {:.3} and {:.3}", at(&m, 50.0), at(&m, 100.0), at(&old, 50.0), at(&old, 100.0));
+    assert!((at(&m, 50.0) - at(&old, 50.0)).abs() < 0.03 && at(&m, 50.0) > 0.3 && at(&m, 100.0) < 0.08 && at(&old, 100.0) > 0.3);
+    let far = apart(&old, &m, 0.5, 90.0);
+    println!("  under the band {far:.4} mm apart");
+    assert!(far < 0.015);
+    // under the crease, over it to the band, the band, over it
+    assert_eq!(r.body.faces.len(), 26);
+    assert_eq!(vase_ringed(&o, &a, &b, 3.0, None, &[52.0, 99.0], 0.005).unwrap_err().why, Refusal::Empty);
+}

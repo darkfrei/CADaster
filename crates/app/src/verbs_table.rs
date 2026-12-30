@@ -233,11 +233,14 @@ macro_rules! vase_names {
             may("wall", Num, Old::As("wall"), "how thick the wall is, mm; 0: solid"),
             may("floor", Num, Old::As("floor"), "how thick the floor is, mm; 0: a tube"),
             TOLERANCE,
-            may("counter_round", Num, Old::As("counter_round"), "the creases between the two spirals rounded: the radius of the sharpest one, mm; 0: they stay"),
+            may("counter_round", Num, Old::As("counter_round"), "the creases between the two spirals rounded: the radius of the sharpest seam, mm, a level crease as soft as it is then; 0: they stay"),
+            may("counter_where", Word(&[("rings", "rings"), ("all", "all")]), Old::As("counter_where"), "with counter_round: only the level creases, the upright seams stay (when left out), or all"),
+            may("counter_band", Num, Old::As("counter_band"), "with rings: how high the wall is changed round a level crease, mm; left out: as counter_round takes it"),
+            may("counter_left", Many(&Either(&[Word(&[("none", "off")]), Num])), Old::As("counter_left"), "with rings: the level crease nearest to each of these heights stays; \"none\": no crease stays"),
             $($last),*]
     };
 }
-const VASE_ORDER: &[&str] = &["row", "section", "radius", "depth", "inner", "round", "height", "radius_at", "radius_from", "twist", "twist_at", "counter", "counter_at", "if_refused", "between", "wall", "floor", "tolerance", "counter_round", "name", "exact_name"];
+const VASE_ORDER: &[&str] = &["row", "section", "radius", "depth", "inner", "round", "height", "radius_at", "radius_from", "twist", "twist_at", "counter", "counter_at", "if_refused", "between", "wall", "floor", "tolerance", "counter_round", "counter_where", "counter_band", "counter_left", "name", "exact_name"];
 
 // ---------------------------------------------------------------- choices and names of the commands below
 

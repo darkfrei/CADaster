@@ -557,6 +557,7 @@ table! {
             spline = 1e-09, "spline_surface:foot";
         }
         residual "mm" "An iteration is converged (distance left), or a result this far off is rejected. Larger: rough points accepted. Smaller: good points rejected, loops run full." {
+            addons_rings = 0.005, "addons/vase/two:rounded (mm a wall with rounded rings may lie from its formula)";
             addons_blend = 0.01, "addons/vase/two:rounded (mm a rounded wall may lie from its formula)";
             roof = 1e-11, "stroke_roof:settled";
             recognise_flatten = 1e-5, "recognise:flatten_walks (a part of what there was)";
@@ -813,6 +814,7 @@ table! {
             solids_limit = 1000000000.0, "const LIMIT";
         }
         most "count" "Cap of depth, nodes, triangles or list length; beyond it the work stops or is refused." {
+            vase_rings = 200000.0, "vase_rings:fitted (control points of the wall)";
             vase_blend = 90000.0, "vase_blend:fitted (control points of the wall)";
             ridge = 24.0, "ridge:guesses (distances that are tried)";
             recognise_places = 1000.0, "recognise:solid_body, recognise:net_trouble (so many crossings are looked for)";
@@ -912,6 +914,7 @@ table! {
             sheet_app_subtract_loops = 0.3, "addons/sheet/trim:subtract_loops";
         }
         reach "mm|factor" "How far a found point may be from the asked one and still be taken (loose match / search radius)." {
+            vase_rings = 16.0, "vase_rings:seams_at (steps round about in which a seam is looked for beside its place)";
             roof = 0.01, "stroke_roof (corners that begin and end at one change: how far apart)";
             boolean_curves = 0.05, "boolean_any:curves, boolean_any_trim:level, boolean_any_trim:off, boolean_touch:sections";
             boolean_fall = 40.0, "boolean_any_trim:fall, boolean_any_trim:nearest, boolean_any_trim:follow";
@@ -943,6 +946,10 @@ table! {
             window_edge_id_under = 0.01, "fillet_panel:edge_id_under";
         }
         step "mm|factor" "Step length of a marcher or probe: the start, growth, shrink, smallest step, or a small offset tried." {
+            vase_rings_turn = 1e-6, "vase_rings:terms (radians the two have turned from a ring: nearer than that the slope of the section counts)";
+            vase_rings_beside = 0.001, "vase_rings:terms (mm of height)";
+            vase_rings_window = 9.0, "vase_rings:terms (the fill at a ring is the mean slope over one of so many shares of an equal part)";
+            vase_rings_soft = 0.35, "vase_rings:Ringed::new (width of the soft amount at a seam, a part of the steepest slope)";
             vase_blend = 2.5, "vase_blend:fitted (mm round about, to start with)";
             vase_blend_up = 3.0, "vase_blend:fitted (mm of height, to start with)";
             roof_end = 0.001, "stroke_roof (the last section below a ridge, part of the half width)";
@@ -1513,6 +1520,8 @@ table! {
     }
     samples "how many places are looked at" {
         along "count" "Places sampled along a curve, face or list. More: finds smaller features, slower." {
+            vase_rings_round = 1440.0, "vase_rings:zeros (angles at which the seams are looked for)";
+            vase_rings_rows = 300.0, "vase_rings:Ringed::new (heights between which the seams are followed)";
             vase_blend_side = 16.0, "vase_blend:Polar::new";
             vase_blend_filter = 30.0, "vase_blend:periodic (terms of the filter, each a quarter of the one before)";
             vase_blend_rows = 200.0, "vase_blend:vase_blended (heights at which the sharpest seam is looked for)";

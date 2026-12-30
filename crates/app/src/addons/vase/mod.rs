@@ -41,10 +41,10 @@ pub(crate) const MAKE: Form = Form {
     example: "vase.make section lobes 6 depth 8 height 180 radius_at 0 34 60 46 130 26 180 36 twist 120 wall 1.2 floor 2   or   vase.make section sketch height 100 radius 30",
     names: &[
         ("section", REST), ("radius", 1), ("depth", 1), ("inner", 1), ("round", 1), ("height", 1), ("radius_at", REST), ("radius_from", REST), ("twist", 1), ("twist_at", REST), ("counter", REST), ("counter_at", REST), ("if_refused", 1),
-        ("between", 1), ("wall", 1), ("floor", 1), ("tolerance", 1), ("counter_round", 1), ("name", REST), (EXACT, 0),
+        ("between", 1), ("wall", 1), ("floor", 1), ("tolerance", 1), ("counter_round", REST), ("counter_where", 1), ("counter_band", 1), ("counter_left", REST), ("name", REST), (EXACT, 0),
     ],
-    repeat: &["radius_at", "twist_at", "counter_at"],
-    text: &["section", "radius_from", "counter", "if_refused", "between", "name"],
+    repeat: &["radius_at", "twist_at", "counter_at", "counter_left"],
+    text: &["section", "radius_from", "counter", "counter_round", "counter_where", "counter_left", "if_refused", "between", "name"],
 };
 
 const CHANGE_FORM: Form = Form {
@@ -52,10 +52,10 @@ const CHANGE_FORM: Form = Form {
     example: "vase.change row \"Vase.1\" height 200 twist 90   (what is not named stays; a new height takes the points of radius_at and twist_at along)",
     names: &[
         ("row", REST), ("section", REST), ("radius", 1), ("depth", 1), ("inner", 1), ("round", 1), ("height", 1), ("radius_at", REST), ("radius_from", REST), ("twist", 1), ("twist_at", REST), ("counter", REST), ("counter_at", REST), ("if_refused", 1),
-        ("between", 1), ("wall", 1), ("floor", 1), ("tolerance", 1), ("counter_round", 1),
+        ("between", 1), ("wall", 1), ("floor", 1), ("tolerance", 1), ("counter_round", REST), ("counter_where", 1), ("counter_band", 1), ("counter_left", REST),
     ],
-    repeat: &["radius_at", "twist_at", "counter_at"],
-    text: &["row", "section", "radius_from", "counter", "if_refused", "between"],
+    repeat: &["radius_at", "twist_at", "counter_at", "counter_left"],
+    text: &["row", "section", "radius_from", "counter", "counter_round", "counter_where", "counter_left", "if_refused", "between"],
 };
 
 const LIST: Form = Form { cmd: "vase.list", example: "vase.list row \"Vase.1\"   (without a row: all vases)", names: &[("row", REST)], repeat: pairs::NO, text: &["row"] };
@@ -84,6 +84,12 @@ pub(crate) struct Ask {
     pub pair: Option<bool>,
     /// the creases between two spirals rounded with this radius (two.rs); 0: they stay
     pub blend: Option<f64>,
+    /// only the level creases (true), or the upright seams too. A line of a file without it is one of 0.0.120: all of them (nothing is filled in while a file is read)
+    pub rings: Option<bool>,
+    /// how high the wall is changed round a ring, mm; 0: as the radius takes it
+    pub band: Option<f64>,
+    /// heights: the level crease nearest to each stays as it is; empty: none does
+    pub left: Option<Vec<f64>>,
 }
 
 fn between_word(b: Between) -> &'static str {
@@ -135,8 +141,32 @@ impl Ask {
             Some("refuse") => Some(false),
             Some(w) => return Err(no(format!("if_refused is pair or refuse, not {w}"))),
         };
-        let ask = Ask { counter, pair, blend: one("counter_round"), section, radius: one("radius"), depth: one("depth"), inner: one("inner"), round: one("round"), height: one("height"), radius_at: points("radius_at")?, twist: one("twist"), twist_at: points("twist_at")?, between, wall: one("wall"), floor: one("floor"), tolerance: one("tolerance") };
-        for (n, v, zero) in [("radius", ask.radius, false), ("height", ask.height, false), ("depth", ask.depth, false), ("inner", ask.inner, false), ("round", ask.round, true), ("counter_round", ask.blend, true), ("wall", ask.wall, true), ("floor", ask.floor, true), ("tolerance", ask.tolerance, false)] {
+        // `counter_round 3 rings` is `counter_round 3 counter_where rings`
+        let place = |w: &str| match w {
+            "rings" => Ok(true),
+            "all" => Ok(false),
+            "seams" => Err(no(String::from("counter_where seams (only the upright seams) is not built: rings (only the level creases) or all"))),
+            _ => Err(no(format!("counter_where is rings (only the level creases between two spirals) or all, not {w}"))),
+        };
+        let (mut blend, mut rings) = (None, p.one("counter_where").map(place).transpose()?);
+        if let Some(v) = p.get("counter_round") {
+            let r = v[0].replace(',', ".").parse::<f64>().ok().filter(|r| r.is_finite()).ok_or_else(|| no(format!("counter_round is a radius in mm, not {}", v[0])))?;
+            blend = Some(r);
+            match &v[1..] {
+                [] => {}
+                [w] if rings.is_none() => rings = Some(place(w)?),
+                _ => return Err(no(format!("counter_round takes a radius and rings or all, not {}", v.join(" ")))),
+            }
+        }
+        // (once with all heights, or once for each; `off`: none any more)
+        let words: Vec<&String> = p.items.iter().filter(|i| i.0 == "counter_left").flat_map(|i| &i.1).collect();
+        let left = match &words[..] {
+            [] => None,
+            [w] if *w == "off" => Some(vec![]),
+            w => Some(w.iter().map(|w| w.trim_end_matches(',').replace(',', ".").parse::<f64>().ok().filter(|z| z.is_finite()).ok_or_else(|| no(format!("counter_left takes heights in mm (the level creases that stay), or off, not {w}")))).collect::<Result<_, _>>()?),
+        };
+        let ask = Ask { counter, pair, blend, rings, left, band: one("counter_band"), section, radius: one("radius"), depth: one("depth"), inner: one("inner"), round: one("round"), height: one("height"), radius_at: points("radius_at")?, twist: one("twist"), twist_at: points("twist_at")?, between, wall: one("wall"), floor: one("floor"), tolerance: one("tolerance") };
+        for (n, v, zero) in [("radius", ask.radius, false), ("height", ask.height, false), ("depth", ask.depth, false), ("inner", ask.inner, false), ("round", ask.round, true), ("counter_round", ask.blend, true), ("counter_band", ask.band, true), ("wall", ask.wall, true), ("floor", ask.floor, true), ("tolerance", ask.tolerance, false)] {
             if v.is_some_and(|v| v < 0.0 || (v == 0.0 && !zero)) {
                 return Err(no(format!("{n} is {} mm; it must be {}", v.unwrap_or(0.0), if zero { "0 or more" } else { "above 0" })));
             }
@@ -194,6 +224,15 @@ impl Ask {
                 o.put(n, vec![format!("{v}")]);
             }
         }
+        if let Some(r) = self.rings {
+            o.put("counter_where", vec![String::from(if r { "rings" } else { "all" })]);
+        }
+        if let Some(b) = self.band {
+            o.put("counter_band", vec![format!("{b}")]);
+        }
+        if let Some(l) = &self.left {
+            o.put("counter_left", if l.is_empty() { vec![String::from("off")] } else { l.iter().map(|z| format!("{z}")).collect() });
+        }
     }
 
     /// the words of the line behind `vase.make` or `vase.change row ..`
@@ -237,6 +276,12 @@ pub(crate) struct Kept {
     pub apart: Option<String>,
     /// of two spirals: the radius (mm) of the sharpest seam between them, their creases are rounded; 0: they stay
     pub blend: f64,
+    /// only their level creases, the upright seams stay (false: all, as 0.0.120 did it)
+    pub rings: bool,
+    /// the height of the band round a ring in which the wall is changed, mm; 0: as the radius takes it
+    pub band: f64,
+    /// heights: the level crease nearest to each is not rounded (the scissors on a rounded band put its height here)
+    pub left: Vec<f64>,
 }
 
 /// mm to a thousandth: for values the program chooses
@@ -278,6 +323,9 @@ impl Kept {
             pair: true,
             apart: None,
             blend: 0.0,
+            rings: false,
+            band: 0.0,
+            left: vec![],
         };
         k.with(&Ask { section: None, radius: None, height: None, radius_at: None, ..ask.clone() }, None)
     }
@@ -302,6 +350,7 @@ impl Kept {
             if let Some(Counter::Law(p)) = &mut k.counter {
                 stretched(p, k.height, height);
             }
+            k.left.iter_mut().for_each(|z| *z *= height / k.height);
             k.height = height;
         }
         match (ask.radius, &ask.radius_at) {
@@ -345,6 +394,8 @@ impl Kept {
         }
         (k.pair, k.apart) = (ask.pair.unwrap_or(k.pair), None);
         k.blend = ask.blend.unwrap_or(if k.counter.is_some() { k.blend } else { 0.0 });
+        (k.rings, k.band) = if k.blend > 0.0 { (ask.rings.unwrap_or(k.rings), ask.band.unwrap_or(k.band)) } else { (false, 0.0) };
+        k.left = if k.blend > 0.0 && k.rings { ask.left.clone().unwrap_or(k.left) } else { vec![] };
         k.check(ask)?;
         k.counter_fits()?;
         Ok(k)
@@ -477,6 +528,9 @@ impl Kept {
             counter: self.counter.as_ref().map(|c| c.ask(self.height)),
             pair: (self.counter.is_some() && !self.pair).then_some(false),
             blend: (self.blend > 0.0).then_some(self.blend),
+            rings: (self.blend > 0.0).then_some(self.rings),
+            band: (self.blend > 0.0 && self.band > 0.0).then_some(self.band),
+            left: (!self.left.is_empty()).then(|| self.left.clone()),
         }
     }
 
@@ -527,6 +581,8 @@ pub(crate) struct Built {
     pub lean_by: &'static str,
     /// how much a rounding of the creases between two spirals adds to the wall there (mm)
     pub filled: f64,
+    /// where only level creases are rounded: the stretches of height in which the wall was changed
+    pub bands: Vec<[f64; 2]>,
 }
 
 /// the last vases that were made: the panel shows one and OK makes the same, an undo runs all lines again, and a body with
@@ -554,7 +610,7 @@ pub(crate) fn build(k: &Kept, quality: [f64; 2]) -> Result<Arc<Built>, String> {
     let (foot, faces) = (k.foot(), m.body.faces.len());
     let [narrow, wide] = m.scale.map(|s| [s[0], s[1] * foot]);
     let read = ReadPart::made("vase", m.body, m.volume + m.volume_gap, k.tolerance.max(num!(iterate.integral.addons_made)), quality);
-    let built = Arc::new(Built { read, formula: m.volume, volume: m.volume + m.volume_gap, faces, lean, narrow, wide, apart: None, lean_by: "by the formula", filled: 0.0 });
+    let built = Arc::new(Built { read, formula: m.volume, volume: m.volume + m.volume_gap, faces, lean, narrow, wide, apart: None, lean_by: "by the formula", filled: 0.0, bands: vec![] });
     if let Ok(mut all) = MADE.lock() {
         all.push((key, built.clone()));
         let over = all.len().saturating_sub(REMEMBERED);
@@ -664,7 +720,7 @@ pub(crate) fn stands(name: &str, axis: [f64; 3], up: char) -> String {
 
 const OPERATIONS: &str = "\
 vase.make    a section pulled up while it turns and changes its size:  vase.make section lobes 6 height 150 radius_at 0 34 50 46 150 30 twist 90
-             two spirals of it the opposite ways, united:  vase.make section lobes 5 twist 60 counter ratio golden   (counter_round 3: their creases rounded)
+             two spirals of it the opposite ways, united:  vase.make section lobes 5 twist 60 counter ratio golden   (counter_round 3: their level creases rounded; counter_round 3 all: the seams too)
 vase.change  other numbers for a vase that is there:  vase.change row \"Vase.1\" twist 60 wall 1.2 floor 2
 vase.list    the numbers of the vases:  vase.list
 view.lean    colours the active part by how far its walls lean:  view.lean on      (measure lean says the largest lean)
@@ -677,7 +733,7 @@ section sketch: the ONE closed outline of the open sketch, as extrude takes it, 
 radius_at: pairs of a height and the largest radius of the section there: radius_at 0 34 60 46 130 26 180 36 (also written 0 34, 60 46, ..., or the word once per pair). The first height is 0, the last one the height of the vase. radius alone: the same radius everywhere. Both: depth, inner and round are meant at that radius, the size comes from radius_at. radius_from <sketch>: the profile is read from a drawn chain of lines (x is the radius, y the height); the log keeps the points
 twist: an even twist over the height, + counter-clockwise from above; twist_at 0 0 90 60 180 0 turns and comes back
 counter: a SECOND SPIRAL of the same section and profile, turned the other way, and both united into one vase. counter 37: by 37 degrees; counter ratio golden: by the angle of the first divided by 1.618.. (also a number or 3/2; ratio 1: the mirrored pair); counter_at 0 0 60 40 120 10: by heights; counter off: one spiral. The union takes seconds to minutes. Where it is refused the answer says why, and the vase is a PAIR: two bodies in one model (if_refused refuse: nothing is made)
-counter_round: rounds the creases in which the two spirals meet, the level rings and the upright seams: counter_round 3 gives the sharpest seam a radius of 3 mm, flatter ones a larger one; the section needs no sharp corners (round); 0: the creases stay
+counter_round: rounds the creases in which the two spirals meet. counter_round 3 rings (also when neither is said): only the LEVEL creases, at the heights the answer names; the upright seams stay sharp and run out into the smooth ring; counter_band 40: the band in which that happens is so high, left out the radius makes it; counter_left 50: the ring nearest to the height 50 keeps its crease (deleting the faces of a rounded band writes the same), counter_left off: none does. counter_round 3 all: the seams too, the sharpest gets a radius of 3 mm, flatter creases a larger one. The section needs no sharp corners (round); 0: the creases stay
 between smooth (when left out): a curve through the points, it swings a little past them, the answer says the true smallest and largest radius; straight: straight pieces with a ring at each point
 wall: without it the vase is solid, that is what the VASE MODE of a slicer wants. wall 1.2 floor 2 makes it hollow and open above, for ordinary printing; the wall is measured level, as a printer lays it; floor 0: a tube
 vase.change [row <part>] ...   the same words: what is not named stays; place, name, colour, material and later steps stay. Another height takes the points along; radius alone makes the whole vase wider or slimmer; wall 0 makes it solid; twist 0 takes the twist away. Right click on the part: Change vase
@@ -765,6 +821,8 @@ fn written(app: &App, cmd: &str) -> Option<Result<Full, String>> {
     let make = match t.first().map(String::as_str) {
         Some("vase.make") => true,
         Some("vase.change") => false,
+        // the scissors on the rounding of a vase
+        Some("delete") if !app.project.replaying && t.get(1).is_some_and(|w| w == "face" || w == "faces") => return two::unrounded(app, &t[1..]),
         _ => return None,
     };
     let f = if make { &MAKE } else { &CHANGE_FORM };
@@ -827,6 +885,12 @@ fn written(app: &App, cmd: &str) -> Option<Result<Full, String>> {
                 ask.pair = Some(wish);
             }
         }
+        // the ring is what one sees first: a new rounding is for the level creases, unless the line says all. (A file that is read is not: a line of
+        // it without the word was written by 0.0.120, which rounded all of them)
+        if !app.project.replaying && ask.rings.is_none() && ask.blend.is_some_and(|b| b > 0.0) && old.is_none_or(|k| k.blend == 0.0) {
+            said.push(String::from("counter_where rings"));
+            ask.rings = Some(true);
+        }
         let drawn = if ask.sketch() { app.project.vase_stand(true)?.0 } else { None };
         let kept = match (make, old) {
             (true, _) => Kept::new(&ask, drawn).map(Some)?,
@@ -856,7 +920,7 @@ fn written(app: &App, cmd: &str) -> Option<Result<Full, String>> {
                 o.put(if n == "name" { "name" } else { EXACT }, v.clone());
             }
         }
-        Ok(Full { line: o.finish(f.cmd, String::new()).canon, said, warning })
+        Ok(Full { line: o.finish(f.cmd, String::new()).canon, said, warning, became: None })
     })())
 }
 

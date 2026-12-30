@@ -2,6 +2,28 @@
 
 All notable changes to CADaster, newest version first. Russian version: [CHANGELOG.ru.md](CHANGELOG.ru.md).
 
+## 0.0.127
+
+A vase of two spirals: only the level crease is rounded, and the scissors take a rounding away. The owner on 0.0.120: "I asked to take
+only the horizontal seam of vase 61 away; I like the others", and: "I thought the scissors should take this away?"
+
+### Changed
+- **`counter_round <mm>` rounds only the level rings**; the upright seams stay sharp outside the band of a ring. `counter_round 3 all`
+  (the button rings | all in the panel) rounds the seams too, as 0.0.120 did. The panel says "Crease radius".
+- A project saved by 0.0.120 gives what it gave (a line without the new word means all). A code that is run anew with
+  `counter_round = 3` gives rings.
+
+### Added
+- **The rounded band of a ring is a face of its own, and Delete (the scissors) on it gives that one crease back**: "the rounding of the
+  ring at z 100 taken away, the crease is back". It is a number of the vase (`counter_left 100`), so undo and both file forms hold it.
+- `counter_band <mm>`: how high the band of a ring is. `counter_left off`: all rings rounded again.
+- Kernel (API, appended): `vase_ringed`, the field `bands` of `VaseBlended`.
+
+### Known
+- `counter_round 3 seams` is refused: only the upright seams rounded is not built.
+- On vase 61 with 3: the largest jump of the slope along 72 meridians falls from 0.3406 to 0.0140 (the vase's own bend is 0.0132);
+  the seam angles at z 60 and z 130 stay (126.52 and 118.4 degrees). One valid solid of 20 faces; the command takes about 3 s.
+
 ## 0.0.126
 
 A start with an empty project, and Open shows what was open before. The owner: "I want CADaster to start without the project of the

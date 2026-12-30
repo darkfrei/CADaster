@@ -29,6 +29,8 @@ pub struct VaseBlended {
     pub error: f64,
     /// how much the wall stands out at a crease (mm): it is filled so high
     pub filled: f64,
+    /// where only the level creases are rounded: the stretches of height in which the wall was changed (vase_rings.rs)
+    pub bands: Vec<[f64; 2]>,
     /// [height, largest radius] where it is narrowest and widest
     pub narrow: [f64; 2],
     pub wide: [f64; 2],
@@ -37,19 +39,19 @@ pub struct VaseBlended {
 /// faces round about
 const PARTS: usize = 4;
 
-fn no<T>(why: Refusal, z: Option<f64>, text: &str) -> Result<T, VaseRefusal> {
+pub(crate) fn no<T>(why: Refusal, z: Option<f64>, text: &str) -> Result<T, VaseRefusal> {
     Err(VaseRefusal { why, z, text: text.into() })
 }
 
 /// a section by angle: every ray from the axis meets it once
-struct Polar {
+pub(crate) struct Polar {
     sides: Vec<Run>,
     /// the angles at which the sides begin, rising from the first one
     from: Vec<f64>,
 }
 
 impl Polar {
-    fn new(sides: Vec<Run>) -> Option<Polar> {
+    pub(crate) fn new(sides: Vec<Run>) -> Option<Polar> {
         let angle = |p: [f64; 2]| p[1].atan2(p[0]);
         let mut from = vec![angle(sides[0].p)];
         for r in &sides {
@@ -78,7 +80,7 @@ impl Polar {
     }
 
     /// the radius at an angle, and how it changes with it
-    fn at(&self, angle: f64) -> [f64; 2] {
+    pub(crate) fn at(&self, angle: f64) -> [f64; 2] {
         let w = self.from[0] + (angle - self.from[0]).rem_euclid(TAU);
         let k = self.from[1..self.sides.len()].partition_point(|a| *a <= w);
         let r = &self.sides[k];
@@ -118,18 +120,19 @@ fn soft(a: f64, b: f64, w: f64) -> f64 {
 }
 
 /// the outside of the two (or their hollow: the section moved inwards by the wall)
-struct Blend<'x> {
-    drawn: &'x [Run],
-    whole: &'x Polar,
-    size: &'x Law,
-    turn: [&'x Law; 2],
-    wall: f64,
-    w: f64,
+#[derive(Clone, Copy)]
+pub(crate) struct Blend<'x> {
+    pub(crate) drawn: &'x [Run],
+    pub(crate) whole: &'x Polar,
+    pub(crate) size: &'x Law,
+    pub(crate) turn: [&'x Law; 2],
+    pub(crate) wall: f64,
+    pub(crate) w: f64,
 }
 
 impl Blend<'_> {
     // the section at a height at the scale 1
-    fn section(&self, z: f64) -> Result<std::borrow::Cow<'_, Polar>, VaseRefusal> {
+    pub(crate) fn section(&self, z: f64) -> Result<std::borrow::Cow<'_, Polar>, VaseRefusal> {
         if self.wall == 0.0 {
             return Ok(std::borrow::Cow::Borrowed(self.whole));
         }
@@ -138,6 +141,14 @@ impl Blend<'_> {
             Some(p) => Ok(std::borrow::Cow::Owned(p)),
             None => no(Refusal::WallTooThick, Some(z), "the wall is too thick for the section there"),
         }
+    }
+
+    /// The heights between which the laws are one curve each (at a point of a law its curve is of another piece), and `more`
+    pub(crate) fn pieces(&self, low: f64, height: f64, more: &[f64]) -> Vec<f64> {
+        let mut points: Vec<f64> = [self.size, self.turn[0], self.turn[1]].iter().flat_map(|l| l.places()).chain(more.iter().copied()).filter(|z| *z > low && *z < height).chain([low, height]).collect();
+        points.sort_by(f64::total_cmp);
+        points.dedup_by(|a, b| (*a - *b).abs() < num!(length.zero_edge.boolean));
+        points
     }
 
     fn radius(&self, p: &Polar, z: f64, angle: f64) -> f64 {
@@ -222,50 +233,59 @@ impl Net {
     }
 }
 
-// a solid between two heights with this wall
-fn solid(net: &Net) -> Result<Body, VaseRefusal> {
-    let faces: Vec<SplineSurface> = (0..PARTS).map(|k| net.face(k)).collect();
+/// The solid of a wall in layers: each has its faces round about (as many in every layer; across counter-clockwise, up from below) and stands on the
+/// one before. Where two layers meet their level edges are the same, number for number as near as the lines are the same
+pub(crate) fn solid(layers: Vec<(Vec<SplineSurface>, [f64; 2])>) -> Result<Body, VaseRefusal> {
+    let (parts, last) = (layers[0].0.len(), layers.len() - 1);
     let mut b = Body::empty();
-    let nv = faces[0].nv;
     let of = |s: &SplineSurface, k: usize, points: Vec<Vec3>| SplineCurve { degree: 3, points, weights: None, knots: s.knots[k].clone(), mults: s.mults[k].clone(), closed: false };
     let ends = |v: &[f64]| [v[0], v[v.len() - 1]];
-    let at: Vec<[VertexId; 2]> = faces.iter().map(|s| [b.push_vertex(s.points[0]), b.push_vertex(s.points[nv - 1])]).collect();
-    let upright: Vec<EdgeId> = faces.iter().zip(&at).map(|(s, v)| b.push_edge(Edge::Spline { from: v[0], to: v[1], curve: Box::new(of(s, 1, s.points[..nv].to_vec())), range: ends(&s.knots[1]), meet: None })).collect();
-    let rims: Vec<[EdgeId; 2]> = faces.iter().enumerate().map(|(k, s)| {
-        [0, 1].map(|e| {
-            let points = s.points.iter().skip(if e == 0 { 0 } else { nv - 1 }).step_by(nv).copied().collect();
-            b.push_edge(Edge::Spline { from: at[k][e], to: at[(k + 1) % PARTS][e], curve: Box::new(of(s, 0, points)), range: ends(&s.knots[0]), meet: None })
-        })
-    }).collect();
-    let heights = ends(&net.breaks);
-    b.push_face(plane_face([0.0, 0.0, heights[0]], [0.0, 0.0, -1.0]));
-    b.push_face(plane_face([0.0, 0.0, heights[1]], [0.0, 0.0, 1.0]));
-    b.faces[0].outer = rims.iter().rev().map(|r| (r[0], true)).collect();
-    b.faces[1].outer = rims.iter().map(|r| (r[1], false)).collect();
-    for (k, s) in faces.into_iter().enumerate() {
-        b.push_face(Face { surface: Surface::Spline(Arc::new(s)), outward: true, outer: vec![(rims[k][0], false), (upright[(k + 1) % PARTS], false), (rims[k][1], true), (upright[k], true)], inner: vec![] });
+    // the level edges: under every layer, and over the last one
+    let (mut at, mut rims): (Vec<Vec<VertexId>>, Vec<Vec<EdgeId>>) = (vec![], vec![]);
+    for l in 0..=last + 1 {
+        let (faces, top) = (&layers[l.min(last)].0, l > last);
+        let from = |s: &SplineSurface| if top { s.nv - 1 } else { 0 };
+        let here: Vec<VertexId> = faces.iter().map(|s| b.push_vertex(s.points[from(s)])).collect();
+        rims.push(faces.iter().enumerate().map(|(k, s)| {
+            let points = s.points.iter().skip(from(s)).step_by(s.nv).copied().collect();
+            b.push_edge(Edge::Spline { from: here[k], to: here[(k + 1) % parts], curve: Box::new(of(s, 0, points)), range: ends(&s.knots[0]), meet: None })
+        }).collect());
+        at.push(here);
+    }
+    b.push_face(plane_face([0.0, 0.0, layers[0].1[0]], [0.0, 0.0, -1.0]));
+    b.push_face(plane_face([0.0, 0.0, layers[last].1[1]], [0.0, 0.0, 1.0]));
+    b.faces[0].outer = rims[0].iter().rev().map(|r| (*r, true)).collect();
+    b.faces[1].outer = rims[last + 1].iter().map(|r| (*r, false)).collect();
+    for (l, (faces, _)) in layers.into_iter().enumerate() {
+        let upright: Vec<EdgeId> = faces.iter().enumerate().map(|(k, s)| b.push_edge(Edge::Spline { from: at[l][k], to: at[l + 1][k], curve: Box::new(of(s, 1, s.points[..s.nv].to_vec())), range: ends(&s.knots[1]), meet: None })).collect();
+        for (k, s) in faces.into_iter().enumerate() {
+            b.push_face(Face { surface: Surface::Spline(Arc::new(s)), outward: true, outer: vec![(rims[l][k], false), (upright[(k + 1) % parts], false), (rims[l + 1][k], true), (upright[k], true)], inner: vec![] });
+        }
     }
     b.check().map_err(|_| VaseRefusal { why: Refusal::VaseUnproven, z: None, text: "the faces do not close".into() })?;
     Ok(b)
 }
 
+/// every piece between two points cut into even parts of at most `step`
+pub(crate) fn shared_out(points: &[f64], step: f64) -> Vec<f64> {
+    let mut breaks = vec![points[0]];
+    for w in points.windows(2) {
+        let n = ((w[1] - w[0]) / step).ceil() as usize;
+        breaks.extend((1..=n).map(|i| w[0] + (w[1] - w[0]) * i as f64 / n as f64));
+    }
+    breaks
+}
+
 /// The wall of a blend from the height `low` on, fitted: the body and its measured error
 fn fitted(b: &Blend, low: f64, height: f64, near: f64) -> Result<(Body, f64), VaseRefusal> {
-    // the heights at which a law has a point are breaks: its curve is of another piece there
-    let mut points: Vec<f64> = [b.size, b.turn[0], b.turn[1]].iter().flat_map(|l| l.places()).filter(|z| *z > low && *z < height).chain([low, height]).collect();
-    points.sort_by(f64::total_cmp);
-    points.dedup_by(|a, b| (*a - *b).abs() < num!(length.zero_edge.boolean));
+    let points = b.pieces(low, height, &[]);
     let reach = (0..=32).map(|i| b.size.at(low + (height - low) * f64::from(i) / 32.0)[0]).fold(0.0, f64::max) * crate::twist::reach_of(b.drawn);
     let mut round = (TAU * reach / num!(march.step.vase_blend) / PARTS as f64).ceil().max(4.0) as usize * PARTS;
     let mut up = num!(march.step.vase_blend_up);
     loop {
-        let mut breaks = vec![points[0]];
-        for w in points.windows(2) {
-            let n = ((w[1] - w[0]) / up).ceil() as usize;
-            breaks.extend((1..=n).map(|i| w[0] + (w[1] - w[0]) * i as f64 / n as f64));
-        }
+        let breaks = shared_out(&points, up);
         let net = Net::new(b, breaks.clone(), round)?;
-        let body = solid(&net)?;
+        let body = solid(vec![((0..PARTS).map(|k| net.face(k)).collect(), [low, height])])?;
         // measured between the places that were asked: half a step on round about, and in the middle of every row
         let patches: Vec<SplineSurface> = (0..PARTS).map(|k| net.face(k)).collect();
         let patches: Vec<crate::spline_surface::Patch> = patches.iter().map(crate::spline_surface::Patch::new).collect();
@@ -300,31 +320,16 @@ fn fitted(b: &Blend, low: f64, height: f64, near: f64) -> Result<(Body, f64), Va
     }
 }
 
-/// Two spirals of one section, one size at every height, with their creases rounded: `round` (mm) is the radius of the sharpest seam, any
-/// flatter crease gets a larger one. The wall is held within `near` (mm) of the formula. Refused besides what `vase` refuses:
-/// a section with sharp corners (RoundTooLarge), one that a ray from the axis meets twice (SelfOverlap)
-pub fn vase_blended(outline: &Outline, a: &Vase, b: &Vase, round: f64, near: f64) -> Result<VaseBlended, VaseRefusal> {
-    if !(round.is_finite() && near.is_finite()) {
-        return no(Refusal::NotFinite, None, "the radius of the rounding is no number");
-    }
-    if round <= 0.0 || near <= 0.0 {
-        return no(Refusal::NotPositive, None, "the radius of the rounding must be above 0");
-    }
-    crate::twist::valid(outline, a.height).map_err(|why| VaseRefusal { why, z: None, text: "the section".into() })?;
-    let ((size, one), (_, two)) = (laws(a)?, laws(b)?);
-    let drawn = runs(outline);
-    let Some(whole) = Polar::new(drawn.clone()) else { return no(Refusal::SelfOverlap, None, "a ray from the axis meets the section twice") };
-    if whole.corner() > num!(angle.same_direction.fillet_on) {
-        return no(Refusal::RoundTooLarge, None, "the section has a sharp corner");
-    }
+/// The sharpest seam (the difference of the slopes) and the width w of the blend that gives it this radius
+pub(crate) fn width(whole: &Polar, size: &Law, turn: [&Law; 2], height: f64, round: f64) -> Option<(f64, f64)> {
     // Every seam in the level sections: there the blend has the radius r of both, the mean of their slopes, and beside the mean of their
     // second derivatives the bend g^2 / 4 w. The least w with which none is bent inwards sharper than `round` (the walls themselves bulge there,
     // or are hollow there, so it takes a little less or more than for two straight ones)
     let (rows, n) = (int!(samples.along.vase_blend_rows, usize), int!(samples.along.vase_blend_round, usize));
     let (mut sharp, mut w) = (0.0f64, 0.0f64);
     for j in 0..=rows {
-        let z = a.height * j as f64 / rows as f64;
-        let turns = [&one, &two].map(|t| t.at(z)[0].to_radians());
+        let z = height * j as f64 / rows as f64;
+        let turns = turn.map(|t| t.at(z)[0].to_radians());
         let k = size.at(z)[0];
         let at = |x: f64| turns.map(|t| whole.at(TAU * x / n as f64 - t));
         let mut last = at(0.0);
@@ -348,15 +353,49 @@ pub fn vase_blended(outline: &Outline, a: &Vase, b: &Vase, round: f64, near: f64
             last = now;
         }
     }
-    if sharp < num!(angle.limit.fillet_min_angle) || w <= 0.0 {
-        return no(Refusal::Empty, None, "the two spirals have no seam");
+    (sharp >= num!(angle.limit.fillet_min_angle) && w > 0.0).then_some((sharp, w))
+}
+
+/// what both kinds of rounding begin with
+pub(crate) struct Ready {
+    pub(crate) drawn: Vec<Run>,
+    pub(crate) whole: Polar,
+    pub(crate) size: Law,
+    pub(crate) turn: [Law; 2],
+    /// the width of a blend whose sharpest seam has the radius asked for
+    pub(crate) w: f64,
+}
+
+impl Ready {
+    pub(crate) fn new(outline: &Outline, a: &Vase, b: &Vase, round: f64, near: f64) -> Result<Ready, VaseRefusal> {
+        if !(round.is_finite() && near.is_finite()) {
+            return no(Refusal::NotFinite, None, "the radius of the rounding is no number");
+        }
+        if round <= 0.0 || near <= 0.0 {
+            return no(Refusal::NotPositive, None, "the radius of the rounding must be above 0");
+        }
+        crate::twist::valid(outline, a.height).map_err(|why| VaseRefusal { why, z: None, text: "the section".into() })?;
+        let ((size, one), (_, two)) = (laws(a)?, laws(b)?);
+        let drawn = runs(outline);
+        let Some(whole) = Polar::new(drawn.clone()) else { return no(Refusal::SelfOverlap, None, "a ray from the axis meets the section twice") };
+        if whole.corner() > num!(angle.same_direction.fillet_on) {
+            return no(Refusal::RoundTooLarge, None, "the section has a sharp corner");
+        }
+        let Some((_, w)) = width(&whole, &size, [&one, &two], a.height, round) else { return no(Refusal::Empty, None, "the two spirals have no seam") };
+        Ok(Ready { drawn, whole, size, turn: [one, two], w })
     }
-    let outside = Blend { drawn: &drawn, whole: &whole, size: &size, turn: [&one, &two], wall: 0.0, w };
-    let (mut body, mut error) = fitted(&outside, 0.0, a.height, near)?;
-    if let Some(wall) = &a.wall {
-        let inside = Blend { wall: wall.thickness, ..outside };
-        let (hollow, off) = fitted(&inside, wall.floor, a.height, near)?;
-        body = crate::two_spirals::hollowed(&body, &hollow, a.height).map_err(|s| VaseRefusal { why: Refusal::VaseUnproven, z: None, text: s.text })?;
+
+    /// the outside
+    pub(crate) fn blend(&self) -> Blend<'_> {
+        Blend { drawn: &self.drawn, whole: &self.whole, size: &self.size, turn: [&self.turn[0], &self.turn[1]], wall: 0.0, w: self.w }
+    }
+}
+
+/// The body with its hollow and the proof of it. `filled`, `bands`: as in `VaseBlended`; `rows`: the radii of the outside by height
+pub(crate) fn finished(outside: (Body, f64), hollow: Option<(Body, f64)>, height: f64, filled: f64, bands: Vec<[f64; 2]>, rows: &dyn Fn(&[f64], usize) -> Result<Vec<Vec<f64>>, VaseRefusal>) -> Result<VaseBlended, VaseRefusal> {
+    let (mut body, mut error) = outside;
+    if let Some((hollow, off)) = hollow {
+        body = crate::two_spirals::hollowed(&body, &hollow, height).map_err(|s| VaseRefusal { why: Refusal::VaseUnproven, z: None, text: s.text })?;
         error = error.max(off);
     }
     let volume = body.volume_measured().map_err(|why| VaseRefusal { why, z: None, text: "the blended body cannot be measured".into() })?.value;
@@ -364,9 +403,23 @@ pub fn vase_blended(outline: &Outline, a: &Vase, b: &Vase, round: f64, near: f64
         return no(Refusal::VaseUnproven, None, "the triangles of the blended body do not close");
     }
     // the largest radius by height
-    let outside = Blend { drawn: &drawn, whole: &whole, size: &size, turn: [&one, &two], wall: 0.0, w };
-    let heights: Vec<f64> = (0..=rows).map(|j| a.height * j as f64 / rows as f64).collect();
-    let far: Vec<[f64; 2]> = heights.iter().zip(outside.rows(&heights, n, 0.0)?).map(|(z, r)| [*z, r.into_iter().fold(0.0, f64::max)]).collect();
+    let (many, n) = (int!(samples.along.vase_blend_rows, usize), int!(samples.along.vase_blend_round, usize));
+    let heights: Vec<f64> = (0..=many).map(|j| height * j as f64 / many as f64).collect();
+    let far: Vec<[f64; 2]> = heights.iter().zip(rows(&heights, n)?).map(|(z, r)| [*z, r.into_iter().fold(0.0, f64::max)]).collect();
     let pick = |f: &dyn Fn(f64, f64) -> bool| far.iter().copied().reduce(|a, b| if f(b[1], a[1]) { b } else { a }).unwrap_or([0.0; 2]);
-    Ok(VaseBlended { body, volume, error, filled: w * std::f64::consts::LN_2, narrow: pick(&|x, y| x < y), wide: pick(&|x, y| x > y) })
+    Ok(VaseBlended { body, volume, error, filled, bands, narrow: pick(&|x, y| x < y), wide: pick(&|x, y| x > y) })
+}
+
+/// Two spirals of one section, one size at every height, with ALL their creases rounded: `round` (mm) is the radius of the sharpest seam, any
+/// flatter crease gets a larger one. The wall is held within `near` (mm) of the formula. Refused besides what `vase` refuses:
+/// a section with sharp corners (RoundTooLarge), one that a ray from the axis meets twice (SelfOverlap). Only the level creases: `vase_ringed`
+pub fn vase_blended(outline: &Outline, a: &Vase, b: &Vase, round: f64, near: f64) -> Result<VaseBlended, VaseRefusal> {
+    let ready = Ready::new(outline, a, b, round, near)?;
+    let outside = ready.blend();
+    let made = fitted(&outside, 0.0, a.height, near)?;
+    let hollow = match &a.wall {
+        Some(wall) => Some(fitted(&Blend { wall: wall.thickness, ..outside }, wall.floor, a.height, near)?),
+        None => None,
+    };
+    finished(made, hollow, a.height, ready.w * std::f64::consts::LN_2, vec![], &|z, n| outside.rows(z, n, 0.0))
 }

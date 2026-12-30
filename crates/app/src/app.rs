@@ -1132,11 +1132,11 @@ impl App {
         }
         let cmd = cmd_filled.as_str();
         // standard parts by size: the sizes of the library are written into the command
-        let mut warning = None;
+        let (mut warning, mut became) = (None, None);
         let full = crate::addons::filled(self, cmd).map(|f| {
             f.map(|f| {
                 window_defaults.extend(f.said);
-                warning = f.warning;
+                (warning, became) = (f.warning, f.became);
                 f.line
             })
         });
@@ -1186,6 +1186,9 @@ impl App {
                     true => m,
                     false => format!("{m} (by default: {})", window_defaults.join(", ")),
                 };
+                if let Some(t) = became {
+                    self.note = format!("{t}; {}", self.note);
+                }
                 if let Some(t) = warning {
                     self.note = format!("{}   ! {t}", self.note);
                 }

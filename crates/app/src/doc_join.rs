@@ -35,7 +35,19 @@ impl Doc {
     /// what step k (from 0) does with a kept body, as the body of the part needs it
     pub(super) fn joining(&self, k: usize) -> Option<Joining> {
         let j = self.steps[k].joined.as_ref()?;
-        Some(Joining { how: j.how, name: j.name.clone(), body: j.body.clone(), loose: j.loose, places: j.places.clone(), bore: j.bore.clone(), mirror: self.mirror })
+        Some(Joining { how: j.how, name: j.name.clone(), body: j.body.clone(), loose: j.loose, places: j.places.clone(), bore: j.bore.clone(), mirror: self.seen_in(k) })
+    }
+
+    /// a new step that has no sketch: a fillet, a kept body, faces that go. Its points and places are given as the part is seen now
+    pub(super) fn step_beside(&self) -> Step {
+        let mut s = Step::new(self.steps[0].frame, "", Op::Add);
+        s.seen = Some(self.mirror);
+        s
+    }
+
+    /// the mirror in which the part was seen when the points and places of step k (from 0) were given
+    pub(super) fn seen_in(&self, k: usize) -> Option<([f64; 3], [f64; 3])> {
+        self.steps[k].seen.unwrap_or(self.mirror)
     }
 
     /// is one of the steps such a one
@@ -47,7 +59,7 @@ impl Doc {
     pub(crate) fn join_steps(&mut self, steps: Vec<crate::project::OneStep>) -> Result<usize, String> {
         let first = self.steps.len();
         for (how, name, body, loose, places, bore) in steps {
-            let mut s = Step::new(self.steps[0].frame, "", Op::Add);
+            let mut s = self.step_beside();
             s.joined = Some(JoinStep { how, name, body: Arc::new(body), loose, places, bore });
             self.steps.push(s);
         }

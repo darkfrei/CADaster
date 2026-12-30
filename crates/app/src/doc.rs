@@ -38,6 +38,10 @@ mod doc_helpers;
 pub(crate) use doc_helpers::{degrees_of, off_from, side_of, turned, HelperLine};
 #[path = "doc_mirror.rs"]
 mod doc_mirror;
+#[path = "doc_image.rs"]
+mod doc_image;
+#[cfg(test)]
+pub(crate) use doc_image::enclosed;
 #[path = "stand.rs"]
 mod stand;
 pub(crate) use stand::{Stand, STANDS};
@@ -218,6 +222,10 @@ struct Step {
     /// per line (same numbers; a line behind the end of the list has none): the piece of a curve it runs along, in the place where it
     /// was drawn (doc_curves.rs). Its bulge is 0 then
     curve: Vec<Option<cadaster_kernel::Span>>,
+    /// a step without a sketch: the mirror of the part (or none) at the time when the step was given. Its points and places are those of
+    /// the part as it was seen THEN: a mirror that comes later turns the finished body over and does not move them in it. None: a
+    /// full file of a version before this one does not say; then it is the mirror that the part has now
+    seen: Option<Option<([f64; 3], [f64; 3])>>,
 }
 
 /// the hidden negative body of a part: a round hole along the axis of the part, with what
@@ -407,7 +415,7 @@ impl Step {
         let mut sk = Sketch::new();
         let o = sk.point(0.0, 0.0);
         sk.rule(Rule::Fix(o, 0.0, 0.0));
-        Step { frame, on: None, threads: vec![], plane: plane.to_string(), op, height: None, how: How::Pull, angle: 0.0, leans: vec![], leans_was: None, leans_tried: None, screw: [0.0; 2], sheet: None, sk, lines: vec![], bulge: vec![], circles: vec![], closed: vec![], aux: vec![], aux_lines: vec![], aux_circles: vec![], next_aux: 0, marks: vec![], flanges: vec![], gap: 0.2, len_rule: vec![], dia_rule: vec![], freedom: 0, regions: Default::default(), fillet: None, bevel: None, gone: None, shift: None, joined: None, anywhere: false, stand: Stand::default(), through: false, curve: vec![] }
+        Step { frame, on: None, threads: vec![], plane: plane.to_string(), op, height: None, how: How::Pull, angle: 0.0, leans: vec![], leans_was: None, leans_tried: None, screw: [0.0; 2], sheet: None, sk, lines: vec![], bulge: vec![], circles: vec![], closed: vec![], aux: vec![], aux_lines: vec![], aux_circles: vec![], next_aux: 0, marks: vec![], flanges: vec![], gap: 0.2, len_rule: vec![], dia_rule: vec![], freedom: 0, regions: Default::default(), fillet: None, bevel: None, gone: None, shift: None, joined: None, anywhere: false, stand: Stand::default(), through: false, curve: vec![], seen: None }
     }
 
     fn line(&self, i: usize) -> ([f64; 2], [f64; 2]) {
@@ -1021,23 +1029,6 @@ impl Doc {
             let _ = self.rebuild();
             return Err(e);
         }
-        Ok(())
-    }
-
-    /// mirrors the body in a plane of its own coordinates, or takes the mirror away
-    pub fn set_mirror(&mut self, plane: Option<([f64; 3], [f64; 3])>) -> Result<(), String> {
-        self.cancel_preview();
-        let was = self.mirror;
-        self.mirror = plane;
-        if let Err(e) = self.rebuild() {
-            self.mirror = was;
-            let _ = self.rebuild();
-            return Err(e);
-        }
-        self.history.push(match plane {
-            Some((p, n)) => format!("mirror at {} normal {}", p.map(|v| format!("{v}")).join(" "), n.map(|v| format!("{v}")).join(" ")),
-            None => String::from("mirror off"),
-        });
         Ok(())
     }
 
@@ -2725,9 +2716,9 @@ impl Doc {
 
 inner_enum!(Closed { 0 Path(p), 1 Circle(n), 2 Open(p) });
 inner_fields!(OnFace { part, op, on });
-inner_fields!(Step { frame, on, threads, plane, op, height, how, angle, leans, screw, sheet, sk, lines, bulge, circles, closed, aux, aux_lines, aux_circles, marks, flanges, gap, len_rule, dia_rule, freedom, regions, fillet, bevel, gone ; next_aux, leans_was, leans_tried } + { shift = None, anywhere = false, joined = None, curve = vec![], stand = Stand::default(), through = false }
-    was { frame, on, threads, plane, op, height, how, angle, leans, screw, sheet, sk, lines, bulge, circles, closed, aux, aux_lines, aux_circles, marks, flanges, gap, len_rule, dia_rule, freedom, regions, fillet, bevel ; gone, shift, anywhere, joined, curve, stand, through, next_aux, leans_was, leans_tried }
-    was { frame, on, threads, plane, op, height, how, angle, screw, sheet, sk, lines, bulge, circles, closed, aux, aux_lines, aux_circles, marks, flanges, gap, len_rule, dia_rule, freedom, regions, fillet, bevel ; leans, gone, shift, anywhere, joined, curve, stand, through, next_aux, leans_was, leans_tried });
+inner_fields!(Step { frame, on, threads, plane, op, height, how, angle, leans, screw, sheet, sk, lines, bulge, circles, closed, aux, aux_lines, aux_circles, marks, flanges, gap, len_rule, dia_rule, freedom, regions, fillet, bevel, gone ; next_aux, leans_was, leans_tried } + { shift = None, anywhere = false, joined = None, curve = vec![], stand = Stand::default(), through = false, seen = None }
+    was { frame, on, threads, plane, op, height, how, angle, leans, screw, sheet, sk, lines, bulge, circles, closed, aux, aux_lines, aux_circles, marks, flanges, gap, len_rule, dia_rule, freedom, regions, fillet, bevel ; gone, shift, anywhere, joined, curve, stand, through, seen, next_aux, leans_was, leans_tried }
+    was { frame, on, threads, plane, op, height, how, angle, screw, sheet, sk, lines, bulge, circles, closed, aux, aux_lines, aux_circles, marks, flanges, gap, len_rule, dia_rule, freedom, regions, fillet, bevel ; leans, gone, shift, anywhere, joined, curve, stand, through, seen, next_aux, leans_was, leans_tried });
 inner_fields!(Doc { name, quality, default_height, part, steps, at, history, standard, library, made_from, bar, negative, body, model, norm, tint, free, face, thread_angle, flange_default, print, drills, mirror, combined, tools, tool_names, tools_lost, drill_problem, pieces, read, vase, gear, missing, built_as ; before_preview, before_flanges, with, meets, joined, made_here } + { bores = vec![], bore = None });
 
 impl Doc {

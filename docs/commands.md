@@ -1364,6 +1364,16 @@ Lines of a `.cadaster-part` file that are new: `sketch origin .. x_axis .. y_axi
 Keys: a letter with Ctrl held does nothing but: Ctrl with the key of Undo (takes back), Ctrl+C, Ctrl+V; Ctrl+Y and Ctrl+Shift with the key
 of Undo say "there is no redo yet".
 
+## Changed in 0.0.123 (a part that was cut or changed and then mirrored is right)
+
+No new command words, settings or keys.
+
+| What | New |
+|---|---|
+| `mirror ..` (in place, `copy`, `off`) on a part with an applied cut, fuse or common or with moved faces | the image is right: each such step remembers the mirror in which it was given |
+| every mirror | the image is measured against the body before it (volume, area, faces, box, triangles); if they differ: `! <name> is not mirrored: the volume of the image is .. mm3, that of the body before the mirror ... That is a fault of the program, and a wrong body is not handed on. Nothing is changed` |
+| `mirror copy` | also where the image stands: `! mirror copy: the image of X in xz cannot be made: that of Y would end N mm beside where the image ends (..)` |
+
 ## Changed in 0.0.122 (the theatre: one folder outputs, the last picture stays, the view turns by a word)
 
 | What | New |

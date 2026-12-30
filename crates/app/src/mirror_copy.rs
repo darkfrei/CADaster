@@ -7,6 +7,8 @@
 //                    of the original does not reach it, and the answer says so
 //   THE PLACES       R mirrors space in the plane, a body B stands at T. The copy has the body B' = L B, L a mirror in the coordinates of the
 //                    part. The image R T B is (R T L) B', and R T L is a turn again. A body that is mirrored already loses its mirror
+//   MEASURED         every body of the image: Doc::set_mirror measures the body itself (doc_image.rs), and here is looked at whether it stands
+//                    where the image stands. A body that is not the image is refused
 //   REFUSED          what cannot be the image: an array in it (it would have to count the other way), a live cut, fuse or common by a tool
 //                    outside (that one stands where it stands)
 use super::repeats::{after, inverse};
@@ -19,7 +21,31 @@ fn reflection(at: [f64; 3], n: [f64; 3]) -> Pose {
     (m, scale(n, 2.0 * dot(at, n)))
 }
 
+/// the box of a body where it stands, and how far its triangles may lie beside it
+type Reach = ([[f64; 3]; 2], f64);
+
+/// how far a body ends beside the image of another one in a plane through the origin that is square to an axis; None: it ends there
+fn image_off(had: &Reach, is: &Reach, normal: [f64; 3]) -> Option<f64> {
+    let far = (0..3)
+        .flat_map(|k| if normal[k] != 0.0 { [(-had.0[1][k], is.0[0][k]), (-had.0[0][k], is.0[1][k])] } else { [(had.0[0][k], is.0[0][k]), (had.0[1][k], is.0[1][k])] })
+        .map(|(a, b)| (a - b).abs())
+        .fold(0.0, f64::max);
+    (far > had.1 + is.1).then_some(far)
+}
+
 impl Project {
+    // where the body of a row ends, by the triangles it is shown with
+    fn reaches(&self, row: usize) -> Option<Reach> {
+        let p = self.doc_at(row)?.part.as_ref()?;
+        let (t, s) = self.pose_of(row);
+        let mut b = [[f64::MAX; 3], [f64::MIN; 3]];
+        for q in p.points.iter().map(|q| apply(&t, *q)) {
+            (0..3).for_each(|k| (b[0][k], b[1][k]) = (b[0][k].min(q[k] + s[k]), b[1][k].max(q[k] + s[k])));
+        }
+        let q = self.doc_at(row)?.quality;
+        Some((b, 2.0 * (2.0 * p.reach * q[0]).max(q[1])))
+    }
+
     pub(super) fn mirrored_copy(&mut self, top: usize, plane: &str, normal: [f64; 3]) -> Result<String, String> {
         let name = self.nodes[top].name.clone();
         let no = |why: String| Err(format!("mirror copy: {why}. Nothing is changed"));
@@ -55,6 +81,7 @@ impl Project {
             Kind::Part(_) | Kind::Sharer(_) => vec![],
             _ => rows.iter().filter(|&&r| r == top || matches!(self.nodes[r].kind, Kind::Instance(s) if !rows.contains(&s))).map(|&r| self.nodes[r].name.clone()).collect(),
         };
+        let stood: Vec<Option<Reach>> = bodies.iter().map(|&r| self.reaches(r)).collect();
         let ask = crate::pairs::CopyAsk { rows: vec![name.clone()], parts: None, own, sketches: false, released: true };
         let (was, had, first) = (self.was(), self.problems(), self.nodes.len());
         let bought = bodies.iter().filter(|&&r| self.doc_at(r).is_some_and(crate::addons::library::protected)).count();
@@ -67,7 +94,15 @@ impl Project {
                 let r = self.owner(r);
                 crate::combining::new_problems(&had.get(&self.nodes[r].name).cloned(), &self.nodes[r].kind.part()?.drill_problem).map(|e| format!("{}: {e}", self.nodes[r].name))
             });
-            match wrong {
+            // (the rows of the copy need not come in the order of the originals: each of these must find its image, and none is taken twice)
+            let mut left: Vec<Reach> = new.iter().filter_map(|&r| self.reaches(r)).collect();
+            let beside = stood.iter().zip(&bodies).filter_map(|(had, &r)| had.as_ref().map(|h| (h, r))).find_map(|(had, r)| {
+                let far = |is: &Reach| image_off(had, is, normal).unwrap_or(0.0);
+                let best = (0..left.len()).min_by(|&a, &b| far(&left[a]).total_cmp(&far(&left[b])));
+                let off = best.map_or(f64::INFINITY, |k| far(&left.swap_remove(k)));
+                (off > 0.0).then_some((r, off))
+            });
+            match wrong.or_else(|| beside.map(|(r, off)| format!("that of {} would end {off:.3} mm beside where the image ends (a fault of the program, a wrong body is not handed on)", self.nodes[r].name))) {
                 Some(e) => Err(e),
                 None => Ok((label, new.len(), untied)),
             }
@@ -126,3 +161,7 @@ impl Project {
         Ok(untied)
     }
 }
+
+#[cfg(test)]
+#[path = "mirror_image_tests.rs"]
+mod mirror_image_tests;

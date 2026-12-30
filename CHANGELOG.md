@@ -2,6 +2,26 @@
 
 All notable changes to CADaster, newest version first. Russian version: [CHANGELOG.ru.md](CHANGELOG.ru.md).
 
+## 0.0.123
+
+A part that was cut or changed and then mirrored is right, and the mirror measures itself.
+
+### Fixed
+- **A wrong body without a word.** A part with an applied cut, fuse or common, or with moved faces, that was mirrored afterwards came
+  out wrong: the places of such a step were turned back with the mirror the part has NOW, also for steps given before there was a
+  mirror, so in the image the tool stood on the wrong side. A box 30 x 20 x 10 with its top moved up by 5 and then mirrored in XY had
+  3000 mm3 instead of 9000. Each such step remembers the mirror in which it was given; later mirrors, `mirror off` and copies are right.
+
+### Added
+- **The mirror measures its image**: volume, area, number of faces, box and what its triangles enclose, against the body before the
+  mirror; for a mirrored copy also where the image stands. If something differs the part is put back and the line is refused with
+  both numbers ("... That is a fault of the program, and a wrong body is not handed on"). It costs about 70 ms for a small free-form
+  body and about 3 ms for a plate with holes.
+
+### Changed
+- A `.cdf` or a code that mirrors after an applied step or after moved faces gives another body than before: the right one. A full
+  file (`.cdg`) saved by an older version with a wrong image keeps it; make the project anew from its `.cdf`.
+
 ## 0.0.122
 
 The theatre: one folder for what lessons save, the last picture stays, the view turns by a word.

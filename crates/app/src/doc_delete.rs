@@ -21,9 +21,9 @@ impl DeleteStep {
 impl Doc {
     /// the faces that step k (from 0) deletes, as the body needs them
     pub(super) fn removal(&self, k: usize) -> Option<Removal> {
-        let d = self.steps[k].gone.as_ref()?;
+        let (d, seen) = (self.steps[k].gone.as_ref()?, self.seen_in(k));
         let place = |p: &FacePick| match p {
-            FacePick::Near(q) => FacePick::Near(self.shown_point(*q)),
+            FacePick::Near(q) => FacePick::Near(self.unmirrored_in(seen, *q)),
             p => p.clone(),
         };
         Some(Removal { picks: d.picks.iter().map(place).collect() })
@@ -47,7 +47,7 @@ impl Doc {
         if self.part.is_none() {
             return Err(String::from("delete face: the part has no body yet: pull a sketch first"));
         }
-        let mut s = Step::new(self.steps[0].frame, "", Op::Add);
+        let mut s = self.step_beside();
         s.gone = Some(DeleteStep { picks, what: String::new() });
         self.steps.push(s);
         let k = self.steps.len() - 1;
@@ -81,13 +81,13 @@ impl MoveStep {
 impl Doc {
     /// the faces that step k (from 0) moves, as the body needs them
     pub(super) fn shifting(&self, k: usize) -> Option<Shifting> {
-        let d = self.steps[k].shift.as_ref()?;
+        let (d, seen) = (self.steps[k].shift.as_ref()?, self.seen_in(k));
         let place = |p: &FacePick| match p {
-            FacePick::Near(q) => FacePick::Near(self.shown_point(*q)),
+            FacePick::Near(q) => FacePick::Near(self.unmirrored_in(seen, *q)),
             p => p.clone(),
         };
         // (the way too is given as the part is seen, and it may be seen in a mirror)
-        let (a, b) = (self.shown_point([0.0; 3]), self.shown_point(d.by));
+        let (a, b) = (self.unmirrored_in(seen, [0.0; 3]), self.unmirrored_in(seen, d.by));
         Some(Shifting { picks: d.picks.iter().map(place).collect(), by: [0, 1, 2].map(|i| b[i] - a[i]) })
     }
 
@@ -97,7 +97,7 @@ impl Doc {
         if self.part.is_none() {
             return Err(String::from("move face: the part has no body yet: pull a sketch first"));
         }
-        let mut s = Step::new(self.steps[0].frame, "", Op::Add);
+        let mut s = self.step_beside();
         s.shift = Some(MoveStep { picks: a.picks, by: a.by, what: String::new() });
         self.steps.push(s);
         let k = self.steps.len() - 1;

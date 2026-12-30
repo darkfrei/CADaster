@@ -37,7 +37,12 @@ impl FilletStep {
 impl Doc {
     /// a point of the part as the body before the mirror has it (and back: the same)
     fn unmirrored(&self, p: [f64; 3]) -> [f64; 3] {
-        let Some((o, n)) = self.mirror else { return p };
+        self.unmirrored_in(self.mirror, p)
+    }
+
+    /// the same for a point that was given while the part was seen in this mirror (Step::seen)
+    pub(super) fn unmirrored_in(&self, mirror: Option<([f64; 3], [f64; 3])>, p: [f64; 3]) -> [f64; 3] {
+        let Some((o, n)) = mirror else { return p };
         let l = n.iter().map(|x| x * x).sum::<f64>().max(num!(guard.division.mesh));
         // the plane is given in the coordinates of the body
         let f = self.shapes_to(1).first().map(model::base_frame).unwrap_or(self.steps[0].frame);
@@ -106,13 +111,13 @@ impl Doc {
     /// the fillet of step k (from 0) as the body needs it
     pub(super) fn rounding(&self, k: usize) -> Option<Rounding> {
         let f = self.steps[k].fillet.as_ref().filter(|f| !f.off)?;
-        Some(self.placed_picks(f))
+        Some(self.placed_picks(f, self.seen_in(k)))
     }
 
-    fn placed_picks(&self, f: &FilletStep) -> Rounding {
+    fn placed_picks(&self, f: &FilletStep, seen: Option<([f64; 3], [f64; 3])>) -> Rounding {
         let place = |p: &Pick| match p {
             Pick::Between(w) => (p.clone(), Some([self.spot(&w[0]), self.spot(&w[1])])),
-            Pick::Near(q) => (Pick::Near(self.unmirrored(*q)), None),
+            Pick::Near(q) => (Pick::Near(self.unmirrored_in(seen, *q)), None),
             _ => (p.clone(), None),
         };
         Rounding { radius: f.radius, chain: f.chain, tolerance: f.tolerance, picks: f.picks.iter().map(place).collect() }
@@ -207,7 +212,7 @@ impl Doc {
     /// None: the step is no fillet
     pub fn fillet_of(&self, step: usize) -> Option<(f64, Vec<u32>)> {
         let f = self.steps.get(step.checked_sub(1)?)?.fillet.as_ref()?;
-        let on = self.own_body(step - 1).and_then(|(mut b, frame, _)| fillet::lay(&mut b, &frame, &self.placed_picks(f), step - 1));
+        let on = self.own_body(step - 1).and_then(|(mut b, frame, _)| fillet::lay(&mut b, &frame, &self.placed_picks(f, self.seen_in(step - 1)), step - 1));
         Some((f.radius, on.map(|r| r.edges).unwrap_or_default()))
     }
 
@@ -251,7 +256,7 @@ impl Doc {
         };
         let k = match ask.what {
             FilletDo::Add => {
-                let mut s = Step::new(self.steps[0].frame, "", Op::Add);
+                let mut s = self.step_beside();
                 s.fillet = Some(FilletStep { radius: ask.radius.unwrap_or(0.0), chain: ask.chain.unwrap_or(true), tolerance: ask.tolerance.unwrap_or(num!(iterate.residual.fillet_general_tolerance)), picks: ask.picks, off: false });
                 self.steps.push(s);
                 let k = self.steps.len() - 1;
@@ -260,6 +265,9 @@ impl Doc {
             }
             FilletDo::Change(n) => {
                 let k = self.fillet_at(n)?;
+                if !ask.picks.is_empty() {
+                    self.steps[k].seen = Some(self.mirror);
+                }
                 if let Some(f) = &mut self.steps[k].fillet {
                     (f.radius, f.chain, f.tolerance) = (ask.radius.unwrap_or(f.radius), ask.chain.unwrap_or(f.chain), ask.tolerance.unwrap_or(f.tolerance));
                     if !ask.picks.is_empty() {
@@ -377,17 +385,17 @@ impl Doc {
     }
 
     /// the picks with the places of their faces, for any step that lies on edges
-    fn placed(&self, picks: &[Pick]) -> Vec<(Pick, Option<[Spot; 2]>)> {
-        self.placed_picks(&FilletStep { radius: 0.0, chain: true, tolerance: 0.0, picks: picks.to_vec(), off: false }).picks
+    fn placed(&self, picks: &[Pick], seen: Option<([f64; 3], [f64; 3])>) -> Vec<(Pick, Option<[Spot; 2]>)> {
+        self.placed_picks(&FilletStep { radius: 0.0, chain: true, tolerance: 0.0, picks: picks.to_vec(), off: false }, seen).picks
     }
 
-    fn placed_chamfer(&self, c: &ChamferStep) -> Bevel {
-        Bevel { legs: c.legs, flip: c.flip, chain: c.chain, tolerance: c.tolerance, picks: self.placed(&c.picks), other: c.other.clone() }
+    fn placed_chamfer(&self, c: &ChamferStep, seen: Option<([f64; 3], [f64; 3])>) -> Bevel {
+        Bevel { legs: c.legs, flip: c.flip, chain: c.chain, tolerance: c.tolerance, picks: self.placed(&c.picks, seen), other: c.other.clone() }
     }
 
     /// the chamfer of step k (from 0) as the body needs it
     pub(super) fn beveling(&self, k: usize) -> Option<Bevel> {
-        self.steps[k].bevel.as_ref().filter(|c| !c.off).map(|c| self.placed_chamfer(c))
+        self.steps[k].bevel.as_ref().filter(|c| !c.off).map(|c| self.placed_chamfer(c, self.seen_in(k)))
     }
 
     /// the names of the faces: those the steps give, and those of the fillets and chamfers
@@ -399,7 +407,7 @@ impl Doc {
     /// a chamfer step (from 1); None: the step is no chamfer
     pub fn chamfer_of(&self, step: usize) -> Option<ChamferNow> {
         let c = self.steps.get(step.checked_sub(1)?)?.bevel.as_ref()?;
-        let on = self.own_body(step - 1).and_then(|(mut b, frame, _)| fillet::lay_chamfer(&mut b, &frame, &self.placed_chamfer(c), step - 1));
+        let on = self.own_body(step - 1).and_then(|(mut b, frame, _)| fillet::lay_chamfer(&mut b, &frame, &self.placed_chamfer(c, self.seen_in(step - 1)), step - 1));
         let first = |r: &fillet::Round| r.edges.first().is_some_and(|e| r.turned.contains(e));
         let second = on.as_ref().is_ok_and(first) != c.flip;
         Some(ChamferNow { legs: c.legs, flip: c.flip, second, chain: c.chain, edges: on.map(|r| r.edges).unwrap_or_default() })
@@ -429,7 +437,7 @@ impl Doc {
         }
         let k = match ask.what {
             FilletDo::Add => {
-                let mut s = Step::new(self.steps[0].frame, "", Op::Add);
+                let mut s = self.step_beside();
                 s.bevel = Some(ChamferStep { legs: ask.legs.unwrap_or(Legs::Equal(0.0)), flip: ask.flip.unwrap_or(false), chain: ask.chain.unwrap_or(true), tolerance: ask.tolerance.unwrap_or(num!(iterate.residual.fillet_general_tolerance)), picks: ask.picks, other: vec![], off: false });
                 self.steps.push(s);
                 let k = self.steps.len() - 1;
@@ -439,6 +447,9 @@ impl Doc {
             }
             FilletDo::Change(n) => {
                 let k = self.edge_step_at("chamfer", n, |s| s.bevel.is_some())?;
+                if !ask.picks.is_empty() {
+                    self.steps[k].seen = Some(self.mirror);
+                }
                 if let Some(c) = &mut self.steps[k].bevel {
                     // the sizes are one thing: `size 3` alone means equal legs again
                     (c.legs, c.flip) = (ask.legs.unwrap_or(c.legs), ask.flip.unwrap_or(c.flip));

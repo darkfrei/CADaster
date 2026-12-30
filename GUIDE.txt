@@ -1,4 +1,4 @@
-CADaster 0.0.122   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.123   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
@@ -39,6 +39,18 @@ I WANT TO ...                          -> READ
   write a project as code, parameters  -> New in 0.0.99 (CADaster Code)
   watch a lesson, record a video      -> New in 0.0.105 (a show)
   pictures of parts, an atlas          -> guides\pictures.md ; New in 0.0.96 (pictures)
+
+New in 0.0.123: a part that was cut or changed and then mirrored is right, and the mirror measures itself
+  The fault  A part with an applied cut, fuse or common, or with moved faces, that was mirrored afterwards came out
+             wrong and nothing said so: the tool of the cut stood on the wrong side of the image; a box 30 x 20 x 10
+             with its top moved up by 5 and then mirrored had 3000 mm3 instead of 9000. Each such step now remembers
+             in which mirror it was given, so later mirrors, mirror off and copies are right.
+  The guard  After every mirror the program measures the image against the body before the mirror: volume, area,
+             number of faces, box, and what its triangles enclose. If they differ, the part is put back and the line
+             is refused with both numbers: "... is not mirrored: the volume of the image is ..., that of the body
+             before the mirror ... That is a fault of the program, and a wrong body is not handed on."
+  Old files  A project made again from its .cdf or from its code gives the right body now, which is another body
+             than before. A full file (.cdg) that an older version saved with a wrong image keeps it: open the .cdf.
 
 New in 0.0.122: the theatre: one folder for what lessons save, the last picture stays, the view turns by a word
   Lessons    lie in the folder shows beside the program: shows\1_plate-with-four-holes.cdc and

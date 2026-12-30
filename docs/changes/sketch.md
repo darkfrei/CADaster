@@ -5,7 +5,7 @@
 - An open chain of lines may hold arcs: `chain points 0 0 40 0 arc 40 20 around 40 10 left points 10 20`.
 - The tool Line / Arc: Space goes from line to arc and back while a chain is drawn, F5 closes the outline, Backspace takes the last
   click back; the buttons Close, End open and Back stand in its panel. An arc has the fields Radius and Turn (degrees).
-- What the next point catches stands beside the mouse: close, end, middle, centre, quarter, on line, on circle, corner, tangent, level,
+- What the next point catches stands beside the mouse: close, end, middle, center, quarter, on line, on circle, corner, tangent, level,
   upright, helper line. The middle of a line, a line itself, a circle and the last point of a chain are caught now; before, only corners.
 - A line behind an arc is held on the tangent while the mouse is near it (`sketch.tangent_hold_degrees`).
 - Delete in a sketch: what is picked goes, lines, arcs, circles and set sizes, several at once (`delete line 0 2 circle 1`,

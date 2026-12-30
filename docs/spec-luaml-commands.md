@@ -67,7 +67,7 @@ Where a sketch lies (`sketch:new`, name `on`): `"xy"`, `"xz"`, `"yz"`, a face `{
 | `count` | how many | `sides`, `lobes 6`, `count` |
 | `step` | a step in the history of a part, from 1 | `on`, `step`, `sketch` |
 | `mode` | new, add, cut | the bare words |
-| `style` | drawn, aux, center | `aux`, `centre`, `off` |
+| `style` | drawn, aux, center | `aux`, `center`, `off` |
 
 - American spelling: `center`, `color`.
 - "Off" is a verb of its own (`remove_mark`, `unmirror`), not a value; so a name never has two meanings, and `off` can be the name of a thing.

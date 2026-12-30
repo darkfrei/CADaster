@@ -46,7 +46,7 @@ fn length(p: &pairs::Pairs) -> Result<Option<f64>, String> {
 }
 
 fn origin(p: &pairs::Pairs) -> Result<Option<String>, String> {
-    match word(p, "origin") {
+    match word(p, "origin").map(|o| crate::spelling::american(&o).into_owned()) {
         Some(o) if !ORIGINS.contains(&o.as_str()) => Err(pairs::refuse(&FORM, &format!("origin is one of {}, not {o}", ORIGINS.join(", ")))),
         o => Ok(o),
     }
@@ -63,7 +63,8 @@ pub(crate) fn normalize(args: &[String]) -> Result<Read, String> {
     let put = |o: &mut Out, n: &'static str, v: &str| o.put(n, vec![format!("\"{v}\"")]);
     let mut pos = format!("profiles.bar {}", len.map_or(String::from("?"), |l| format!("{l}")));
     for n in TEXTS {
-        let v = word(&p, n);
+        // (the value of origin is a word of the program: written as it is spelled now)
+        let v = word(&p, n).map(|v| if n == "origin" { crate::spelling::american(&v).into_owned() } else { v });
         if let Some(v) = &v {
             put(&mut o, n, v);
         }
@@ -249,7 +250,7 @@ pub(crate) fn make(w: &[&str], height: f64, quality: [f64; 2], name: impl FnOnce
     doc.bar = Some(Bar { norm: norm.to_string(), size: size.to_string(), material: m, article: article.to_string() });
     let says = format!("it stands on z = 0 along +Z, the origin is {}", match *from {
         "box_corner" => "the corner of the box around the section",
-        "box_centre" => "the middle of the box around the section",
+        "box_center" => "the middle of the box around the section",
         _ => "the centroid of the section",
     });
     Ok((doc, material, says))

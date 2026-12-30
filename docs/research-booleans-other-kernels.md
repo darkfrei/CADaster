@@ -90,13 +90,13 @@ a degree-4 space curve with no description as lines and conics.
 | P-T | 2 circles if plane square to axis, or containing it, or touching twice (Villarceau circles); spiric curves if parallel to axis | plane quartic | [S22] |
 | Cy-Cy | parallel axes: 0-2 lines; crossing axes, equal radii: 2 ellipses | quartic | [S14] |
 | Cy-Co | same axis: circles; some tangent layouts: ellipse(s), or ellipse and line | quartic | [S14] |
-| Cy-S | centre on axis: 0-2 circles; some layouts touch at one point | quartic | [S14] |
+| Cy-S | center on axis: 0-2 circles; some layouts touch at one point | quartic | [S14] |
 | Cy-T | same axis: circles | degree 8 | [C], degree [S23] |
 | Co-Co | same axis: circles; parallel axes and equal half-angle: conic; shared tangent line: ellipse and line | quartic | [S14] |
-| Co-S | centre on axis: up to 2 circles | quartic | [S14] |
+| Co-S | center on axis: up to 2 circles | quartic | [S14] |
 | Co-T | same axis: circles | degree 8 | [C], degree [S23] |
 | S-S | point; none; same sphere | circle | [C] |
-| S-T | sphere centre on torus axis: circles | degree 8 | [C], degree [S23] |
+| S-T | sphere center on torus axis: circles | degree 8 | [C], degree [S23] |
 | T-T | same axis: circles; other circle pairs can be detected | degree 8 (6 or 4 left after circles) | [S23, S24] |
 
 - Miller and Goldman find the conic cases of the natural quadrics (plane, sphere, cylinder, cone) with

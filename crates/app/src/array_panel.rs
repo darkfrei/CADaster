@@ -341,7 +341,7 @@ impl App {
         let (x, y) = panels::corner(self);
         let row = |k: usize| y + s.top() + k as f64 * gn!(panel.field_row);
         let fields = s.shown().len();
-        let mut all = if s.change { vec![] } else { crate::named::tabs(x, y + 30.0, &NAMES) };
+        let mut all = if s.change { vec![] } else { crate::named::tabs(x, y + 30.0, &NAMES, Some(s.tab())) };
         all.extend(s.shown().iter().enumerate().map(|(k, f)| Named::new(Name::Field, f.label, (x + 130.0, row(k), 110.0, 22.0))));
         if matches!(s.kind, 1 | 2) {
             all.extend(["X", "Y", "Z"].iter().enumerate().map(|(k, n)| Named::new(Name::Button, *n, (x + 130.0 + k as f64 * 34.0, row(fields), 30.0, 22.0))));

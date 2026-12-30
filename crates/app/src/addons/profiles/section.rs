@@ -104,12 +104,12 @@ pub(crate) fn numbers(lines: &[String]) -> Result<Numbers, String> {
 }
 
 /// where the origin of a bar lies in its section
-pub(crate) const ORIGINS: &[&str] = &["centroid", "box_corner", "box_centre"];
+pub(crate) const ORIGINS: &[&str] = &["centroid", "box_corner", "box_center"];
 
 pub(crate) fn origin(n: &Numbers, word: &str) -> [f64; 2] {
     match word {
         "box_corner" => n.lo,
-        "box_centre" => [0, 1].map(|k| (n.lo[k] + n.hi[k]) / 2.0),
+        "box_center" | "box_centre" => [0, 1].map(|k| (n.lo[k] + n.hi[k]) / 2.0),
         _ => n.centroid,
     }
 }

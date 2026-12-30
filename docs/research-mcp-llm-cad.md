@@ -13,7 +13,7 @@ Tags: [fetched] = I opened the page and saw it; [snippet] = only search result; 
 | Fusion 360 (ArchimedesCrypto) | 11 typed tools (CreateSketch, Extrude, Fillet, Shell, ...) that fill Python templates | not described | Snyk page [fetched] |
 | Onshape (BLamy) | 18 tools incl. `add_feature`, `update_feature`, `get_part_bounding_box`, `get_sketch_tessellation` | via REST; early stage (3 stars at that time) | Snyk page [fetched] |
 | AutoCAD servers | 12 to 35+ tools; one has `execute_custom_autolisp` | one stores scene in SQLite and offers `execute_query` | Snyk page [fetched] |
-| build123d-mcp | `execute` (persistent session), `show`, `inspect_features`, `select_faces`, `diff_step`, `validate`, snapshots | PNG/SVG/DXF preview; volume, area, bbox, topology, centre of mass; feature inventory (holes, bosses, fillets); `last_error` field | https://pypi.org/project/build123d-mcp/ [fetched] |
+| build123d-mcp | `execute` (persistent session), `show`, `inspect_features`, `select_faces`, `diff_step`, `validate`, snapshots | PNG/SVG/DXF preview; volume, area, bbox, topology, center of mass; feature inventory (holes, bosses, fillets); `last_error` field | https://pypi.org/project/build123d-mcp/ [fetched] |
 | KiCad MCP (mixelpixx) | 264 tools in 21 categories, with `search_tools`; toolboxes chosen via env var | 23 MCP resources (e.g. components JSON, nets, board preview PNG) | https://cdn.jsdelivr.net/gh/mixelpixx/KiCAD-MCP-Server@main/README.md [fetched] |
 | OpenSCAD MCP, CadQuery MCP | not found (not examined) | | |
 

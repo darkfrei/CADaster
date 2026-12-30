@@ -50,7 +50,7 @@ fn an_edge_a_rim_a_face_and_nothing() {
     // on the rim of the hole
     let s = mouse(&mut a, [50.0, 20.0, z]);
     let m = a.middle_under(s.0, s.1).unwrap();
-    assert!(m.word.starts_with("centre of edge ") && near(m.at, flat(&a, 45.0, 20.0)), "{} {:?}", m.word, m.at);
+    assert!(m.word.starts_with("center of edge ") && near(m.at, flat(&a, 45.0, 20.0)), "{} {:?}", m.word, m.at);
     // inside the face
     let s = mouse(&mut a, [17.0, 13.0, z]);
     let m = a.middle_under(s.0, s.1).unwrap();
@@ -84,7 +84,7 @@ fn a_circle_of_the_sketch_and_a_line_of_it() {
     let z = top(&a);
     let s = mouse(&mut a, [16.0, 12.0, z]);
     let m = a.middle_under(s.0, s.1).unwrap();
-    assert!(m.word == "centre of circle 0" && near(m.at, c), "{} {:?}", m.word, m.at);
+    assert!(m.word == "center of circle 0" && near(m.at, c), "{} {:?}", m.word, m.at);
     let s = mouse(&mut a, [10.0, 31.0, z]);
     let m = a.middle_under(s.0, s.1).unwrap();
     assert!(m.word == "middle of line 0" && near(m.at, flat(&a, 15.0, 32.0)), "{} {:?}", m.word, m.at);
@@ -138,7 +138,7 @@ fn a_point_written_by_a_thing_in_a_command() {
     };
     assert!(a.run(&format!("rect from middle of face {face} to centre of circle 0")), "{}", a.note);
     // refusals say what to write
-    for (cmd, part) in [(format!("line from middle of edge {rim} to 0 0"), "write centre of edge"), (format!("line from centre of edge {edge} to 0 0"), "write middle of edge"), (String::from("line from middle of edge 999 to 0 0"), "no straight or round edge 999")] {
+    for (cmd, part) in [(format!("line from middle of edge {rim} to 0 0"), "write center of edge"), (format!("line from centre of edge {edge} to 0 0"), "write middle of edge"), (String::from("line from middle of edge 999 to 0 0"), "no straight or round edge 999")] {
         assert!(!a.run(&cmd) && a.note.contains(part), "{cmd}: {}", a.note);
     }
 }

@@ -57,13 +57,13 @@ pub(crate) fn register(r: &mut Registry) {
         .lit(|a: &App| a.tool == Tool::Line));
     crate::touching::actions().into_iter().for_each(|a| r.add(a));
     r.add(Action::new("sketch.rect", "Rectangle", "sketch.rect", 'r',
-        "click two opposite corners, or the centre and a corner (the tabs at the right); width and height can be typed")
+        "click two opposite corners, or the center and a corner (the tabs at the right); width and height can be typed")
         .lit(|a: &App| a.tool == Tool::Rect));
     r.add(Action::new("sketch.circle", "Circle", "sketch.circle", 'c',
         "click the center, then a point of the rim; or two or three points of the circle (the tabs at the right); the size can be typed")
         .lit(|a: &App| a.tool == Tool::Circle));
     r.add(Action::new("sketch.polygon", "Polygon", "sketch.polygon", 'y',
-        "a regular polygon: click the centre, then drag or click; the size across the flats, across the corners or by a side (the tabs at the right), sides and turn can be typed")
+        "a regular polygon: click the center, then drag or click; the size across the flats, across the corners or by a side (the tabs at the right), sides and turn can be typed")
         .lit(|a: &App| a.tool == Tool::Hex));
     r.add(Action::new("sketch.spline", "Spline", "draw.spline", crate::curve_tool::SPLINE_KEY,
         "a smooth curve: click its points; the first point again closes it, Enter ends it open; Space instead of the click on the end of a line goes on from it without a corner (setting keys.smooth_end). Ellipse, parabola and conic: the corner of the button, or the command")
@@ -165,7 +165,7 @@ pub(crate) fn register(r: &mut Registry) {
         "the sketches among the bodies shown or hidden; the one you draw in is always shown (command set view.show_sketches on|off)")
         .lit(|a: &App| a.shows(crate::mends::SHOW_SKETCHES)));
     r.add(Action::new("view.show_aux", "Aux lines", icon_or("show.aux", "sketch.aux"), '\u{e0d7}',
-        "auxiliary, centre and helper lines shown or hidden (command set view.show_aux on|off)")
+        "auxiliary, center and helper lines shown or hidden (command set view.show_aux on|off)")
         .lit(|a: &App| a.shows(crate::mends::SHOW_AUX)));
     r.add(Action::new("view.mesh_lines", "Mesh", icon_or("show.wire", "view.wire"), '\u{e03d}',
         "draw the triangles over the bodies: those of an STL file, once more: those of the picture, once more: none (command set view.mesh_lines off|stl|screen)")
@@ -378,7 +378,7 @@ pub(crate) fn default_menu(run: &str, tab: &str, group: &str) -> Vec<crate::ribb
         "ui sketch.new" => vec![ui_line("New sketch", "tool.new_sketch"), ui_line("On a plane by numbers", "tool.plane")],
         "ui sketch.spline" => vec![ui_line("Spline through points", "sketch.spline"), way_line("Ellipse, parabola, conic", "tool.curves", "way.conic"), ui_line("Offset, outline of a stroke", "tool.offset"), ui_line("Text", "tool.text")],
         "ui tool.measure" => vec![ui_line("Measure", "tool.measure"), way_line("Distances, box, compare", "tool.distance", "way.distances")],
-        "ui helper.parallel" => vec![ui_line("Parallel to a line", "helper.parallel"), way_line("Level, upright, centre lines", "tool.helper", "way.helper_level")],
+        "ui helper.parallel" => vec![ui_line("Parallel to a line", "helper.parallel"), way_line("Level, upright, center lines", "tool.helper", "way.helper_level")],
         "ui file.open" => vec![ui_line("Open", "file.open"), ui_line("Code (.cdc)", "code.panel"), ui_line("Parameters", "tool.parameters"), ui_line("Run the code again", "code.again")],
         "ui tool.properties" => vec![ui_line("Properties", "tool.properties"), ui_line("Parameters", "tool.parameters")],
         "ui file.open_step" => vec![ui_line("Open STEP", "file.open_step"), way_line("With a name, one part or tree", "tool.step", "way.step_named"), ui_line("Mesh for reference (STL)", "tool.mesh"), way_line("Part from a closed mesh (STL)", "tool.recognise", "way.mesh_part")],

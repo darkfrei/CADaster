@@ -55,9 +55,9 @@ move, extrude, line), command line. Not walked by me: sheet panels, file windows
 |---|---|---|
 | Rectangle turned (3 points) | three clicks, four lines | S |
 | Circle touching two lines | formula exists for helper lines | S |
-| Arc by centre, start, end | the arc data is the same | S |
+| Arc by center, start, end | the arc data is the same | S |
 | Slot | two lines and two arcs, one click path | S |
-| Point, Helper point (point, middle, centre) | the named point "Mark" exists | S |
+| Point, Helper point (point, middle, center) | the named point "Mark" exists | S |
 | Helper circle (3 kinds) | a circle marked auxiliary | S |
 | Helper line: Bisector | one more helper | S |
 | Fillet and chamfer of a sketch corner | replace two line ends by an arc or line | S-M |

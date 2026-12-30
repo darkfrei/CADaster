@@ -24,6 +24,7 @@ pub(crate) fn set(app: &mut App, rest: &str) -> bool {
         app.note = format!("{} (stl.chord_mm is the old name of stl.deviation_mm)", app.note);
         return ok;
     }
+    let key = crate::settings::renamed(key);
     if let Some(line) = crate::addons::refused_setting(app, key) {
         app.note = line;
         return false;

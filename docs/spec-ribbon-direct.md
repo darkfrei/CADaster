@@ -70,22 +70,22 @@ Status: have = CADaster has a command for it today; soon = dimmed button.
 | New | Part | T | | a new empty part, made active | have |
 | New | Assembly | T | | a new assembly row | have (macro) |
 | Draw | Line/Arc | F v | line; chain of lines; arc tangent to the last line; line at an angle | draws on the ACTIVE sketch | line have, rest soon |
-| Draw | Rectangle | F v | two corners; centre and corner; turned (3 points) | | first have |
-| Draw | Circle | F v | centre and radius; two points (diameter); three points; touching two lines | | first have |
-| Draw | Arc | T v | centre, start, end; three points; tangent | | soon |
+| Draw | Rectangle | F v | two corners; center and corner; turned (3 points) | | first have |
+| Draw | Circle | F v | center and radius; two points (diameter); three points; touching two lines | | first have |
+| Draw | Arc | T v | center, start, end; three points; tangent | | soon |
 | Draw | Spline | T v | through points; by control points | | soon |
 | Draw | Project | T v | edges of a body; outline of a face; outline of a body | 3D geometry laid onto the sketch as lines | soon |
 | Draw | Fillet | T v | round a corner; cut a corner straight | corner of two sketch lines | soon |
 | Draw | Equidistance | T | | a copy of an outline at a distance | soon |
 | Draw | Overdraw | T | | makes real lines over auxiliary ones | soon (near `aux ... off`) |
 | Draw | Helper line | I v | horizontal; vertical; at an angle; parallel; square to; bisector | auxiliary line | have (helpers), rest soon |
-| Draw | Helper circle | I v | centre and radius; same centre; three points | auxiliary circle | soon |
-| Draw | Helper point | I v | point; middle of a line; centre of a circle | auxiliary point | soon |
+| Draw | Helper circle | I v | center and radius; same center; three points | auxiliary circle | soon |
+| Draw | Helper point | I v | point; middle of a line; center of a circle | auxiliary point | soon |
 | Draw | Palette (picture 3 only) | F | | ready-made shapes (polygon, slot, ...) | no button; Polygon (have), Slot (soon), New sketch, Point (soon) are in the corner of the group |
 | Modify 2D | Move/Stretch | F | | drag lines of the active sketch | soon |
 | Modify 2D | Radius | T | | change the radius or diameter of a sketch circle or arc | soon |
 | Modify 2D | Trim | T v | trim at crossings; extend; split; make a corner | | soon |
-| Modify 2D | More | T v | turn; mirror; scale; copy in a row / in a ring; delete; real <-> auxiliary <-> centre; clear the sketch | | row More; aux and clear have |
+| Modify 2D | More | T v | turn; mirror; scale; copy in a row / in a ring; delete; real <-> auxiliary <-> center; clear the sketch | | row More; aux and clear have |
 | Model | Pull | F v | straight (extrude); turned (revolve); with draft; twisted; add / cut / new body; chosen regions | 2D geometry acts on the active part, or on the SELECTED parts when something is selected | have |
 | Model | Remove | T v | through everything; to a depth; hole with profile | takes material away with the sketch | `extrude cut` (to a depth), `hole diameter 6 to 20` have; through everything soon |
 | Model | Boolean | T v | fuse; cut; common | between bodies | have |
@@ -147,8 +147,8 @@ Status: have = CADaster has a command for it today; soon = dimmed button.
 | Viewing | View by | T v | at a face; at the sketch; by two points | | opens its list; at sketch have |
 | Viewing | View Dir | T v | front; back; left; right; top; bottom; corner | | opens its list; all have (`view <dir>`) |
 | Viewing | Edit Camera | T | | numbers of the view | soon |
-| Viewing | Center Mode | T | | turn about the centre of what is seen | soon |
-| Viewing | Set Center | T v | at a point; at the selection; at the origin | centre of turning | soon |
+| Viewing | Center Mode | T | | turn about the center of what is seen | soon |
+| Viewing | Set Center | T v | at a point; at the selection; at the origin | center of turning | soon |
 | Viewing | More | T v | perspective on/off; keep a named view; go to a named view | | soon |
 | Window | New | F v | | a second view of the model | soon |
 | Window | Delete | T | | | soon |
@@ -231,7 +231,7 @@ Ids wanted (an id that exists already is redrawn in place; `soon` tools need ico
 - New: new.plane (violet plane, spark), new.part (blue block, spark), new.assembly (two
   blocks, spark).
 - Draw: draw.line_arc (green line running into an arc, end points), draw.rect, draw.circle
-  (with centre mark), draw.arc, draw.spline (curve through 4 points), draw.project (blue block
+  (with center mark), draw.arc, draw.spline (curve through 4 points), draw.project (blue block
   above, green outline dropped on a violet plane, orange arrow down), draw.fillet (green
   corner rounded, radius mark), draw.equidistance (two parallel green outlines, orange arrow
   between), draw.overdraw (grey dashed line, green pen stroke over it), draw.helper_line

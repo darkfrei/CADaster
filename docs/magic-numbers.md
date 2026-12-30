@@ -61,7 +61,7 @@ One entry = one meaning with one value (knobs: and one part), so an entry can be
 | length.contact | mm | decides equal/not | 30 | 66 | Two things touch or a gap is zero (clearance, grazing, tangent contact). Larger: close bodies are refused or taken as touching. Smaller: touching ones are taken as apart and the result is broken. |
 | length.lies_on | mm | decides equal/not | 20 | 131 | A point lies on a line, plane, surface or axis. Larger: near misses count as contact. Smaller: points computed to lie there are reported off it. |
 | length.margin | mm | chooses a branch | 29 | 63 | Margin added round a box, sheet or interval before asking "inside / near". Larger: more candidates, slower. Smaller: a candidate on the rim is missed. |
-| length.same_geometry | mm | decides equal/not | 16 | 89 | Two radii, offsets, centres or boxes are the same: faces and edges are treated as one geometry. Larger: distinct surfaces are merged. Smaller: equal surfaces stay two, the boolean refuses. |
+| length.same_geometry | mm | decides equal/not | 16 | 89 | Two radii, offsets, centers or boxes are the same: faces and edges are treated as one geometry. Larger: distinct surfaces are merged. Smaller: equal surfaces stay two, the boolean refuses. |
 | length.same_point | mm | decides equal/not | 14 | 95 | Two points (or ends) nearer than this are one point. Larger: separate vertices are glued, small features vanish. Smaller: one corner computed twice stays two, loops do not close. |
 | length.smallest_size | mm | limit/refusal | 13 | 77 | A size (radius, height, width, thickness) below this is refused or not made. Larger: legal small parts are refused. Smaller: degenerate parts reach the builders. |
 | length.zero_edge | mm | decides equal/not | 7 | 49 | An edge, segment or distance shorter than this counts as nothing. Larger: real short edges are dropped. Smaller: slivers with no direction get through. |
@@ -129,7 +129,7 @@ Every value is kept as it is; the entries stand beside each other. `value x plac
    multiplied by 2, 10, 100 in many places (entries of relative.factor_on_tolerance).
 4. `length.same_point.solids_tol` geom::TOL 1e-7 (129 further uses): the most used constant; 2d outlines, chamfer, revolve,
    teeth and vase all judge with it. Raising it changes all of them at once; it should be split before it is tied to a model.
-5. `length.same_geometry` 1e-9 (radius, axis, centre equal; 25 places) against 1e-7 (round) and 1e-6 (repeats, fillet, app):
+5. `length.same_geometry` 1e-9 (radius, axis, center equal; 25 places) against 1e-7 (round) and 1e-6 (repeats, fillet, app):
    a cylinder read from STEP with 1e-8 error is "the same" to one function and another surface to the next.
 6. `angle.parallel` 1e-12 (38 places), 1e-9 (55), 1e-6 (12), 1e-10 (7): axes turned by rounding (1e-11 rad) are parallel for
    the boolean and skew for mirror or region. Over 100 mm a sine of 1e-9 is 1e-7 mm, the size of SNAP.

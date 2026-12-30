@@ -88,8 +88,8 @@ fn tab(a: &mut App, name: &str) {
         (_, Some(_)) => vec!["Line", "Grid", "Around", "Helix", "Along"],
         _ => match a.tool {
             Tool::Line => crate::chain::LINE_WAYS.iter().map(|w| w.name).collect(),
-            Tool::Rect => vec!["2 corners", "Centre"],
-            _ => vec!["Centre", "2 points", "3 points"],
+            Tool::Rect => vec!["2 corners", "Center"],
+            _ => vec!["Center", "2 points", "3 points"],
         },
     };
     let top = if a.filling().is_some() || a.arraying().is_some() { 30.0 } else { 26.0 };
@@ -1266,7 +1266,7 @@ fn rectangles_from_the_centre_and_circles_by_points() {
     let mut a = app();
     button(&mut a, "Sketch", "XY");
     button(&mut a, "Sketch", "Rectangle");
-    tab(&mut a, "Centre");
+    tab(&mut a, "Center");
     at(&mut a, 10.0, 10.0);
     number(&mut a, "30");
     enter(&mut a, "20");

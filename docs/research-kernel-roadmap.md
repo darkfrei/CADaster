@@ -241,7 +241,7 @@ Maths is in research-boolean-occ.md section 3.2/3.3. What others do:
 
 ### (c) Fillets and chamfers
 
-- Rolling-ball: a ball of radius r touches both faces; its centre path and touch lines give
+- Rolling-ball: a ball of radius r touches both faces; its center path and touch lines give
   the blend. Which cases are analytic: OCCT's ChFiKPart package computes the "particular
   cases" directly: fillet between two planes (cylinder), plane with an orthogonal cylinder
   (torus or sphere), plane with an orthogonal cone (torus or sphere), a corner "rotule"

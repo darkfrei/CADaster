@@ -94,7 +94,7 @@ to 0.0000002) [RAN]
 | sphere diameter | 98 % | 0 % | 2 % |
 | torus tube radius (fillet) | 99 % | 1 % | 0 % |
 | torus ring radius | 67 % | 1 % | 32 % |
-| cylinder centre coordinate | **63 %** | 6 % | 31 % |
+| cylinder center coordinate | **63 %** | 6 % | 31 % |
 | axis-parallel plane, position | 64 % | 9 % | 27 % |
 | cone half angle | 43 % on whole degrees | | 57 % |
 | slanted plane, distance from the origin | 5 % | | 95 % |

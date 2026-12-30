@@ -15,7 +15,7 @@ static USER: RwLock<Vec<UserRow>> = RwLock::new(Vec::new());
 
 fn builtin(name: &str) -> Option<Strokes> {
     let set = crate::icons_set::set();
-    set.index.get(name).map(|i| set.pictures[*i].1.clone())
+    set.index.get(crate::spelling::american(name).as_ref()).map(|i| set.pictures[*i].1.clone())
 }
 
 /// the strokes of the built-in picture of this name (never the one of icons.lua)
@@ -48,6 +48,7 @@ fn thing_of(name: &str) -> Option<&str> {
 /// icons_roles.txt; a variant takes the token of every stroke that is the same as a stroke of
 /// its thing, its other strokes the role of the thing's first token without a fill
 pub(crate) fn builtin_paints(name: &str) -> Paints {
+    let name = &*crate::spelling::american(name);
     let strokes = builtin(name).unwrap_or_default();
     let Some(thing) = thing_of(name) else { return icons_paint::spread(&vec![], strokes.len()) };
     let tokens = &icons_paint::builtin_roles()[thing];

@@ -1,4 +1,4 @@
-CADaster 0.0.139   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.140   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
@@ -40,6 +40,19 @@ I WANT TO ...                          -> READ
   watch a lesson, record a video      -> New in 0.0.105 (a show)
   pictures of parts, an atlas          -> guides\pictures.md ; New in 0.0.96 (pictures)
 
+New in 0.0.140: "Center"; a lesson does not press what is already on
+  The program writes the American spelling: Center, center, centered. What was written the old way still works: the command
+  words (line ... centre, aux line 3 centre, centre of circle 0), the setting sketch.centre_pattern (now sketch.center_pattern),
+  origin box_centre of a profile bar (now box_center), the names of buttons in a lesson (ui:press("Centre and corner"),
+  ui:click{ tab = "Centre" }) and projects saved by earlier versions.
+
+  In a lesson (ui:...) a step that asks for what is there already is left out: the cursor does not move and nothing is
+  clicked. That is: a tab that is open; a way or a choice of a panel that is chosen (2 corners / Center, Along / Two / Whole,
+  Add / Take away); a drawing tool that is on with nothing begun; a panel tool whose panel is open; View Dir, Fit, Corner,
+  At sketch and ui:turn{straight = true} when the view is so already. The lesson says each such step in one line:
+  "step 25: View Dir > Corner: skipped, it is so already". A switch that a second press turns off (Grid, Snap, Section,
+  Through, New part) and a button that does something each time (OK, Mirror, Undo, New XY) are pressed as written.
+
 New in 0.0.139: Parallel takes the line that was clicked last
   PARALLEL: WHICH LINE THE PARALLELS REFER TO
 
@@ -48,7 +61,7 @@ New in 0.0.139: Parallel takes the line that was clicked last
   or type the distance and press Enter.
   A click on ANOTHER line takes that line in its place, as often as you like, without leaving the tool. Before you click, the other
   line lights up and the words say "click: parallels of ...".
-  To go through the end of a line, a corner, a centre, a crossing or the origin, click it: these count as points, also where a line
+  To go through the end of a line, a corner, a center, a crossing or the origin, click it: these count as points, also where a line
   runs through them (not on the lit line itself). The middle of a line counts as the line.
   With a distance typed, a click only says on which side, also when it lies on a line.
   Esc lets the line go and the tool stays open; Esc again ends the tool.
@@ -150,7 +163,7 @@ New in 0.0.132: the scissors measure what they cut
 
 New in 0.0.131: a lesson plays right in every window
   Names, not       A lesson names what it clicks, not where it lies: a button, a tab, a field or a line of the open panel
-  pixels           (ui:click{ button = "Take away" }, { field = "Radius" }, { tab = "Centre" }, { line = "edge 3" }), a row
+  pixels           (ui:click{ button = "Take away" }, { field = "Radius" }, { tab = "Center" }, { line = "edge 3" }), a row
                    of the tree (row = "Part.1"), a face or an edge (face = 2, edge = 5, part = "Part.1"), a point of the
                    model (point = {x, y, z}) or of the sketch (at = {u, v}), an arrow of Extrude
                    (ui:hold{ handle = "Height" }). Such a lesson needs no window of one size. In a window much smaller
@@ -216,12 +229,12 @@ New in 0.0.128: drawing by construction: a tool on a face, the middle by Ctrl+Sh
   The view         sketch.look_at_new on (as before): a new sketch turns the view to look straight at it. off: the
                    view stays, and you draw in the view from a corner; Look at turns it.
   Ctrl+Shift       While a tool of the sketch asks for a point: the MIDDLE of what is under the mouse. A straight
-                   edge or line: its middle. A round edge, a circle, an arc: its centre. A flat face: the middle of
-                   the box of its outline (of a disc: its centre). The word beside the mouse says what it is
-                   ("middle of edge 7", "centre of circle 0", "middle of the face", ", projected" when the thing
+                   edge or line: its middle. A round edge, a circle, an arc: its center. A flat face: the middle of
+                   the box of its outline (of a disc: its center). The word beside the mouse says what it is
+                   ("middle of edge 7", "center of circle 0", "middle of the face", ", projected" when the thing
                    lies off the plane of the sketch). Nothing under the mouse: a click does nothing.
-  As a command     line from middle of edge 7 to centre of edge 12      circle at middle of face 2 radius 3
-                   rect from middle of line 0 to centre of circle 1     ... edge 7 "Part.2" (another part)
+  As a command     line from middle of edge 7 to center of edge 12      circle at middle of face 2 radius 3
+                   rect from middle of line 0 to center of circle 1     ... edge 7 "Part.2" (another part)
                    The log keeps the two numbers.
   Parallel to an   Take Parallel, click a straight edge of a body, move the mouse to the side: the distance goes in
   edge             whole millimetres and the word says it ("4 mm from edge 7"). Click, or drag from the edge and let
@@ -232,7 +245,7 @@ New in 0.0.128: drawing by construction: a tool on a face, the middle by Ctrl+Sh
                    offset distance 2 of face          offset distance 2 of face side out
   Polygon          A button of its own in both ribbons. Tabs at the right: Flats (the circle that touches the sides),
                    Corners (the circle through the corners, typed as a circle is: diameter or radius), Side (the
-                   length of one side). Click the centre, then drag or click: a middle of a side (Flats) or a corner.
+                   length of one side). Click the center, then drag or click: a middle of a side (Flats) or a corner.
                    Size and turn go in steps with the mouse; Tab gives fields for the size, the turn and the number
                    of vertices. The way stays for the next polygon.
                    ngon sides 3 across 9.6    ngon sides 5 corners 40    ngon sides 6 side 12
@@ -468,7 +481,7 @@ New in 0.0.113: lines at an angle and lines that touch a circle (four more ways 
              line touching circle 2 circle 5 near 10 20 60 25
   Rules      An arc is touched on the arc itself, never on the rest of its circle. A point inside the circle, one
              circle inside the other: refused with the reason, nothing is made. Nothing ties the line to what it
-             touches: move the circle and the line stays. (The older way, a helper line through the centre and a
+             touches: move the circle and the line stays. (The older way, a helper line through the center and a
              parallel at the radius, is not needed any more.)
 
 New in 0.0.112: the parameters of a code as a form
@@ -510,7 +523,7 @@ New in 0.0.109: the ribbon: one height, tabs in several rows, the same pictures 
              are, the open tab is only marked), one row (one row with two arrows, as before).
              By command: set view.ribbon_tab_rows follow | fixed | one row
   Pictures   A tool that is the same in both sets has the same picture in both. Every line of a corner list has a
-             picture of its own way (Two corners, Centre and corner; Centre and radius, Two points, Three points ...).
+             picture of its own way (Two corners, Center and corner; Center and radius, Two points, Three points ...).
 
 New in 0.0.108: nothing to see: inside the kernel the small geometry helpers that every file had written again for itself
   are now one shared library in two parts, plane and space; 76 copies are gone, no result changed.
@@ -538,14 +551,14 @@ New in 0.0.106: sketch tools (move by two points, mirror, a parallel at a distan
   Mirror     Pick the pieces, press Mirror (Sketch > Edit; in the set direct Modeling > Modify 2D), click the line they
              are mirrored about: a straight line of the sketch or a helper line. Copies are made; nothing ties a copy
              to its original. Half an outline and its image are one outline.
-  Touching   A line that touches a circle: a helper line through the centre at the angle wanted (At angle; it takes a
+  Touching   A line that touches a circle: a helper line through the center at the angle wanted (At angle; it takes a
              minus now), then Parallel: click that line, TYPE the radius, the mouse on the side where it shall touch,
              Enter. A line picked before Parallel, Square or At angle is the line they refer to.
   Helpers    A helper line is a piece like any other: click, frame or Ctrl + click picks it (it lights up WITH its
              dashes, a real line solid), Delete takes it away, a drag moves it sideways, a typed number and Enter
              shifts it sideways by that much, right click > Turn about a point turns it. The two lines through the
              origin of a new sketch are such lines. Helper lines keep their numbers for good.
-  Catching   In this order: a point of the sketch (end, origin, centre, middle, quarter, CROSSING; the nearest to the
+  Catching   In this order: a point of the sketch (end, origin, center, middle, quarter, CROSSING; the nearest to the
              mouse), a line, circle or helper line under the mouse, a corner of a body, the ways held level, upright
              or tangent, whole millimetres. Hold SHIFT to catch nothing (it was Ctrl; an older settings file
              follows). A number typed in a field is taken as it is, and what is not typed then follows the mouse
@@ -616,7 +629,7 @@ New in 0.0.102: sketches (lines and arcs, picking, moving, deleting, what a pull
              SPACE changes to an arc, which goes on from the piece before it without a corner; Space again draws lines,
              and the first line behind an arc keeps to the tangent while the mouse is within 20 degrees of it.
              "Arc 3 points" takes the end of the arc first, then a point it goes through. The word beside the mouse
-             says what the point catches (end, middle, on line, centre, tangent, close);
+             says what the point catches (end, middle, on line, center, tangent, close);
              hold Shift to catch nothing (Ctrl until 0.0.105).
   Ending     NOTHING CLOSES BY ITSELF. Enter, a middle click or Esc end the chain where it is and leave it open; the
              tool stays on, a second Esc takes Select. To close the outline click its first point (it has a ring) or
@@ -702,7 +715,7 @@ New in 0.0.99 pre 2: ribbon buttons that reach their tools
           for the STL file again (it opened "Point to point").
   direct  Grey before, working now. Utilities (end of most tabs): Command line, Colour (the panel Properties), Measure size (the box
           round the active part), its arrow Volume (list) and Mass (parts). Modeling: Arc, and in the arrow of Line/Arc Chain of
-          lines and Line at an angle; the helper lines level, upright, centre lines; Modify arrow: Move a face, Offset a face (click the
+          lines and Line at an angle; the helper lines level, upright, center lines; Modify arrow: Move a face, Offset a face (click the
           face and drag it); Modify 3D > More > Remove faces. Structure: Copy arrow Copies in a row, in a ring (the panel Array),
           More > Colour. Feature > Hole. View > Clipboard arrow > Picture to a file.
           What is still grey is not built: rest the mouse on it and it says so.
@@ -1147,7 +1160,7 @@ New in 0.0.78: the window reaches everything; nothing needs a typed command
             Polygon    size across flats, angle, sides
           A first point can be typed too: X, Tab, Y, Enter.
   Modes   Tools with several ways have tabs at the top of their panel: Line (line, arc that goes on, arc
-          through 3 points), Rectangle (corners, centre), Circle (centre, 2 points, 3 points), Hole,
+          through 3 points), Rectangle (corners, center), Circle (center, 2 points, 3 points), Hole,
           Array (line, grid, around, helix, along an edge) and all panels below.
   Hole    Model > Hole, or right click a face > Hole. Click the place; the distances from two edges
           can be typed. Plain, countersink, counterbore, round, chamfer; a depth or Through.
@@ -1416,7 +1429,7 @@ New in 0.0.60: steel profiles, and the cut list
           square and round bars. The same tube is in two norms (hot and cold formed): then say
           which one, norm "EN 10219-2".
   Bars    A bar is stock, an ordinary part: saw it, drill it, cut it. It stands on z = 0 along Z.
-          Origin: centroid (the middle of its area), box_corner or box_centre (of the box around
+          Origin: centroid (the middle of its area), box_corner or box_center (of the box around
           the section).
   Cut list  profiles.cutlist, or table cutlist open: size, material, length, count, metres and
           mass of all bars as they are now. The length is that of the box of the piece along the
@@ -2759,7 +2772,7 @@ circle or a corner and drag it, or press Delete (a circle also takes a typed dia
 Helper lines: Parallel (K), Square (J), At angle (U): click a line, then the
 point the helper line goes through. Grid (G), Snap (B), Shift holds snap off.
 Auxiliary (X): a drawn line or circle can be auxiliary: short dashes (tell-apart on a black
-and white print; the second state, a centre line, is dash-dot: aux line 3 centre), snapped to and dimensioned like a real one, but never part of an
+and white print; the second state, a center line, is dash-dot: aux line 3 center), snapped to and dimensioned like a real one, but never part of an
 outline (no body, no hole). Select lines (click, Shift adds) and press X or the
 button to switch them; with nothing selected X switches the drawing mode, so the
 next lines, rectangles and circles are auxiliary. Text: aux line 3 [off], aux lines

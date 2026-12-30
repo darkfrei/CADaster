@@ -67,12 +67,12 @@ pub(crate) fn modeling(o: &mut Vec<Entry>) {
         ],
     );
     ui_as(o, t, g, "sketch.rect", "Rectangle", Large);
-    with_menu(o, vec![ui_line("Two corners", "sketch.rect"), way_line("Centre and corner", "sketch.rect", "way.rect_centre"), soon_line("Turned (3 points)", "way.rect_turned", "a rectangle at an angle, by three points")]);
+    with_menu(o, vec![ui_line("Two corners", "sketch.rect"), way_line("Center and corner", "sketch.rect", "way.rect_center"), soon_line("Turned (3 points)", "way.rect_turned", "a rectangle at an angle, by three points")]);
     ui_as(o, t, g, "sketch.circle", "Circle", Large);
     with_menu(
         o,
         vec![
-            ui_line("Centre and radius", "sketch.circle"),
+            ui_line("Center and radius", "sketch.circle"),
             way_line("Two points (diameter)", "sketch.circle", "way.circle_2"),
             way_line("Three points", "sketch.circle", "way.circle_3"),
             soon_line("Touching two lines", ic("draw.circle", "sketch.circle"), "a circle tangent to two lines"),
@@ -80,7 +80,7 @@ pub(crate) fn modeling(o: &mut Vec<Entry>) {
     );
     let arc = ic("draw.arc", "sketch.arc");
     run(o, t, g, "Arc", arc, "an arc of the sketch: the line tool, then the tab Arc or Arc 3 points at the right", "ui sketch.line", Row);
-    with_menu(o, vec![soon_line("Centre, start, end", arc, "an arc by its centre and two ends"), line("Three points", "way.arc3", "the line tool: the tab Arc 3 points at the right", "ui sketch.line"), line("Tangent", "way.arc_on", "the line tool: the tab Arc at the right goes on from the last piece without a corner", "ui sketch.line")]);
+    with_menu(o, vec![soon_line("Center, start, end", arc, "an arc by its center and two ends"), line("Three points", "way.arc3", "the line tool: the tab Arc 3 points at the right", "ui sketch.line"), line("Tangent", "way.arc_on", "the line tool: the tab Arc at the right goes on from the last piece without a corner", "ui sketch.line")]);
     let spline = ic("draw.spline", "sketch.chain");
     ui_as(o, t, g, "sketch.spline", "Spline", Row);
     with_menu(o, vec![ui_line("Through points", "sketch.spline"), way_line("Ellipse, parabola, conic", "tool.curves", "way.conic"), ui_line("Text", "tool.text"), soon_line("By control points", spline, "a smooth curve pulled by control points")]);
@@ -101,7 +101,7 @@ pub(crate) fn modeling(o: &mut Vec<Entry>) {
     with_menu(
         o,
         vec![
-            way_line("Level, upright, centre lines", "tool.helper", "way.helper_level"),
+            way_line("Level, upright, center lines", "tool.helper", "way.helper_level"),
             ui_line("At an angle", "helper.angle"),
             ui_line("Parallel", "helper.parallel"),
             ui_line("Square to", "helper.square"),
@@ -110,10 +110,10 @@ pub(crate) fn modeling(o: &mut Vec<Entry>) {
     );
     let hc = ic("draw.helper_circle", "sketch.circle");
     soon(o, t, g, "Helper circle", hc, "an auxiliary circle", Icon);
-    with_menu(o, vec![soon_line("Centre and radius", hc, "an auxiliary circle by centre and radius"), soon_line("Same centre", hc, "an auxiliary circle round the centre of another"), soon_line("Three points", hc, "an auxiliary circle through three points")]);
+    with_menu(o, vec![soon_line("Center and radius", hc, "an auxiliary circle by center and radius"), soon_line("Same center", hc, "an auxiliary circle round the center of another"), soon_line("Three points", hc, "an auxiliary circle through three points")]);
     let hp = ic("draw.helper_point", "sketch.point");
     soon(o, t, g, "Helper point", hp, "an auxiliary point", Icon);
-    with_menu(o, vec![soon_line("Point", hp, "an auxiliary point"), soon_line("Middle of a line", hp, "an auxiliary point in the middle of a line"), soon_line("Centre of a circle", hp, "an auxiliary point at the centre of a circle")]);
+    with_menu(o, vec![soon_line("Point", hp, "an auxiliary point"), soon_line("Middle of a line", hp, "an auxiliary point in the middle of a line"), soon_line("Center of a circle", hp, "an auxiliary point at the center of a circle")]);
     ui_as(o, t, g, "sketch.polygon", "Polygon", Icon);
     // Modify 2D
     let g = "Modify 2D";
@@ -367,9 +367,9 @@ pub(crate) fn view(o: &mut Vec<Entry>) {
         vec![side("Front", "front"), side("Back", "back"), side("Left", "left"), side("Right", "right"), side("Top", "top"), side("Bottom", "bottom"), ui_line("Corner", "view.corner")],
     );
     soon(o, t, g, "Edit Camera", ic("view.camera", "view.perspective"), "the numbers of the view", Row);
-    soon(o, t, g, "Center Mode", ic("view.center_mode", "view.rotate"), "turn about the centre of what is seen", Row);
+    soon(o, t, g, "Center Mode", ic("view.center_mode", "view.rotate"), "turn about the center of what is seen", Row);
     let centre = ic("view.set_center", "sketch.mark");
-    soon(o, t, g, "Set Center", centre, "the centre the view turns about", Row);
+    soon(o, t, g, "Set Center", centre, "the center the view turns about", Row);
     with_menu(o, vec![soon_line("At a point", centre, "turn about a point that is clicked"), soon_line("At the selection", centre, "turn about the selected rows"), soon_line("At the origin", centre, "turn about the origin")]);
     more(o, t, g, vec![soon_line("Perspective on/off", "view.perspective", "a view in perspective"), soon_line("Keep a named view", ic("view.camera", "view.perspective"), "the view kept under a name"), soon_line("Go to a named view", ic("view.camera", "view.perspective"), "a kept view shown again")]);
     // Window

@@ -5,7 +5,7 @@
     outline   ONE closed outline, the words that follow `poly` in a command:
               points x y x y ... arc x y around cx cy left|right points ...
               left: the arc turns counter-clockwise. The ends of an arc lie equally far from its
-              centre (to 0.000002 mm: write six decimals). The outline closes by itself
+              center (to 0.000002 mm: write six decimals). The outline closes by itself
     holes     the openings (chambers), may be left out: each a text of the same form, or
               circle at x y radius r. They lie inside the outline and touch neither it nor each other
     area      cm2; for a fixed shape please give it: it is the only check against a wrong digit

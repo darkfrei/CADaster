@@ -25,7 +25,7 @@
 | a point of the open sketch | `ui:click{ at = {u, v} }` | |
 | a row of the tree | `ui:click{ row = "Part.1" }`, `mouse = "right"` for its menu | |
 | a line of an open list or menu ("In the plane YZ") | `ui:click{ line = "In the plane YZ" }` | the beginning of the line is enough |
-| a tab: Line/Arc, Rectangle, Circle | `ui:click{ tab = "Arc 3 points" }`, `"Centre"`, `"2 points"`, `"3 points"` | |
+| a tab: Line/Arc, Rectangle, Circle | `ui:click{ tab = "Arc 3 points" }`, `"Center"`, `"2 points"`, `"3 points"` | |
 | a tab of Copies ("in a row", "grid", "around") | `ui:click{ tab = "Line" }`, `"Grid"`, `"Around"`, `"Helix"`, `"Along"` | the names as the panel writes them |
 | a tab of New Sketch ("At a distance") | `ui:click{ tab = "At a distance" }` | |
 | a tab of Mirror in a sketch | `ui:click{ tab = "Pieces" }`, `"Mirror line"` | |

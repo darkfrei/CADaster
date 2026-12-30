@@ -49,7 +49,7 @@ impl Caught {
             Caught::First => "close",
             Caught::End => "end",
             Caught::Origin => "origin",
-            Caught::Centre => "centre",
+            Caught::Centre => "center",
             Caught::Middle => "middle",
             Caught::Quarter => "quarter",
             Caught::Crossing => "crossing",

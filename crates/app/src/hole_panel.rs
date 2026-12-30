@@ -581,7 +581,12 @@ impl App {
                 Box4::Off => (Name::Button, "No hole any more"),
                 Box4::Field(w) => (Name::Field, fields.iter().find(|f| f.0 == w).map_or("", |f| f.1)),
             };
-            Named::new(kind, name, (x, y, w, tall))
+            let on = match what {
+                Box4::Kind(c) => h.carried == c,
+                Box4::Mouth(k) => h.mouth == k,
+                _ => false,
+            };
+            Named { on, ..Named::new(kind, name, (x, y, w, tall)) }
         }).collect()
     }
 

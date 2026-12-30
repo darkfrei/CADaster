@@ -43,7 +43,7 @@ fn the_lines_of_the_set_direct_for_tools_that_are_built_run_them() {
         ("Countersunk", "ui model.hole"),
         ("Arc", "ui sketch.line"),
         ("Three points", "ui sketch.line"),
-        ("Level, upright, centre lines", "ui tool.helper"),
+        ("Level, upright, center lines", "ui tool.helper"),
         ("Move a face", "ui sketch.select"),
         ("Remove faces", "ui edit.delete"),
         ("Copies in a ring", "ui rows.array"),

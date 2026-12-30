@@ -703,7 +703,7 @@ impl Step {
         }
         match self.outline_walk(k) {
             Some(_) => Ok(k),
-            None => Err(format!("outline {} has an auxiliary or centre line: it is no outline (aux line N off makes it real again)", k + 1)),
+            None => Err(format!("outline {} has an auxiliary or center line: it is no outline (aux line N off makes it real again)", k + 1)),
         }
     }
 

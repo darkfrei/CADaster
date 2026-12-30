@@ -28,7 +28,7 @@ A line that is there already (same ends, same kind) is not made a second time. W
 takes back and Ctrl+C, Ctrl+V copy and paste. There is no redo yet.
 
 ## Commands
-- `line`, `chain`, `poly`: refused when one of the pieces lies exactly on a line or arc of the sketch of the same kind (real, auxiliary, centre):
+- `line`, `chain`, `poly`: refused when one of the pieces lies exactly on a line or arc of the sketch of the same kind (real, auxiliary, center):
   `this line is there already (line 3)` / `this arc is there already (arc 3)`; two pieces of one command on each other:
   `two of its pieces lie on each other: each line is written once`. The command makes nothing then. Files that are read and Undo take their lines as
   they stand.
@@ -44,7 +44,7 @@ takes back and Ctrl+C, Ctrl+V copy and paste. There is no redo yet.
 2. Enter took the shape as soon as anything was typed. Now `touch_to_length`. The panel says "Enter: length" in that state, "Enter: let go" else. A
    second Enter with the length still empty also stays (nothing made, the angle kept); Esc drops the angle, Esc again lets go.
 3. Nothing looked. `line_twins.rs`: `Project::draw_once` (by command, all or nothing), `App::chain_twin` (the click of a chain is refused, the chain
-   stays). CHOSEN: "the same" also means the same kind, so a real line over a centre or auxiliary line is allowed.
+   stays). CHOSEN: "the same" also means the same kind, so a real line over a center or auxiliary line is allowed.
 4. `round_under` asked only what `pick_sketch` picked. Now falls back to the nearest circle or arc within sketch.pick_pixels.
 5. The room of the words was cut only for tool panels, not for the tabs of a drawing tool (`right_taken`, drawing.rs; it also counts for Rectangle
    and Circle). Script runs take the note away while a command runs, so the test for the stale red note moves the mouse by `App::moved`.

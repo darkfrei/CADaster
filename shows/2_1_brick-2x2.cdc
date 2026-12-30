@@ -69,7 +69,7 @@ ui:wait(2)
 note("Double click the top face: a new sketch lies on it", 4)
 ui:click{ point = { 16, 19.2, -16 }, double = true }
 ui:wait(2.5)
-note("Four circles of 9.6, centres 8 and 24 mm from the corner", 8)
+note("Four circles of 9.6, centers 8 and 24 mm from the corner", 8)
 ui:press("Modeling | Draw | Circle")
 for _, stud in ipairs { { 8, 8 }, { 24, 8 }, { 24, 24 }, { 8, 24 } } do
   ui:click{ point = { stud[1], 19.2, -stud[2] } }
@@ -91,7 +91,7 @@ ui:wait(3.5)
 note("Double click the ceiling inside: the tube starts there", 4)
 ui:click{ point = { 8, 16, -8 }, double = true }
 ui:wait(2.5)
-note("Two circles about one centre: 13 outside, 9.6 inside", 6)
+note("Two circles about one center: 13 outside, 9.6 inside", 6)
 ui:press("Modeling | Draw | Circle")
 for _, across in ipairs { "13", "9.6" } do
   ui:click{ point = { 16, 16, -16 } }

@@ -133,7 +133,7 @@ fn ready(sections: &[Section], ask: &LoftAsk) -> Result<Vec<Ring>, LoftStop> {
             text: String::from(match why {
                 Refusal::SelfCrossing => "the outline crosses or touches itself",
                 Refusal::NotClosed => "the outline is not closed",
-                Refusal::BadArc => "an arc does not fit its centre",
+                Refusal::BadArc => "an arc does not fit its center",
                 Refusal::ZeroLengthSide => "a side has no length",
                 _ => "the outline cannot be used",
             }),

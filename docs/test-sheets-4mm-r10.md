@@ -47,7 +47,7 @@ Remarks: `flat` makes a new part `<name> flat`, a plain plate flat length x 100 
 
 ## 2. Nested mating sets (inside radii 10 / 14 / 18)
 
-Sheet 1: the chain is its inside face (`flip`, material on the outside of the bend). Sheet n: the same chain moved 4 (n-1) mm outward with mitred corners (corner point moves 4/cos(angle/2) along the bisector), inside radius 10 + 4 (n-1). Then all bend arcs have one common centre. Coordinates are written with 15 digits. Solids 0, 1, 2 are sheets 1, 2, 3; the pair 0-2 is 4.000 mm apart everywhere and left out.
+Sheet 1: the chain is its inside face (`flip`, material on the outside of the bend). Sheet n: the same chain moved 4 (n-1) mm outward with mitred corners (corner point moves 4/cos(angle/2) along the bisector), inside radius 10 + 4 (n-1). Then all bend arcs have one common center. Coordinates are written with 15 digits. Solids 0, 1, 2 are sheets 1, 2, 3; the pair 0-2 is 4.000 mm apart everywhere and left out.
 
 | example | what it shows | valid | volumes: OpenCascade (formula) | pair | common volume mm3 | distance mm | contact area flat / round mm2 (exact, boolean of faces) | bend faces: radius -> sampled distance to the other part, min .. max mm (169 points each) | remarks |
 |---|---|---|---|---|---|---|---|---|---|

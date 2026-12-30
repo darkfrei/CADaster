@@ -183,12 +183,12 @@ Example (run) of the base sketches and a plane of its own: `sketch xz name Front
 | `rect x <x> y <y> width <w> height <h>` | the same by the corner and the size (width and height may be negative) |
 | `poly points <x> <y> <x> <y> ...` | a closed outline through these points |
 | `poly point <x> <y> point <x> <y> ...` | the same, one `point` per corner |
-| `poly points <x> <y> ... arc <x> <y> around <x> <y> [left\|right] points ...` | an outline with ARCS: `arc` goes on from the last point to the new one, on the circle `around` the centre. `left`: the arc turns left (counter-clockwise), `right`: clockwise; left out: the shorter way (half a circle needs the word). Arcs and points may alternate; an arc that ends in the first point closes the outline. See "Arcs" |
+| `poly points <x> <y> ... arc <x> <y> around <x> <y> [left\|right] points ...` | an outline with ARCS: `arc` goes on from the last point to the new one, on the circle `around` the center. `left`: the arc turns left (counter-clockwise), `right`: clockwise; left out: the shorter way (half a circle needs the word). Arcs and points may alternate; an arc that ends in the first point closes the outline. See "Arcs" |
 | `ngon [at <x> <y>] [sides <n>] across <mm> [turn <deg>]` | a regular polygon; `ngon at 0 0 sides 6 across 30 turn 30` is a hexagon 30 across flats. Left out: at 0 0, sides 6, turn 0 |
 | `circle [at <x> <y>] radius <mm>` | a circle; at 0 0 when left out |
 | `circle [at <x> <y>] diameter <mm>` | the same by the diameter |
 | `spline points <x> <y> <x> <y> ... [start_angle <deg>\|start_along line <n>] [end_angle <deg>\|end_along line <n>] [closed] [spacing chord\|centripetal]` | a smooth curve THROUGH the points (3 or more; 2 with a direction at an end). `spline control <x> <y> ...`: 4, 7, 10 ... control points of cubic pieces |
-| `ellipse [at <x> <y>] radii <a> <b> [angle <deg>] [from_angle <deg> to_angle <deg>]` | an ellipse; with both angles an arc of it, counter-clockwise. The two are directions from the centre, counted from the first radius |
+| `ellipse [at <x> <y>] radii <a> <b> [angle <deg>] [from_angle <deg> to_angle <deg>]` | an ellipse; with both angles an arc of it, counter-clockwise. The two are directions from the center, counted from the first radius |
 | `parabola vertex <x> <y> focus <x> <y> height <mm> [half both\|right\|left]` | a parabola up to a height above its vertex; or `from <mm> to <mm>`: two distances from the axis (right above 0). Or by three points: `parabola through <x> <y> <x> <y> <x> <y> [angle 90]`, angle = the direction its axis opens to |
 | `conic from <x> <y> to <x> <y> apex <x> <y> [rho 0.5]` | a conic arc: apex = where the tangents of both ends meet; rho 0.5 a parabola, below an ellipse, above a hyperbola |
 | `chain points <x> <y> <x> <y> ...` | an OPEN chain of lines: the profile of a bent sheet |
@@ -196,7 +196,7 @@ Example (run) of the base sketches and a plane of its own: `sketch xz name Front
 | `aux at <x> <y> dir <dx> <dy>` | a helper line through a point in a direction: endless, not part of the body, drawn dash-dot. Helper lines are numbered from 0 in the order they were made (`list` shows them) |
 | `aux helper <n> off` | takes helper line n away; the later ones are numbered one lower |
 | `aux line <n> [off]`, `aux lines <n>,<n>-<n> [off]` | makes drawn lines AUXILIARY (`off`: real again); see "Auxiliary things" |
-| `aux circle <n> [off\|centre]`, `aux circles <n>,<n> [off\|centre]` | the same for circles; `aux line <n> centre` makes a centre line |
+| `aux circle <n> [off\|center]`, `aux circles <n>,<n> [off\|center]` | the same for circles; `aux line <n> center` makes a center line |
 | `aux mode on\|off` | the DRAWING MODE: what the next drawn things are. A switch of the program like `select`: not logged, not undone. In the mode `rect`, `line`, `poly`, `ngon`, `circle`, `chain`, `spline`, `ellipse`, `parabola`, `conic` get the flag `aux` (the log keeps it) |
 | `len line <n> length <mm>` | OLD PROJECTS ONLY (since 0.0.103 nothing in the window leads to it: a drawn line is changed by shifts, `movepiece`). Sets the length of a line (lines count from 0 in drawing order) |
 | `dia circle <n> diameter <mm>` | sets the diameter of a circle (circles count from 0) |
@@ -217,11 +217,11 @@ Example (run) of the base sketches and a plane of its own: `sketch xz name Front
 
 **A pull on a face does what its words say, or is refused** (since 0.0.74). Every outline or region of `extrude ... cut` must take material away, every one of `add` must add some; else the line is refused with the place of the outline and nothing changes. An outline may touch the edge of the face or reach over it (setting `sketch.over_edge`); the plane of the sketch must hold a flat face of the part that looks the same way.
 
-**Auxiliary things.** `rect`, `line`, `poly`, `ngon`, `circle`, `chain`, `spline`, `ellipse`, `parabola`, `conic` take the flag word `aux` at the end (`line from 0 0 to 10 0 aux`): everything they draw is auxiliary. The flag belongs to the line or circle (kept with it, replayed from the log, so undo keeps it). An auxiliary thing is drawn with SHORT DASHES (setting `sketch.aux_pattern`, default `6 4`, in screen pixels, the same at every zoom; colour `helper_line`, thin; the endless helper lines too). ISO 128 has no line type for construction geometry; its dash-dot line is the centre line, so a second state exists: `aux line 3 centre`, the word `centre` after a drawing command (`line from 20 -5 to 20 25 centre`), drawn dash-dot (`sketch.centre_pattern`, default `12 3 2 3`). A centre line is like an auxiliary line never part of an outline; `aux line 3 on` turns it auxiliary, `aux line 3 off` real. `revolve` still turns around the fixed line x = 0 (the axis from a centre line is NOT built yet) and can be snapped to, dimensioned (`len`, `dia`) and moved like a real one, but it is NEVER part of an outline: no body, no hole, no sheet side, no revolve or helix profile. A closed chain with one auxiliary line is no outline any more (the extrude is refused: `line 2 is auxiliary`); an auxiliary circle makes no hole; an auxiliary diagonal inside a rectangle changes nothing; of an open chain (sheet.profile) the first run of real lines is taken. Numbers never shift: lines and circles are numbered from 0 in the order they were drawn, auxiliary ones included, and turning the flag on or off changes no number (`len line 3`, `moveline line 3`, the sides of `sheet.flange side N`, which count the sides of the outline). Turning a side of the outline auxiliary does not change a part that was made of it before; the next pull is refused with the reason. `list` names the auxiliary lines and circles and the helper lines of the open sketch.
+**Auxiliary things.** `rect`, `line`, `poly`, `ngon`, `circle`, `chain`, `spline`, `ellipse`, `parabola`, `conic` take the flag word `aux` at the end (`line from 0 0 to 10 0 aux`): everything they draw is auxiliary. The flag belongs to the line or circle (kept with it, replayed from the log, so undo keeps it). An auxiliary thing is drawn with SHORT DASHES (setting `sketch.aux_pattern`, default `6 4`, in screen pixels, the same at every zoom; colour `helper_line`, thin; the endless helper lines too). ISO 128 has no line type for construction geometry; its dash-dot line is the center line, so a second state exists: `aux line 3 center`, the word `center` after a drawing command (`line from 20 -5 to 20 25 center`), drawn dash-dot (`sketch.center_pattern`, default `12 3 2 3`). A center line is like an auxiliary line never part of an outline; `aux line 3 on` turns it auxiliary, `aux line 3 off` real. `revolve` still turns around the fixed line x = 0 (the axis from a center line is NOT built yet) and can be snapped to, dimensioned (`len`, `dia`) and moved like a real one, but it is NEVER part of an outline: no body, no hole, no sheet side, no revolve or helix profile. A closed chain with one auxiliary line is no outline any more (the extrude is refused: `line 2 is auxiliary`); an auxiliary circle makes no hole; an auxiliary diagonal inside a rectangle changes nothing; of an open chain (sheet.profile) the first run of real lines is taken. Numbers never shift: lines and circles are numbered from 0 in the order they were drawn, auxiliary ones included, and turning the flag on or off changes no number (`len line 3`, `moveline line 3`, the sides of `sheet.flange side N`, which count the sides of the outline). Turning a side of the outline auxiliary does not change a part that was made of it before; the next pull is refused with the reason. `list` names the auxiliary lines and circles and the helper lines of the open sketch.
 
 In the window: the Auxiliary button of the Sketch tab (key `keys.auxiliary`, X): with lines or circles selected (click; Shift+click adds or takes out) it makes them auxiliary, or real again when all of them are already auxiliary; with nothing selected it switches the drawing mode (the button is lit while the mode is on).
 
-**Arcs.** An arc is a side of a `poly` outline like a line: it has a number among the lines (`moveline`, `aux line`), the window writes its radius (`R2`), and `revolve`, `extrude`, `make`, `sheet.plate` and the regions take the outline. It is kept as its two ends and its ANGLE: when a changed size moves an end, the arc keeps the angle and its radius follows; `len` on an arc is refused. Both ends must be equally far from the centre (to 2e-6 mm: write six decimals or more), else the command is refused and says both distances. The log always holds `left` or `right`. An arc has no command of its own because only a closed outline uses it: `chain` and `line` stay straight. The other way to arcs, whole circles cut by lines, is under "Regions".
+**Arcs.** An arc is a side of a `poly` outline like a line: it has a number among the lines (`moveline`, `aux line`), the window writes its radius (`R2`), and `revolve`, `extrude`, `make`, `sheet.plate` and the regions take the outline. It is kept as its two ends and its ANGLE: when a changed size moves an end, the arc keeps the angle and its radius follows; `len` on an arc is refused. Both ends must be equally far from the center (to 2e-6 mm: write six decimals or more), else the command is refused and says both distances. The log always holds `left` or `right`. An arc has no command of its own because only a closed outline uses it: `chain` and `line` stay straight. The other way to arcs, whole circles cut by lines, is under "Regions".
 
 Example (run) of arcs: `part name Slot; poly points 0 0 20 0 arc 20 10 around 20 5 left points 0 10 arc 0 0 around 0 5 left; extrude height 3; len line 0 length 30`
 
@@ -232,7 +232,7 @@ Example (run) of arcs: `part name Slot; poly points 0 0 20 0 arc 20 10 around 20
 | `spline <x> <y> ... [smooth start\|end\|both] [start_angle <deg>] [end_angle <deg>] [spacing ..]` | from the last point through these. `smooth`: without a corner out of the side before (start), into the side after it (end) |
 | `parabola <x> <y> apex <x> <y>` | a parabola to that point |
 | `conic <x> <y> apex <x> <y> rho <r>` | a conic arc to that point |
-| `ellipse <x> <y> around <x> <y> radii <a> <b> [angle <deg>] [left\|right]` | an arc of the ellipse with that centre; `left` = counter-clockwise; needed only for half an ellipse. The end must lie on the ellipse to 2e-6 mm (else the answer names the nearest point) |
+| `ellipse <x> <y> around <x> <y> radii <a> <b> [angle <deg>] [left\|right]` | an arc of the ellipse with that center; `left` = counter-clockwise; needed only for half an ellipse. The end must lie on the ellipse to 2e-6 mm (else the answer names the nearest point) |
 
 A tangent join: `smooth` in a poly, `start_along line <n>` or `start_angle <deg>` for a spline drawn alone. The spline is of degree 3 with even curvature in its points; without a direction its ends are free. `spacing chord` (default) counts the way between two points by its length, `centripetal` by the root of it: calmer where points lie very unevenly.
 
@@ -259,7 +259,7 @@ Example (run) of `sketch`, `move`, `eye`: `rect from 0 0 to 40 40; extrude heigh
 | `extrude ... lean_line <line> <deg> [<line> <deg> ...]` | (since 0.0.78) single sides lean by an angle of their own: pairs of the number of a line (as `regions` and `list` count them, from 0) and its degrees, + inwards like `angle`, - outwards. A line that is not named has the lean of `angle` (0 when left out). For a new body, `add` and `cut`, with `outline`, `run` and `regions` |
 | `extrude ... reach_line <line> <mm> [<line> <mm> ...]` | the same, said by how far the side has gone inwards at the FULL height (below 0: outwards). For what degrees cannot hit: a side that reaches exactly the opposite one closes the body to a line |
 | `extrude ... lean_circle <circle> <deg> ...`, `reach_circle <circle> <mm> ...` | the same for circles, whole or a piece of one between lines |
-| `revolve` | a sketch that lies on no face: the closed outline is turned a full turn around the vertical line x = 0 of the sketch. A line gives a flat face, a cylinder or a cone, an arc a torus, or a piece of a ball when its centre lies on that line; a circle beside the line gives a ring |
+| `revolve` | a sketch that lies on no face: the closed outline is turned a full turn around the vertical line x = 0 of the sketch. A line gives a flat face, a cylinder or a cone, an arc a torus, or a piece of a ball when its center lies on that line; a circle beside the line gives a ring |
 | `helix pitch <mm> turns <n>` | a sketch that lies on no face: the closed outline, to the right of the line x = 0, goes round that line and climbs the pitch per turn (a thread ridge, a spring); pitch below 0: left hand; the outline must be lower than the pitch |
 | `revolve cut\|add [regions\|outline\|hole\|run ...]` | the open free sketch turned around its line x = 0 is cut out of the ACTIVE part, or joined to it (a groove in a shaft, a collar); the axis is that of the sketch, wherever the part stands (since 0.0.77) |
 | `conecut [angle <deg>]` | the cone cut (until 0.0.65 this was `chamfer` without edges, the round chamfer): sketch on a face with ONE circle: everything outside the cone through that circle is cut away (30 degrees when left out: bolt heads and nuts) |
@@ -489,7 +489,7 @@ Example (run) of a rim over round corners: `rect from 0 0 to 40 30; extrude heig
 | `shell [row <part>] thickness <mm> [open near <x> <y> <z>\|open face <n>]... [side in\|out]` | the part becomes hollow. `open`: this face gets no wall (repeat it for more); none: closed all round. `side in` (default, setting `shell.side`): the outside stays; `out`: the inside stays. Corners are as sharp on the other side of the wall; a round or narrow chamfer that is too small for the thickness vanishes there. The wall is measured before it is taken: nowhere thinner than asked. Refused with the place: free-form or twisted walls, a round between an open face and the wall, no room for the thickness |
 | `offset distance <mm> [side around\|out\|in\|left\|right] [corners round\|sharp] [line <n>]... [circle <n>]... [source keep\|aux]` | in the open sketch: the line beside drawn ones. `around` (default when a chain is open): both sides with round ends, what crosses or touches is one outline; `out`, `in` (default `out` when all are closed): beside every closed outline; `left`, `right`: seen along the line as it was drawn. `line 3`: only what hangs together with line 3. `corners sharp`: the two sides of an outer corner go on until they meet (up to 4 times the distance). `source aux`: what it was made from becomes auxiliary (default with `around`). Settings `offset.corners` |
 
-Beside a segment runs a segment, beside an arc an arc about the same centre; an arc too small for the distance on its inner side has no line there and its neighbours meet. Splines and ellipses are refused. The log keeps what was found behind `as`, and before it what it came from.
+Beside a segment runs a segment, beside an arc an arc about the same center; an arc too small for the distance on its inner side has no line there and its neighbours meet. Splines and ellipses are refused. The log keeps what was found behind `as`, and before it what it came from.
 
 Example (run): `rect from 0 0 to 40 20; extrude height 15; shell thickness 2 open near 20 10 15; sketch origin 0 0 30; chain points 0 0 10 12 20 0; line from 4 5 to 16 5; offset distance 1; extrude new height 2`
 
@@ -1100,7 +1100,7 @@ Example (run): `size 1000 700; part name A; rect from 0 0 to 20 20; extrude heig
 | `fasteners` | does nothing; lists the operations of the add-on |
 | `pins.pin [diameter 6] [length 20] [name <text>]` | a parallel pin with a chamfer at both ends, on z = 0 along +Z; the chamfer from `addons/pins/pins-parallel.lua`; or all numbers: `diameter length chamfer` |
 | `pins.dowel [diameter 6] [length 20] [name <text>]` | the same pin with a negative body of its own diameter: it cuts its hole into the parts it reaches |
-| `profiles.bar [type <t>] [norm <n>] size "IPE 200" [length 1500] [material S235] [origin centroid\|box_corner\|box_centre] [name <text>]` | a bar of a standard profile, standing on z = 0 along +Z. The size is enough when one norm has it, else the answer names the norms: `norm "EN 10219-2"`. Material left out: that of the norm; length and origin: the settings `profiles.length_mm`, `profiles.origin`. The project keeps the section written out (`outline "poly ..."`), so it needs no table |
+| `profiles.bar [type <t>] [norm <n>] size "IPE 200" [length 1500] [material S235] [origin centroid\|box_corner\|box_center] [name <text>]` | a bar of a standard profile, standing on z = 0 along +Z. The size is enough when one norm has it, else the answer names the norms: `norm "EN 10219-2"`. Material left out: that of the norm; length and origin: the settings `profiles.length_mm`, `profiles.origin`. The project keeps the section written out (`outline "poly ..."`), so it needs no table |
 | `profiles.list [type <t>] [norm <n>]` | the norms; with `norm` its sizes with their numbers, kg/m, materials and what is off. Not logged |
 | `profiles.switch [type <t>] [norm <n>] [size <s>] [material <m>] on\|off` | switches the material when one is named, else the size, the norm, the type: `profiles.switch size "UPN 100" material A2 on`. Kept in the settings `profiles.off` and `profiles.on`; not logged |
 | `profiles.cutlist` | the bars of the project, equal ones together: size, norm, material, length, count, metres, kg, as they are now. Length: the box of the piece along the axis of the bar. As a table: `table cutlist open` |
@@ -1320,7 +1320,7 @@ Code form: `param:reset { parameter = "wall" }`, `param:reset {}`.
 | `line from <x> <y> touching circle\|line <n> [near <x> <y>]` | from a point to where it touches; `near`: which of the two places |
 | `line touching circle\|line <n> circle\|line <n> [near <x> <y> <x> <y>]` | touches both, from the first to the second; `near`: a point for each |
 
-All take `aux` or `centre` at the end. `near` may be left out only when one line fits; else the refusal lists the places. Nothing ties the
+All take `aux` or `center` at the end. `near` may be left out only when one line fits; else the refusal lists the places. Nothing ties the
 line to what it touches.
 
 Code form: `sketch:line { from = {0, 0}, angle = 30, length = 40 }`, `sketch:line { from = {0, 0}, angle = 30, onto = {"line", id = 3} }`,
@@ -1363,6 +1363,11 @@ Lines of a `.cadaster-part` file that are new: `sketch origin .. x_axis .. y_axi
 
 Keys: a letter with Ctrl held does nothing but: Ctrl with the key of Undo (takes back), Ctrl+C, Ctrl+V; Ctrl+Y and Ctrl+Shift with the key
 of Undo say "there is no redo yet".
+
+## Changed in 0.0.140 (center)
+
+- Command words, flag words and settings are written `center` (`line ... center`, `aux line 3 center`, `sketch.center_pattern`, `origin box_center`); the old spelling is read as before.
+- Lessons: a `ui:` step whose state is there already is left out and named in one line.
 
 ## Changed in 0.0.139 (Parallel takes the line clicked last)
 
@@ -1422,7 +1427,7 @@ In a show a thing is named, not counted in pixels. The same names work typed: `c
 | the lesson says | what it finds |
 |---|---|
 | `ui:click{ button = "Take away" }` | a button of the open panel, else of the ribbon, else a line of a button's corner menu (`ui:press("Polygon")`); `OK`, `Cancel`, `Help` are the head of every panel |
-| `ui:click{ tab = "Centre" }` | a tab of the open panel, else of the ribbon |
+| `ui:click{ tab = "Center" }` | a tab of the open panel, else of the ribbon |
 | `ui:click{ field = "Radius" }` | a field of the open panel by its label; in a generator's form by the name of the parameter |
 | `ui:click{ line = "edge 12" }` | a line of the open list, else of the list in the panel |
 | `ui:click{ row = "Part.1" }` | a row of the tree |
@@ -1458,8 +1463,8 @@ These rows replace the row of `set colors.selected_last` of 0.0.93.
 
 ## Changed in 0.0.128 (drawing by construction)
 
-- `middle of edge <n> ["<row>"]`, `centre of edge <n> ["<row>"]`, `middle of line <n>`, `centre of line <n>` (an arc),
-  `centre of circle <n>`, `middle of face <n> ["<row>"]`: where a point stands in `line rect circle ngon poly chain aux mark spline`.
+- `middle of edge <n> ["<row>"]`, `center of edge <n> ["<row>"]`, `middle of line <n>`, `center of line <n>` (an arc),
+  `center of circle <n>`, `middle of face <n> ["<row>"]`: where a point stands in `line rect circle ngon poly chain aux mark spline`.
   Without a row: the active part (edge, face), the open sketch (line, circle). The log keeps the numbers.
 - `offset distance <mm> of face [face <n>] [side in|out] [corners round|sharp]`: the outer outline of the face the open sketch
   lies on; inwards when no side is given.

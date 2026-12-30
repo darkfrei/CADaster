@@ -2,6 +2,29 @@
 
 All notable changes to CADaster, newest version first. Russian version: [CHANGELOG.ru.md](CHANGELOG.ru.md).
 
+## 0.0.140
+
+"Center", and a lesson that does not press what is already on. The owner: "write center correctly", "use a plain x, not the
+special sign", and, watching a lesson: "it changes the view too often, though the view it switches to is the one that is on;
+the same with the button Center: it is on, and it tries to switch it on".
+
+### Changed
+- **The program writes Center, center, centered** in buttons, menus, hints, answers, refusals, the guide and the docs. The old
+  spelling is still read everywhere it could be typed or stored: command words, the setting `sketch.centre_pattern` (now
+  `sketch.center_pattern`), `origin box_centre` (now `box_center`), names of buttons in lessons, projects of earlier versions.
+- **A lesson leaves out a step whose state is there already**: no mouse travel, no click, no pause. That is a tab that is open,
+  a chosen way of a panel, a drawing tool that is on with nothing begun, a panel that is open, and a view that is so already.
+  The lesson says each such step in one line. Switches that a second press turns off, and buttons that do something each time,
+  are pressed as written.
+- A plain x instead of the multiplication sign in the docs.
+
+### Not covered
+- Some buttons have no known "is on" state yet and are still pressed: list lines, X/Y/Z of the Array panel, the buttons of the
+  Move panel, Measure, Mirror. A relative turn of the view always turns.
+- The menu line "Center and corner" under Rectangle only starts the rectangle tool: it does not choose the way Center (seen in
+  the code, not fixed here).
+- Lessons 2_1, 2_5, 2_6, 2_8 were played before and after (same parts); the others not. Not checked in a real window.
+
 ## 0.0.139
 
 Helper line > Parallel takes the line that was clicked last. Found while a lesson was remade the owner's way (distances laid

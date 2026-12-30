@@ -14,7 +14,7 @@ Limits of this research (be aware):
 
 ## 0. What CADaster does today (from docs/commands.md and READ-ME.txt)
 
-- Sketch lines: `rect`, `poly`, `circle`, `ngon`, `chain` (open), `aux at x y dir dx dy` (one infinite helper line "not part of the body"). No per-entity construction flag, no centre-line kind. Entities are addressed by their number (`len line 0`, `dia circle 1`).
+- Sketch lines: `rect`, `poly`, `circle`, `ngon`, `chain` (open), `aux at x y dir dx dy` (one infinite helper line "not part of the body"). No per-entity construction flag, no center-line kind. Entities are addressed by their number (`len line 0`, `dia circle 1`).
 - `extrude` takes the WHOLE open sketch. Inner outline becomes a hole. `make` turns every separate outline into a new part. `revolve` and `helix` use a fixed axis x = 0.
 - ACTIVE (where new geometry goes) is separate from SELECTED (what commands on rows act on). Commands on rows take `row <name>`, default = selection, refuse if nothing selected.
 - Command rule: first word = operation; then name value pairs in any order; `name=value` allowed; everything optional with standard values; the answer prints `(by default: height 40)`; log stores every value; old positional forms are refused; add-on commands are `sheet.flange`.
@@ -43,7 +43,7 @@ Pattern across all of them: BOTH ways exist (a mode before drawing and a toggle 
 
 - FreeCAD: blue by default, and since 1.0 also its own line type; hidden outside the sketch. CONFIRMED (same FreeCAD page above).
 - SolveSpace: green. CONFIRMED https://solvespace.com/ref.pl
-- Creo: construction = dashed, geometry = solid. CONFIRMED (Creo page above). Colours of centre lines are changeable in options. CONFIRMED https://support.ptc.com/help/creo/creo_pma/r13/usascii/part_modeling/sketcher/About_Points_and_Centerlines.html
+- Creo: construction = dashed, geometry = solid. CONFIRMED (Creo page above). Colours of center lines are changeable in options. CONFIRMED https://support.ptc.com/help/creo/creo_pma/r13/usascii/part_modeling/sketcher/About_Points_and_Centerlines.html
 - Shapr3D: dashed line. CONFIRMED https://support.shapr3d.com/hc/en-us/articles/7874244766748
 - Altair (Inspire/HyperWorks sketcher): dotted, visible only while editing the sketch. CONFIRMED https://help.altair.com/form/en_us/topics/shared/parametric/sketching/construction_geometry_c.htm
 - SolidWorks: construction drawn dash-dot style. RECOLLECTION.
@@ -52,7 +52,7 @@ Black and white printing: colour cannot carry the meaning. Four products (Creo, 
 
 ### 1.3 What can be construction
 
-- Fusion, Inventor, Creo: lines, arcs, circles, points are all convertible; Inventor and Fusion have a separate Centerline kind; Creo has a separate centre line, in two types: "construction centerline" (sketch-only aid) and "datum centerline" (feature-level, usable outside the sketch). CONFIRMED (Fusion, Inventor, Creo pages above).
+- Fusion, Inventor, Creo: lines, arcs, circles, points are all convertible; Inventor and Fusion have a separate Centerline kind; Creo has a separate center line, in two types: "construction centerline" (sketch-only aid) and "datum centerline" (feature-level, usable outside the sketch). CONFIRMED (Fusion, Inventor, Creo pages above).
 - FreeCAD: the page says lines, arcs and circles. CONFIRMED https://www.freecadweb.org/wiki/Sketcher_ToggleConstruction
 - Shapr3D: "any sketch elements". CONFIRMED (page above).
 - Infinite lines: Altair has an "Infinite" context-menu item turning endpoints into an infinite line. CONFIRMED (Altair page above). In Onshape/SolidWorks the infinite line is a construction line that extends; RECOLLECTION.
@@ -61,20 +61,20 @@ Black and white printing: colour cannot carry the meaning. Four products (Creo, 
 ### 1.4 How tools treat construction geometry
 
 - Not used for features (extrude etc.): Onshape CONFIRMED ("not used in creating features"); Inventor CONFIRMED (Normal geometry is what features consume; construction stays in the sketch); Fusion CONFIRMED (not counted as boundary of profiles); SolveSpace CONFIRMED (not part of the section that is extruded, lathed or swept; also left out of export); FreeCAD CONFIRMED (ignored in 3D operations); Shapr3D CONFIRMED (creates no filled region; skipped in STEP/X_T/IGES export).
-- Axis for revolve: FreeCAD (PartDesign Revolution can use a construction line as axis) CONFIRMED; Creo (first geometry centre line in a revolve sketch is the axis automatically; another one via "Designate Axis of Revolution") CONFIRMED https://support.ptc.com/help/creo/creo_pma/r13/usascii/part_modeling/sketcher/About_Points_and_Centerlines.html; xDesign (SolidWorks cloud product): infinite line or centre line, construction line also works but must be dimensioned CONFIRMED https://blogs.solidworks.com/teacher/wp-json/wp/v2/posts/14734; Fusion: a centre line was used as revolve axis in a user thread CONFIRMED https://forums.autodesk.com/t5/fusion-360-support/quot-missing-profiles-quot-on-revolve-after-changing-sketch/td-p/9577835
-- Mirror line: Mirror tool uses a construction/centre line in SolidWorks, Fusion, Onshape. RECOLLECTION (not read).
+- Axis for revolve: FreeCAD (PartDesign Revolution can use a construction line as axis) CONFIRMED; Creo (first geometry center line in a revolve sketch is the axis automatically; another one via "Designate Axis of Revolution") CONFIRMED https://support.ptc.com/help/creo/creo_pma/r13/usascii/part_modeling/sketcher/About_Points_and_Centerlines.html; xDesign (SolidWorks cloud product): infinite line or center line, construction line also works but must be dimensioned CONFIRMED https://blogs.solidworks.com/teacher/wp-json/wp/v2/posts/14734; Fusion: a center line was used as revolve axis in a user thread CONFIRMED https://forums.autodesk.com/t5/fusion-360-support/quot-missing-profiles-quot-on-revolve-after-changing-sketch/td-p/9577835
+- Mirror line: Mirror tool uses a construction/center line in SolidWorks, Fusion, Onshape. RECOLLECTION (not read).
 - Constraints still work on it (that is its purpose). SolveSpace: splitting an entity deletes it with its constraints, but a construction entity is not deleted. CONFIRMED https://solvespace.com/ref.pl
 - Projected edges: Inventor gives them the "Reference" linetype automatically; changing it removes associativity. CONFIRMED (Inventor page). Fusion has "projected geometries" as a separate visibility toggle. CONFIRMED (Fusion palette page).
 
 ### 1.5 Drawing standard (for the black and white printer)
 
 - ISO 128-24 (lines in mechanical engineering drawings), table 1 of the 1999 sample: 01.1 continuous narrow; 02.1 dashed narrow; 04.1 long-dashed dotted narrow; 05.1 long-dashed double-dotted narrow. CONFIRMED https://cdn.standards.iteh.ai/samples/29095/b2e50c3f669649ae9387373c7a73346d/ISO-128-24-1999.pdf
-- Centre lines: type 04.1 (long-dashed dotted narrow) is used for centre lines (.1), lines of symmetry (.2), pitch circles of gears (.3) and of holes (.4). A SHORT centre line is drawn as continuous narrow (01.1.7). CONFIRMED (same PDF).
+- Center lines: type 04.1 (long-dashed dotted narrow) is used for center lines (.1), lines of symmetry (.2), pitch circles of gears (.3) and of holes (.4). A SHORT center line is drawn as continuous narrow (01.1.7). CONFIRMED (same PDF).
 - "Auxiliary line" is not a term in that sample. Nearest: extension (dimension) lines 01.1.3 and projection lines 01.1.16, both continuous narrow; outlines of adjacent parts 05.1.1. CONFIRMED (same PDF). So the standard gives NO line type for sketch construction geometry; that is a CAD-screen convention, not a drawing convention.
 - Element lengths (ISO 128-2:2020 table 4, as read by the fetch tool from the sample): dashed 02 = dash 12d, gap 3d; 04 and 05 = long dash about 24d, gap 3d, dot at most d (d = line width). Line widths in ratio 4:2:1 (extra wide : wide : narrow). CONFIRMED https://cdn.standards.iteh.ai/samples/69129/cdf81424277f467f8bb02d94e97cd197/ISO-128-2-2020.pdf . Caveat: the dot length I remember is shorter (0.5d); read the sample table yourself before coding the pattern. RECOLLECTION for 0.5d.
 - German school-book naming (older DIN 15 letters, still taught): Mittellinie and Symmetrielinie = Strichpunktlinie schmal (E1, E2); Masslinie and Masshilfslinie = Volllinie schmal (B1, B2); the book lists no separate "Hilfslinie". CONFIRMED https://www.europa-lehrmittel.de/leseprobe/41113-11.pdf
 - DIN ISO 128 numbering: DIN EN ISO 128-2 replaced DIN 15-1; DIN EN ISO 128-24 replaced the machine-drawing part. RECOLLECTION (the din.de/dinmedia hits only showed that DIN EN ISO 128-2 exists: https://www.dinmedia.de/de/norm/din-en-iso-128-2/361281642).
-- PROPOSAL for B/W: on screen, construction = narrow dashed (02.1 look, short dashes); centre line = narrow long-dash-dot (04.1 look); never printed on drawings by default (all products above exclude it from export/profiles). If it must be printed, use 02.1 narrow and say so in the legend.
+- PROPOSAL for B/W: on screen, construction = narrow dashed (02.1 look, short dashes); center line = narrow long-dash-dot (04.1 look); never printed on drawings by default (all products above exclude it from export/profiles). If it must be printed, use 02.1 narrow and say so in the legend.
 
 ## 2. Choosing WHAT a tool takes from a sketch
 
@@ -145,7 +145,7 @@ CADaster's word pair ACTIVE (= NX work part, Creo/Fusion active, SolveSpace acti
 - Rhino: command name, then options typed by name, value by `=` or following value: `_Rebuild _Pause _Points=10 _Degree=3 _Enter`; each space acts as Enter, so names with spaces need double quotes; coordinates comma separated `5,5`; hyphen prefix suppresses the dialog (`-Circle`); underscore prefix = English name regardless of UI language; `;` starts a comment line. CONFIRMED https://docs.mcneel.com/rhino/8/help/en-us/information/rhinoscripting.htm
 - Rhino ExtrudeCrv options on its command line: Output, Direction, BothSides, Solid, DeleteInput, ToBoundary, SplitAtTangents, SetBasePoint. CONFIRMED https://docs.mcneel.com/rhino/8/help/en-us/commands/extrudecrv.htm . That option set is toggles that print their current value, and the next call starts with the last value: RECOLLECTION (the page does not say).
 - OpenSCAD: named parameters; "if a parameter is named, all following parameters must also be named"; cube(): size=[1,1,1], center=false; cylinder(): h=1, r1=1, r2=1, center=false, $fn=0, $fa=12, $fs=2; linear_extrude requires parameter names ("backward compatibility issue"); $fn must be named. CONFIRMED https://en.wikibooks.org/wiki/OpenSCAD_User_Manual/The_OpenSCAD_Language
-- CadQuery: fluent chain on a Workplane; string selectors: direction `+Z`, parallel `|Z`, perpendicular `#Z`, extreme `>Y` `<Y`, nth `>Y[-2]`, by centre `>>Y[-2]`, by type `%Plane`, custom vector `>(-1, 1, 0)`, topological `ancestors("Face")`, logic `and or not exc`, plus `filter(lambda)`. CONFIRMED https://cadquery.readthedocs.io/en/latest/selectors.html . Tags: `part.tag("base")` returns the same object; later `faces(">>X", tag="base")` refers back to the tagged state. CONFIRMED https://cadquery.readthedocs.io/en/latest/workplane.html
+- CadQuery: fluent chain on a Workplane; string selectors: direction `+Z`, parallel `|Z`, perpendicular `#Z`, extreme `>Y` `<Y`, nth `>Y[-2]`, by center `>>Y[-2]`, by type `%Plane`, custom vector `>(-1, 1, 0)`, topological `ancestors("Face")`, logic `and or not exc`, plus `filter(lambda)`. CONFIRMED https://cadquery.readthedocs.io/en/latest/selectors.html . Tags: `part.tag("base")` returns the same object; later `faces(">>X", tag="base")` refers back to the tagged state. CONFIRMED https://cadquery.readthedocs.io/en/latest/workplane.html
 - build123d: selectors give a ShapeList; operators `sort_by`, `sort_by_distance`, `group_by`, `filter_by`, `filter_by_position`; shorthand `>` `<` `>>` `<<` `|` `[]`; HISTORY selection `Select.ALL / LAST / NEW` = by what the last operation created. CONFIRMED https://build123d.readthedocs.io/en/latest/topology_selection.html . Keyword style: `Box(10, 10, 10, rotation=(10,20,30))`, `fillet(pipes.edges(Select.LAST), radius=0.2)`, `extrude(amount=thickness)`; `mode=` ADD/SUBTRACT/INTERSECT/REPLACE/PRIVATE; builders used with `with`, so the target is implicit. CONFIRMED https://build123d.readthedocs.io/en/latest/key_concepts.html
 - Onshape FeatureScript: operations start with `op`, three arguments: context, id, definition MAP (named values). CONFIRMED (pattern only) https://cad.onshape.com/FsDoc/modeling.html . Keys of the map, queries like qCreatedBy: RECOLLECTION.
 - FreeCAD: commands carry a workbench prefix with an underscore: `PartDesign_Pad`, `Sketcher_ToggleConstruction` (page titles; the shortcut is "G, N"). CONFIRMED (page titles and shortcut) https://reqrefusion.github.io/FreeCAD-Documentation-html/wiki/Sketcher_ToggleConstruction.html . Python: `sketch.addGeometry(Part.LineSegment(...), False)`; the second argument is the construction flag: RECOLLECTION (the scripting page shows only `False` and does not explain it: https://reqrefusion.github.io/FreeCAD-Documentation-html/wiki/Sketcher_scripting.html).
@@ -217,10 +217,10 @@ Mapping to CADaster `sheet.flange`:
 
 1. Construction as a state of an entity, not a special entity (replace `aux`). All sketch commands get a flag `construction`; a command `construct line 3` / `construct line 3 off` toggles; three kinds as in Fusion/Inventor: normal, construction, centerline. (sections 1.1, 1.4)
    - Not used by `extrude`, `make`, `sheet.*` profile finding (all products, CONFIRMED).
-   - `revolve` takes its axis from a designated centre line (Creo, FreeCAD, CONFIRMED); fixed x = 0 stays only as the default when none is marked.
+   - `revolve` takes its axis from a designated center line (Creo, FreeCAD, CONFIRMED); fixed x = 0 stays only as the default when none is marked.
    - Mirror line in a later `mirror` of sketches (RECOLLECTION in other products).
    - Own key in the panel (one key does "mode before drawing" and "toggle after selecting", like q / g / G,N).
-2. Drawing look for black and white: construction = narrow short-dash; centre line = narrow long-dash-dot (ISO 128-24 type 04.1); real lines solid. Colour as a second cue only. (1.2, 1.5)
+2. Drawing look for black and white: construction = narrow short-dash; center line = narrow long-dash-dot (ISO 128-24 type 04.1); real lines solid. Colour as a second cue only. (1.2, 1.5)
 3. Profile choice by a point inside, whole sketch by default (Onshape rule), replay refuses with the point named when no region contains it. Show in the view which regions are chosen (shaded). (2.3)
 4. Make ACTIVE visible in the view (dim the rest, coloured frame), not only in the tree. (3.3)
 5. Named options with unique prefixes and an alias table; one optional unnamed main value; comma points `0,0`. (4.4)
@@ -240,7 +240,7 @@ Fine, keep:
 - Add-on dot prefix.
 
 Will annoy:
-- No construction flag; `aux` can only be an infinite line; no centre line kind; revolve axis fixed at x = 0. Every user of every product listed expects a toggle key. (1)
+- No construction flag; `aux` can only be an infinite line; no center line kind; revolve axis fixed at x = 0. Every user of every product listed expects a toggle key. (1)
 - `regions 1,3` (if built as numbers): breaks on every sketch edit; Fusion users know this pain ("missing profiles", re-select). (2.3)
 - Positional refusal: AutoCAD/Rhino users type `extrude 20` out of habit; a refusal that prints the right line is the least bad form, but accepting it would cost one rule. OpenSCAD itself accepts positional parameters until the first named one. (4.4)
 - Entity numbers (`line 0`, `circle 0`): no other product exposes them to the user; numbering shifts after `clear` or delete. (4.3)
@@ -261,6 +261,6 @@ Will annoy:
 7. Fusion, Flange reference (selection sets, height datum, bend position, miter): https://help.autodesk.com/cloudhelp/ENU/Fusion-Sheet-Metal/files/SM-REF-FLANGE.htm
 8. Rhino, command macros and scripting (options, hyphen, underscore, quotes): https://docs.mcneel.com/rhino/8/help/en-us/information/rhinoscripting.htm
 9. build123d, topology selection (sort/filter/group, history selectors): https://build123d.readthedocs.io/en/latest/topology_selection.html (with CadQuery selectors https://cadquery.readthedocs.io/en/latest/selectors.html)
-10. ISO 128-24 sample (line types, centre line 04.1) https://cdn.standards.iteh.ai/samples/29095/b2e50c3f669649ae9387373c7a73346d/ISO-128-24-1999.pdf together with ISO 128-2:2020 sample (element lengths) https://cdn.standards.iteh.ai/samples/69129/cdf81424277f467f8bb02d94e97cd197/ISO-128-2-2020.pdf
+10. ISO 128-24 sample (line types, center line 04.1) https://cdn.standards.iteh.ai/samples/29095/b2e50c3f669649ae9387373c7a73346d/ISO-128-24-1999.pdf together with ISO 128-2:2020 sample (element lengths) https://cdn.standards.iteh.ai/samples/69129/cdf81424277f467f8bb02d94e97cd197/ISO-128-2-2020.pdf
 
 Honourable mention: Onshape Extrude and Flange help (https://cad.onshape.com/help/Content/extrude.htm, https://cad.onshape.com/help/Content/sheetmetalflange.htm); SolveSpace reference (groups = active group, construction in green): https://solvespace.com/ref.pl

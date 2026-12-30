@@ -493,8 +493,15 @@ impl App {
                 "thickness" => all.push(Named::new(Name::Field, "Thickness", b)),
                 "side" => all.push(Named::new(Name::Button, "Side", b)),
                 _ => {
-                    if let Some((label, _, off)) = self.pull_box_words(p, what) {
+                    if let Some((label, on, off)) = self.pull_box_words(p, what) {
                         let mut n = Named::new(Name::Button, label, b);
+                        // the ways and Add / Take away are choices; Through and New part are switches (a second press: off)
+                        n.on = on && match what {
+                            "through" => false,
+                            "new" => p.how == How::Turn,
+                            "add" | "cut" => p.how == How::Turn || self.pui.proposal.through.is_none(),
+                            _ => true,
+                        };
                         n.off = off.then_some("it is dimmed now");
                         all.push(n);
                     }

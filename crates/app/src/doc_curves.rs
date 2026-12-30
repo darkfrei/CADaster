@@ -133,7 +133,7 @@ impl Step {
         let state = match self.next_aux {
             0 => "",
             1 => "auxiliary ",
-            _ => "centre ",
+            _ => "center ",
         };
         Ok(match (closed, self.next_aux) {
             (true, 0) => format!("closed outline with {} sides ({}): {numbers}", sides.len(), kinds.join(", ")),

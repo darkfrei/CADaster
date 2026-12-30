@@ -106,7 +106,7 @@ impl App {
                 let thing = match p.solid.edges.get(e) {
                     Some(Edge::Circle { center, .. } | Edge::Arc { center, .. }) => {
                         let at = self.body_point(i, &p.base, *center);
-                        Thing { run, point: at, round: true, word: format!("centre of {name}"), straight_edge: None }
+                        Thing { run, point: at, round: true, word: format!("center of {name}"), straight_edge: None }
                     }
                     _ if straight(&run) => {
                         let (a, b) = (run[0], run[run.len() - 1]);
@@ -147,7 +147,7 @@ impl App {
                         let mid = put([(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0]);
                         Thing { run, point: mid, round: false, word: format!("middle of line {n}{of}"), straight_edge: None }
                     }
-                    crate::regions::Piece::Arc { c, .. } => Thing { run, point: put(c), round: true, word: format!("centre of arc {n}{of}"), straight_edge: None },
+                    crate::regions::Piece::Arc { c, .. } => Thing { run, point: put(c), round: true, word: format!("center of arc {n}{of}"), straight_edge: None },
                     crate::regions::Piece::Curve(_) => continue,
                 };
                 out.push(thing);
@@ -156,7 +156,7 @@ impl App {
                 let (c, r) = d.circle(n);
                 let turns = int!(samples.along.window_sketch_lines);
                 let run = (0..=turns).map(|j| j as f64 / turns as f64 * std::f64::consts::TAU).map(|a| put([c[0] + r * a.cos(), c[1] + r * a.sin()])).collect();
-                out.push(Thing { run, point: put(c), round: true, word: format!("centre of circle {n}{of}"), straight_edge: None });
+                out.push(Thing { run, point: put(c), round: true, word: format!("center of circle {n}{of}"), straight_edge: None });
             }
         }
     }
@@ -268,7 +268,7 @@ impl App {
         };
         let name = self.project.nodes[node].name.clone();
         let wrong = |round: bool| {
-            let (word, is) = if round { ("centre", "round") } else { ("middle", "straight") };
+            let (word, is) = if round { ("center", "round") } else { ("middle", "straight") };
             format!("{kind} {n} of {name} is {is}: write {word} of {kind} {n}")
         };
         match kind {
@@ -327,7 +327,7 @@ impl App {
                 i += 1;
                 continue;
             }
-            let wrong = || format!("{first}: a point by a thing is middle of edge <n>, centre of edge <n>, middle of line <n>, middle of face <n> or centre of circle <n>, the row in quotes behind it when it is another one");
+            let wrong = || format!("{first}: a point by a thing is middle of edge <n>, center of edge <n>, middle of line <n>, middle of face <n> or center of circle <n>, the row in quotes behind it when it is another one");
             let kind = words.get(i + 2).map(String::as_str).filter(|k| matches!(*k, "edge" | "line" | "face" | "circle")).ok_or_else(wrong)?;
             let n = words.get(i + 3).and_then(|w| w.parse::<usize>().ok()).ok_or_else(wrong)?;
             let row = words.get(i + 4).map(String::as_str).filter(|w| w.starts_with('"'));

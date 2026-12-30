@@ -20,7 +20,7 @@ impl App {
         self.typed.clear();
         self.mv.axis = None;
         self.mv.two = on.then_some(None);
-        self.note = String::from(if on { "click the point to start from (an end, a centre, any point)" } else { "drag an arrow, or type how far it goes" });
+        self.note = String::from(if on { "click the point to start from (an end, a center, any point)" } else { "drag an arrow, or type how far it goes" });
     }
 
     /// where the shift starts, where it goes with the mouse as it stands, and what that point caught

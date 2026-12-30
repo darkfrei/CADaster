@@ -692,8 +692,8 @@ numbers.length.contact.sheet_app	1e-6	mm	kernel	crates/kernel/src/spline_face.rs
 numbers.length.contact.sheet_app	1e-6	mm	kernel	crates/kernel/src/spline_face.rs	218	ways	1e-6	scaled	let near = (3.0 * gap0).max((100.0 * gap0).min(0.01)).max(1e-6 * (patch.size[0] + patch.size[1])).min(tol.min(0.01));
 numbers.length.contact.sheet_app	1e-6	mm	app	crates/app/src/move_tool.rs	256	move_angle	1e-6	absolute	let side = if ball[2] < c[2] - 1e-6 { -1.0 } else { 1.0 };
 numbers.length.contact.sheet_app	1e-6	mm	app	crates/app/src/repeats.rs	1997	way_through	1e-6	absolute	match far > 1e-6 {
-numbers.length.contact.sheet_app	1e-6	mm	app	crates/app/src/addons/sheet/trim.rs	1435	bends_clear	1e-6	absolute	let hits = |xs: &[Prism], ys: &[Prism]| xs.iter().any(|x| ys.iter().any(|y| norm(sub(x.centre, y.centre)) - x.radius - y.radius < 1e-6 && prism_prism(x, y).0 < 1e-6));
-numbers.length.contact.sheet_app	1e-6	mm	app	crates/app/src/addons/sheet/trim.rs	1435	bends_clear	1e-6	absolute	let hits = |xs: &[Prism], ys: &[Prism]| xs.iter().any(|x| ys.iter().any(|y| norm(sub(x.centre, y.centre)) - x.radius - y.radius < 1e-6 && prism_prism(x, y).0 < 1e-6));
+numbers.length.contact.sheet_app	1e-6	mm	app	crates/app/src/addons/sheet/trim.rs	1435	bends_clear	1e-6	absolute	let hits = |xs: &[Prism], ys: &[Prism]| xs.iter().any(|x| ys.iter().any(|y| norm(sub(x.center, y.center)) - x.radius - y.radius < 1e-6 && prism_prism(x, y).0 < 1e-6));
+numbers.length.contact.sheet_app	1e-6	mm	app	crates/app/src/addons/sheet/trim.rs	1435	bends_clear	1e-6	absolute	let hits = |xs: &[Prism], ys: &[Prism]| xs.iter().any(|x| ys.iter().any(|y| norm(sub(x.center, y.center)) - x.radius - y.radius < 1e-6 && prism_prism(x, y).0 < 1e-6));
 numbers.length.contact.sheet_app	1e-6	mm	app	crates/app/src/addons/sheet/trim.rs	1564	both_lines	1e-6	absolute	if far.0 > 1e-6 {
 numbers.length.contact.sheet_app	1e-6	mm	app	crates/app/src/addons/sheet/unfold.rs	572	zones_of	1e-6	absolute	(if far < 1e-6 { 0.0 } else { far }) + 1e-3 * self.miss(z, middle, fr)
 numbers.length.contact.sheet_app	1e-6	mm	app	crates/app/src/addons/vase/mod.rs	929	of	1e-6	absolute	return if sin < 0.0 && dot(p) > self.low + 1e-6 { self.over } else { self.calm };
@@ -1391,7 +1391,7 @@ numbers.march.step.boolean_nearest	0.02	mm|factor	kernel	crates/kernel/src/boole
 numbers.march.step.boolean_nearest	0.02	mm|factor	kernel	crates/kernel/src/boolean_touch.rs	917	follow_until	0.02	scaled	let mut h = 0.02 * size;
 numbers.march.step.chamfer_beyond	1e-6	mm|factor	kernel	crates/kernel/src/chamfer_edges.rs	430	beyond	1e-6	scaled	if h < 1e-6 * rim.size {
 numbers.march.step.chamfer_joint	0.1	mm|factor	kernel	crates/kernel/src/chamfer_edges.rs	553	joint	0.1	scaled	let room = 2.0 * by.abs() + 0.1 * rim.size;
-numbers.march.step.chamfer_skin	0.2	mm|factor	kernel	crates/kernel/src/chamfer_edges.rs	1055	skin	0.2	scaled	Ok(Skin { room: Room::new(&rings, closed, beside), off: off.min(0.2 * rim.size), centres: Vec::new() })
+numbers.march.step.chamfer_skin	0.2	mm|factor	kernel	crates/kernel/src/chamfer_edges.rs	1055	skin	0.2	scaled	Ok(Skin { room: Room::new(&rings, closed, beside), off: off.min(0.2 * rim.size), centers: Vec::new() })
 numbers.march.step.chamfer_through	0.25	mm|factor	kernel	crates/kernel/src/chamfer_edges.rs	461	through	0.25	scaled	let most = if round { (0.25 * rim.size).min(0.25 * reach) } else { 0.5 * rim.size };
 numbers.march.step.chamfer_through	0.25	mm|factor	kernel	crates/kernel/src/chamfer_edges.rs	461	through	0.25	scaled	let most = if round { (0.25 * rim.size).min(0.25 * reach) } else { 0.5 * rim.size };
 numbers.march.step.chamfer_through	0.25	mm|factor	kernel	crates/kernel/src/chamfer_edges.rs	555	joint	0.25	scaled	beyond(rim, last, 0.25 * rim.size, &|_, p| Ok(len3(sub3(p.e, v)) > room))?;
@@ -1413,7 +1413,7 @@ numbers.march.step.fillet_follow_10	1.6	mm|factor	kernel	crates/kernel/src/fille
 numbers.march.step.fillet_follow_11	2	mm|factor	kernel	crates/kernel/src/fillet_general_path.rs	352	follow	2.0	scaled	if ring && s > 2.0 * h {
 numbers.march.step.fillet_follow_12	2000	mm|factor	kernel	crates/kernel/src/fillet_general.rs	377	follow	2000.0	absolute	most = most.min(0.25 / k).max(long / 2000.0);
 numbers.march.step.fillet_follow_2	0.2	mm|factor	kernel	crates/kernel/src/fillet_general_path.rs	363	follow	0.2	scaled	if rest < 0.2 * h && out.len() > 3 {
-numbers.march.step.fillet_follow_2	0.2	mm|factor	kernel	crates/kernel/src/fillet_general_room.rs	434	skin	0.2	scaled	Ok(Skin { room: Room::new(&rings, path.closed, beside), off: off.min(0.2 * path.pair.r), centres })
+numbers.march.step.fillet_follow_2	0.2	mm|factor	kernel	crates/kernel/src/fillet_general_room.rs	434	skin	0.2	scaled	Ok(Skin { room: Room::new(&rings, path.closed, beside), off: off.min(0.2 * path.pair.r), centers })
 numbers.march.step.fillet_follow_3	1e-6	mm|factor	kernel	crates/kernel/src/fillet_general_path.rs	345	follow	1e-6	scaled	if h < 1e-6 * self.r {
 numbers.march.step.fillet_follow_4	0.002	mm|factor	kernel	crates/kernel/src/fillet_general.rs	409	follow	2e-3	scaled	let near = len3(sub3(at, v)) <= 1.2 * len3(sub3(at, w.1)) + 2e-3 * r;
 numbers.march.step.fillet_follow_5	0.1	mm|factor	kernel	crates/kernel/src/fillet_general_path.rs	333	follow	0.1	scaled	let mut h = (0.1 * self.r).min(most);
@@ -1615,8 +1615,8 @@ numbers.mesh.heuristic.fillet_free	3	factor	kernel	crates/kernel/src/fillet_gene
 numbers.mesh.heuristic.fillet_free	3	factor	kernel	crates/kernel/src/fillet_general_room.rs	497	free_near	3.0	scaled	let near = r - 3.0 * chord - 1e-6;
 numbers.mesh.heuristic.fillet_free_near	2	factor	kernel	crates/kernel/src/fillet_clear.rs	175	rooms_free	2.0	scaled	let m = r.slack + if flat[f as usize] { GAP } else { GAP + 2.0 * chord };
 numbers.mesh.heuristic.fillet_free_near	2	factor	kernel	crates/kernel/src/fillet_clear.rs	305	rooms_free_near	2.0	scaled	let m = r.slack + if flat { GAP } else { GAP + 2.0 * chord.max(rough) };
-numbers.mesh.heuristic.fillet_free_near	2	factor	kernel	crates/kernel/src/fillet_general_room.rs	502	free_near	2.0	scaled	if sk.centres.iter().all(|c| on.level(*c).is_some_and(|l| l.0.abs() >= near + 2.0 * chord)) {
-numbers.mesh.heuristic.fillet_free_near	2	factor	kernel	crates/kernel/src/fillet_general_room.rs	506	free_near	2.0	scaled	if tight && fine.cover(*f).is_some_and(|s| sk.centres.iter().all(|c| s.clear_of_ball(*c, near + 2.0 * chord))) {
+numbers.mesh.heuristic.fillet_free_near	2	factor	kernel	crates/kernel/src/fillet_general_room.rs	502	free_near	2.0	scaled	if sk.centers.iter().all(|c| on.level(*c).is_some_and(|l| l.0.abs() >= near + 2.0 * chord)) {
+numbers.mesh.heuristic.fillet_free_near	2	factor	kernel	crates/kernel/src/fillet_general_room.rs	506	free_near	2.0	scaled	if tight && fine.cover(*f).is_some_and(|s| sk.centers.iter().all(|c| s.clear_of_ball(*c, near + 2.0 * chord))) {
 numbers.mesh.heuristic.fillet_free_near	2	factor	kernel	crates/kernel/src/fillet_ring.rs	334	round	2.0	scaled	room.slack = 2.0 * chord;
 numbers.mesh.heuristic.local_attempt	4	factor	kernel	crates/kernel/src/local.rs	702	attempt	4.0	scaled	let margin = 4.0 * chord + 1e-5;
 numbers.mesh.heuristic.local_attempt	4	factor	kernel	crates/kernel/src/local_out.rs	474	sound_near	4.0	scaled	let margin = 4.0 * chord + 1e-5;
@@ -2003,7 +2003,7 @@ numbers.relative.degenerate.chamfer	1e-9	1	kernel	crates/kernel/src/chamfer_edge
 numbers.relative.degenerate.chamfer	1e-9	1	kernel	crates/kernel/src/fillet_general_path.rs	30	solve3	1e-9	absolute	if det.abs() < 1e-9 {
 numbers.relative.degenerate.chamfer	1e-9	1	kernel	crates/kernel/src/spline_face.rs	428	check	1e-9	scaled	if !(l > 1e-9 * len(jet.u) * len(jet.v)) || l < 1e-10 * p.unit_area() {
 numbers.relative.degenerate.chamfer	1e-9	1	sketch	crates/sketch/src/newton.rs	232	line	1e-9	scaled	if g > 1e-9 * (1.0 + r.slope[0].abs()) {
-numbers.relative.degenerate.chamfer	1e-9	1	app	crates/app/src/drawing.rs	81	centre	1e-9	scaled	if det.abs() < 1e-9 * (1.0 + dist(a, b) * dist(a, c)) {
+numbers.relative.degenerate.chamfer	1e-9	1	app	crates/app/src/drawing.rs	81	center	1e-9	scaled	if det.abs() < 1e-9 * (1.0 + dist(a, b) * dist(a, c)) {
 numbers.relative.degenerate.chamfer	1e-9	1	app	crates/app/src/hole_panel.rs	310	hole_follow	1e-9	absolute	if det < 1e-9 {
 numbers.relative.degenerate.chamfer	1e-9	1	app	crates/app/src/addons/sheet/flange.rs	413	plan	1e-9	absolute	let k = if (last[1] - before[1]).abs() > 1e-9 { (last[0] - before[0]) / (last[1] - before[1]) } else { 0.0 };
 numbers.relative.degenerate.fillet	1e-20	1	kernel	crates/kernel/src/fillet_general_path.rs	154	bend	1e-20	scaled	if !(det > 1e-20 * e * g) {

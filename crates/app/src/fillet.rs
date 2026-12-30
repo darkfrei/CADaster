@@ -759,7 +759,7 @@ impl EdgeRow {
         // a hair under 0 is 0, not -0
         let p = |v: V3| v.map(|x| short(if x.abs() < num!(output.rounding.model_mm) { 0.0 } else { x })).join(" ");
         let place = match self.round {
-            Some((c, r)) if self.kind == "circle" => format!("centre {}, radius {}", p(c), short(r)),
+            Some((c, r)) if self.kind == "circle" => format!("center {}, radius {}", p(c), short(r)),
             Some((_, r)) => format!("radius {}, from {} to {}", short(r), p(self.ends[0]), p(self.ends[1])),
             None => format!("from {} to {}", p(self.ends[0]), p(self.ends[1])),
         };

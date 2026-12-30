@@ -1,7 +1,7 @@
 # The general fillet: design note (2026-12-22, round 3: 2026-12-23; src/fillet_general*.rs, fillet_chain.rs, fillet_all.rs)
 
 Task: round the edge between ANY two surfaces with a ball of radius r. Method: docs/spec-fillets.md
-(offset both faces by r, their meet is the path of the ball's centre, the ball sweeps the new face).
+(offset both faces by r, their meet is the path of the ball's center, the ball sweeps the new face).
 Clean room: textbook mathematics only.
 
 ## 1. Offsets, without ever building them
@@ -21,7 +21,7 @@ Folds: with k a main curvature of the surface (counted so that a ball lying in a
 offset is stretched by 1 + d k. At 1 + d k <= 0 it folds: the ball is larger than the hollow. That
 number is looked at at every touch point.
 
-## 2. The path of the centre
+## 2. The path of the center
 Points with distance d1 from the first and d2 from the second surface (d = -r inside the material
 at an outer edge, +r outside at an inner one). Direction: n1 x n2.
 Closed forms: a LINE for plane/plane, plane/cylinder along the plane, cylinder/cylinder with parallel axes;
@@ -36,7 +36,7 @@ halved when a direction or a normal turns by more than 0.06 rad. A closed path e
 an open one goes on until the whole section is behind the end face.
 
 ## 3. The fillet surface
-A canal surface: in the plane square to the path it is an arc of radius r about the centre c from foot
+A canal surface: in the plane square to the path it is an arc of radius r about the center c from foot
 p1 to foot p2. Across, that arc is EXACT as a rational quadratic: p1, m, p2 with weights 1, w, 1, where
 w = cos(half the arc angle), m = c + (a1 + a2) r / (1 + a1.a2), a = unit directions to the feet. Along the
 path the four curves p1, w m, w, p2 are fitted. So the face is one rational spline surface,
@@ -49,7 +49,7 @@ Edges: `Edge::Spline` (touch curves and slanted ends), `Edge::Arc` (seam, square
 ## 4. Tolerance and the real error
 `tolerance` (mm; GENERAL_TOLERANCE = 1e-6, never more than radius / 1000) is the largest distance allowed
 between the fitted face and the true canal surface, measured, not estimated: between the points used by the
-fit the true centre nearest to the fitted section is found again by Newton, and compared are | distance
+fit the true center nearest to the fitted section is found again by Newton, and compared are | distance
 to it - r | over the arc, the distance of the touch curves from their faces, and the angle between the
 normals of the fillet and of the face along the touch curves (at most 0.05 degrees; found: under
 0.0004 at the default). Where it is too large the piece is halved (at most 400 pieces, else FilletTolerance).
@@ -72,7 +72,7 @@ own curve (a line, a conic; warning FlatEnd); a spline ends at its vertex (Neigh
 
 ## 6. Proof
 The room between old edge and fillet is integrated on its own, from the true surfaces, in the
-sections square to the path (the area element at distance q from the centre is stretched by
+sections square to the path (the area element at distance q from the center is stretched by
 1 - q (direction . curvature of the path)). Old volume +- room must be the new volume, within
 the error of the integral + 1e-6 of the room + (measured error of the fit) x (area of the fillet) + slits.
 - The integral goes from node to node of the path (its cubics are smooth only between them) and, across,
@@ -118,7 +118,7 @@ Closed forms, none of which knows the path or the splines:
 | NeighbourTooShort | an edge beside the end is used up |
 | FilletTolerance | more than 400 pieces |
 | FilletBlocked | another face stands in the room |
-| FilletUnproven | made, but a proof did not hold: a fault of the code or of the file, to be looked at. Known: a knife edge (under about 20 degrees) on a hollow or bulging face, where the centre does not see the whole room |
+| FilletUnproven | made, but a proof did not hold: a fault of the code or of the file, to be looked at. Known: a knife edge (under about 20 degrees) on a hollow or bulging face, where the center does not see the whole room |
 
 ## 9. What the kernel's splines could not carry
 One surface with a break inside in its direction is fine, but a fillet whose path has corners (a face with a kink)
@@ -193,7 +193,7 @@ Terms: edges e1, e2, e3 in one vertex between faces F (e1, e2), G1 (e1, e3), G2 
 3. THREE EQUAL, all of one kind: one ball touches all three faces (Newton on three distances). It is the joint of all
    three fillets: each path is cut off at it with a square end (as at a joint). New: a station of three links; a sphere face with
    three arcs; the old vertex goes to the touch point in the face of the lowest edge's first side, two new ones. The room of the corner
-   is seen whole from the centre: the integral of (q^3 - r^3) / 3 over the solid angle between the three arcs, over the three
+   is seen whole from the center: the integral of (q^3 - r^3) / 3 over the solid angle between the three arcs, over the three
    faces; closed form for a box corner: r^3 (1 - pi / 6). Any angles, also curved faces.
 4. TWO OF THREE, equal radii, the third edge stays sharp: the two swept faces meet in a mitre that runs from the
    point where their touch lines cross (in F) to the third edge. In a square corner, or whenever both reach e3 at the same height, it
@@ -201,7 +201,7 @@ Terms: edges e1, e2, e3 in one vertex between faces F (e1, e2), G1 (e1, e3), G2 
    run on through e3 into the other face: refuse at first.
 5. DIFFERENT RADII on e2 and e3 (10, 20, 30): the largest first, then a ball that CHANGES its size along the arc of the first fillet,
    from r2 to r3. New mathematics, and all of it: the path of points at distance r(s) from both faces; the sections lie on
-   the characteristic circle, moved from the centre by -r r' and with the radius r sqrt(1 - r'^2), not in the plane square to the path; the
+   the characteristic circle, moved from the center by -r r' and with the radius r sqrt(1 - r'^2), not in the plane square to the path; the
    room integral in those sections; a law r(s) with r' = 0 at both ends (so that the faces on both sides are met smoothly),
    for example r2 + (r3 - r2)(3 x^2 - 2 x^3) (smooth in the tangent; the curvature jumps as at every fillet anyway). The fit (rational quadratic
    across, degree 5 along) stays as it is. Then the table of rows is: sort by radius, largest first; each next edge takes the arcs
@@ -216,7 +216,7 @@ See docs/fillet-ladder.md, second part.
 ## 12. Chamfers by the same road (2026-12-23, src/chamfer_edges.rs)
 
 ### 12.1 What is measured
-A chamfer has no ball, so there is no path of a centre and no offset: the path is the edge itself, the points at the distance 0 from both
+A chamfer has no ball, so there is no path of a center and no offset: the path is the edge itself, the points at the distance 0 from both
 faces (`Pair::meet` with d = 0). In the plane square to the edge a leg is measured off ALONG each face (its section curve there, by arc
 length); the chamfer is what the straight line between the ends of the legs sweeps. On flat faces, cylinders and cones about
 the edge's axis the legs are straight. On a ball or a torus the leg is an arc, longer than its chord: 1 mm on a ball of

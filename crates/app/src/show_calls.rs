@@ -8,12 +8,16 @@ use std::collections::VecDeque;
 
 #[path = "show_turn.rs"]
 mod turn;
+#[path = "show_already.rs"]
+pub(super) mod already;
 
 /// the calls there are
 const CALLS: &[&str] = &["tab", "press", "move", "click", "hold", "release", "drag", "wheel", "type", "key", "wait", "say", "pace", "code", "turn", "window", "expect_refusal"];
 
 /// one small thing of a call
 pub(crate) enum Act {
+    /// is what the acts behind this one ask for there already (show_already.rs): then so many of them are left out
+    Asks(Place, Option<String>, usize),
     /// find the place (the screen may have changed since the call), then glide there and do what follows
     Go(Target),
     Glide { from: [f64; 2], to: [f64; 2], long: f64 },
@@ -202,7 +206,8 @@ pub(super) fn acts(app: &App, name: &str, a: &Value) -> Result<VecDeque<Act>, St
                 Value::Table(t) => word(&field(t, "name")),
                 _ => None,
             });
-            v.push(Act::Go(Target::Click(Place::Tab(tab.ok_or_else(|| need("ui:tab(\"Modeling\")"))?), "left", false)));
+            let at = Place::Tab(tab.ok_or_else(|| need("ui:tab(\"Modeling\")"))?);
+            v.extend([Act::Asks(at.clone(), None, 1), Act::Go(Target::Click(at, "left", false))]);
         }
         "press" => {
             let usage = || need("ui:press(\"Rectangle\"), ui:press(\"Modeling | Draw | Rectangle\") or ui:press{button = \"Remove\", line = \"Hole\"}");
@@ -219,10 +224,18 @@ pub(super) fn acts(app: &App, name: &str, a: &Value) -> Result<VecDeque<Act>, St
             let button = mouse(a)?;
             match (at, line) {
                 (Place::Button { tab, group, label }, Some(line)) => {
+                    if button == "left" {
+                        v.push(Act::Asks(Place::Button { tab: tab.clone(), group: group.clone(), label: label.clone() }, Some(line.clone()), 2));
+                    }
                     v.push(Act::Go(Target::Click(Place::Arrow { tab, group, label }, button, false)));
                     v.push(Act::Go(Target::Click(Place::Line(line), "left", false)));
                 }
-                (at, _) => v.push(Act::Go(Target::Click(at, button, false))),
+                (at, _) => {
+                    if button == "left" {
+                        v.push(Act::Asks(at.clone(), None, 1));
+                    }
+                    v.push(Act::Go(Target::Click(at, button, false)));
+                }
             }
         }
         "move" => v.push(Act::Go(Target::Stay(place(a)?.ok_or_else(|| need("ui:move{at = {0, 0}}, {button = ...}, {field = ...}, {row = ...}, {point = {x, y, z}}"))?))),
@@ -232,6 +245,9 @@ pub(super) fn acts(app: &App, name: &str, a: &Value) -> Result<VecDeque<Act>, St
             match place(a)? {
                 Some(at) => {
                     let sketch = matches!(at, Place::Sketch(..));
+                    if matches!(at, Place::Tab(_) | Place::Button { .. }) && button == "left" && !double && keys == (false, false) {
+                        v.push(Act::Asks(at.clone(), None, 3));
+                    }
                     v.push(Act::Hold(sketch));
                     v.push(Act::Go(Target::Click(at, button, double)));
                     v.push(Act::Hold(false));
@@ -487,10 +503,27 @@ fn one(show: &mut Show, app: &mut App, passed: f64) -> Result<bool, String> {
                 }
             }
         }
+        // (a step that is to be refused is made as it is written)
+        Act::Asks(place, line, acts) => {
+            if !show.testing && already::already(app, &place, line.as_deref()) {
+                show.acts.drain(..acts.min(show.acts.len()));
+                let named = match &place {
+                    Place::Tab(t) => format!("the tab {t}"),
+                    Place::Button { label, .. } => line.map_or_else(|| label.clone(), |l| format!("{label} > {l}")),
+                    _ => String::new(),
+                };
+                show.skipped(&named);
+            }
+        }
         Act::There(q) => there(app, q, cx, cy)?,
         Act::Straight => {
             if app.mode != crate::app::Mode::Sketch {
                 return Err(String::from("ui:turn{straight = true}: no sketch is open"));
+            }
+            if !show.testing && already::straight(app) {
+                show.acts.pop_front();
+                show.skipped("the view straight at the sketch");
+                return Ok(true);
             }
             let (f, was) = (app.sketch_frame(), app.view.clone());
             app.view.look_at(&f);

@@ -363,7 +363,7 @@ extrude height 180 radius_at 0 33 70 45 180 30 twist_at 0 0 90 60 180 0
 
 ### C. Round vase with 8 helical ribs
 
-Circle radius 42, ribs of radius 4 centred on it. Largest radius 46. `A = 5746.895785`, `P = 303.449308`.
+Circle radius 42, ribs of radius 4 centered on it. Largest radius 46. `A = 5746.895785`, `P = 303.449308`.
 
 ```
 up axis z

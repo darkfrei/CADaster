@@ -7,7 +7,7 @@ Tags: [fetched] = I opened the page and saw the statement; [snippet] = only a se
 ### A1. Creo Elements/Direct Modeling (CED)
 
 **Workplanes**
-- A workplane is created with a dialog: name, model name, owner; the position method is chosen in a step that links to "Position a workplane". Examples given: relative to part or current WP, on a face, parallel to the active WP at part centre. "Next" creates another WP stacked on the last. [fetched] https://support.ptc.com/help/creo/ced_modeling/r20.4.0.0/en/ced_modeling/OSDM_Main/Workplanes_Create.html
+- A workplane is created with a dialog: name, model name, owner; the position method is chosen in a step that links to "Position a workplane". Examples given: relative to part or current WP, on a face, parallel to the active WP at part center. "Next" creates another WP stacked on the last. [fetched] https://support.ptc.com/help/creo/ced_modeling/r20.4.0.0/en/ced_modeling/OSDM_Main/Workplanes_Create.html
 - Position Wp methods: Dyn Pos (3D CoPilot), Par to Face (face point = WP origin 0,0), Par to WP, Two Points, Pt Dir, On Axis (align U/V/W axis with a face), Other (World Origin, Norm to WP, Pt Pt Pt, On Clipping Plane). There is no explicit "offset" method; a relative Length option moves the WP by a distance. [fetched] https://support.ptc.com/help/creo/ced_modeling/r20.4.0.0/en/ced_modeling/OSDM_Main/Workplanes_Position.html
 - Workplane sets and workplanes are nodes in the structure browser, next to assemblies, parts, containers, features. [fetched] https://support.ptc.com/help/creo/ced_modeling/r20.2.0.0/en/ced_modeling/OSDM_Main/StructureBrowser_Overview.html
 

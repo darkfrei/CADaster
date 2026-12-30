@@ -549,7 +549,7 @@ impl App {
         }
         let Some(f) = self.filling() else { return vec![] };
         let (x, y) = panels::corner(self);
-        let mut all = crate::named::tabs(x, y + TABS_AT, &self.form_tabs());
+        let mut all = crate::named::tabs(x, y + TABS_AT, &self.form_tabs(), Some(f.mode));
         all.extend(f.tool.modes[f.mode].fields.iter().enumerate().map(|(k, d)| Named::new(crate::named::Kind::Field, d.label, self.form_box(k))));
         all
     }

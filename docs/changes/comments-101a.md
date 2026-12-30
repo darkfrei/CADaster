@@ -3,7 +3,7 @@
 ## Changes
 ### Added
 - Move from point to point. Move with pieces of a sketch picked has the button "2 points: from, to": click the point to start from, then the
-  point it arrives at (ends, centres, middles, helper lines are caught). A line shows the way. Also in the menu of a right click.
+  point it arrives at (ends, centers, middles, helper lines are caught). A line shows the way. Also in the menu of a right click.
   By command: `movepiece line 2 from 40 30 to 80 50`.
 - Mirror in a sketch, without a link. Pick lines, arcs, circles, helper lines, press Mirror, click a straight line or a helper line: mirrored
   copies are made and picked. The originals stay, nothing ties a copy to its original. Half an outline and its mirror image are one outline.
@@ -11,12 +11,12 @@
 - A parallel helper line at a typed distance: Parallel, click the line, type the distance, Enter. It goes to the side the mouse is on.
 - A line that is picked before Parallel, Square or At angle is the line the helper line refers to.
 - Endless helper lines, and so the two lines through the origin of a sketch, are handled like any other piece: a click, a frame from right to
-  left or Ctrl + click picks them, Delete and the menu of a right click delete them, a drag moves them sideways (they catch ends and centres on
+  left or Ctrl + click picks them, Delete and the menu of a right click delete them, a drag moves them sideways (they catch ends and centers on
   their way), Move moves them, a typed number and Enter shifts the picked one sideways by that much.
 - A helper line is turned about a clicked point: right click > Turn about a point; then a click, a drag, or typed degrees.
 ### Changed
 - Helper lines keep their numbers for good, as lines and circles do: a deleted one leaves its number empty. Older files open as they were.
-- What lights up shows what it is: a helper, auxiliary or centre line keeps its dashes and has colours of its own, under the mouse and when
+- What lights up shows what it is: a helper, auxiliary or center line keeps its dashes and has colours of its own, under the mouse and when
   picked; a real line and a real circle light up solid; a corner is a hollow square (filled when picked), a set size gets a frame.
 - A typed number pulls only while a pull is on (Extrude, Revolve, Sheet ...) or while the arrow of a face was taken. With Select, a drawing tool
   or a helper tool on, a number that no field takes is not collected; the line at the bottom says what takes numbers. So a number typed on a
@@ -45,10 +45,10 @@ goes one step back. A typed number is the typed way again.
 straight line of the sketch or a helper line. Under the mouse the copies are shown before the click. Or press Mirror first, click the pieces,
 press Enter, click the line. A piece that lies on the mirror line in such a way that its image is the piece itself is not drawn twice.
 
-**A line that touches a circle.** Draw a helper line through the centre at the angle wanted (At angle), then Parallel: click that line, type
+**A line that touches a circle.** Draw a helper line through the center at the angle wanted (At angle), then Parallel: click that line, type
 the radius, keep the mouse on the side where the line shall touch, Enter.
 
-**What the mouse catches.** In this order: a point of the sketch (end, origin, centre, middle, quarter, crossing; the nearest to the mouse), a
+**What the mouse catches.** In this order: a point of the sketch (end, origin, center, middle, quarter, crossing; the nearest to the mouse), a
 line, circle or helper line under the mouse, a corner of a body, the ways held level, upright or tangent, whole millimetres. Hold Shift to
 catch nothing. A number typed in a field is taken as it is, and what is not typed follows the mouse as it stands.
 

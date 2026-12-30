@@ -531,7 +531,7 @@ impl Step {
     /// sets or clears the auxiliary flag of lines or circles (what: "line" or "circle");
     /// the numbers are those of the drawing order
     fn word_of(&self, state: u8) -> &'static str {
-        if state == 2 { "a centre line" } else { "auxiliary" }
+        if state == 2 { "a center line" } else { "auxiliary" }
     }
 
     fn set_aux(&mut self, what: &str, spec: &str, state: u8) -> Result<String, String> {
@@ -567,7 +567,7 @@ impl Step {
         // the regions are bounded by real things only: they change with the state
         self.refresh_regions()?;
         let names: Vec<String> = list.iter().map(|i| i.to_string()).collect();
-        Ok(format!("{what}{} {} {} {}", if list.len() > 1 { "s" } else { "" }, names.join(", "), if list.len() > 1 { "are" } else { "is" }, match state { 0 => "real again", 1 => "auxiliary now: drawn with short dashes, never part of an outline", _ => "a centre line now: drawn dash-dot, never part of an outline" }))
+        Ok(format!("{what}{} {} {} {}", if list.len() > 1 { "s" } else { "" }, names.join(", "), if list.len() > 1 { "are" } else { "is" }, match state { 0 => "real again", 1 => "auxiliary now: drawn with short dashes, never part of an outline", _ => "a center line now: drawn dash-dot, never part of an outline" }))
     }
 
     // a closed chain of lines; a line along an axis stays along it
@@ -594,7 +594,7 @@ impl Step {
         let count = p.len() - (!closed) as usize;
         self.closed.push(if closed { Closed::Path(ids) } else { Closed::Open(ids) });
         let first = self.lines.len() - count;
-        let kind = if self.next_aux == 2 { "centre" } else { "auxiliary" };
+        let kind = if self.next_aux == 2 { "center" } else { "auxiliary" };
         let arcs: Vec<String> = (first..self.lines.len()).filter(|&i| self.bulge[i] != 0.0).map(|i| i.to_string()).collect();
         if !arcs.is_empty() {
             let what = match (self.next_aux != 0, closed) {
@@ -677,7 +677,7 @@ impl Step {
                 self.aux_circles.push(self.next_aux);
                 self.dia_rule.push(None);
                 self.closed.push(Closed::Circle(self.circles.len() - 1));
-                format!("{}circle {}", match self.next_aux { 0 => "", 1 => "auxiliary ", _ => "centre " }, self.circles.len() - 1)
+                format!("{}circle {}", match self.next_aux { 0 => "", 1 => "auxiliary ", _ => "center " }, self.circles.len() - 1)
             }
             "aux" => {
                 need(4)?;
@@ -1657,7 +1657,7 @@ impl Doc {
         let s = self.step();
         let nums = |v: &[u8], k: u8| v.iter().enumerate().filter(|(_, a)| **a == k).map(|(i, _)| i.to_string()).collect::<Vec<_>>().join(",");
         let mut parts = vec![];
-        for (k, kind) in [(1u8, "auxiliary"), (2, "centre")] {
+        for (k, kind) in [(1u8, "auxiliary"), (2, "center")] {
             if s.aux_lines.contains(&k) {
                 parts.push(format!("{kind} lines {}", nums(&s.aux_lines, k)));
             }
@@ -2662,7 +2662,7 @@ impl Doc {
                     Some("on") => 1,
                     Some("off") => 0,
                     Some("centre") => 2,
-                    _ => return Err(format!("{name}: the numbers, then on, off or centre")),
+                    _ => return Err(format!("{name}: the numbers, then on, off or center")),
                 };
                 let said = self.step_mut().set_aux(&name[3..], &args[..args.len() - 1].join(" "), state)?;
                 if self.steps.iter().any(|s| s.height.is_some()) {

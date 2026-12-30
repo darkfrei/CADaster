@@ -23,7 +23,7 @@ Notation used in the ideas:
 - `SS` = the thin sheet slab (a sheet seen from above in the same oblique view): top `[(3,16),(8,11),(20,11),(15,16)] closed`; front edge `[(3,16),(3,18),(15,18),(15,16)]`; right `[(20,11),(20,13),(15,18)]`.
 - `FP` = the floor plane (a sketch plane lying flat, same oblique view): `[(3,18),(15,18),(20,13),(8,13)] closed`.
 - `DL(path, g)` = a DOUBLE LINE: the path drawn twice, the second copy shifted `g` units (normal g = 3) to the inside. It is the picture of a sheet seen from its edge.
-- `node` = a corner point of a sketch: a 3 x 3 square closed, centred on the point.
+- `node` = a corner point of a sketch: a 3 x 3 square closed, centered on the point.
 - `AH(tip, direction)` = arrow head: two strokes of length 2.5 units at 45 degrees to the shaft, meeting in the tip.
 - Badges: see 1.4.
 
@@ -33,14 +33,14 @@ Derived from the 24 icons in `icons-today.rs`. Where they already agree I keep t
 
 ### 1.1 Box, margin, weight
 - Live area 3..21 on both axes (margin 3). Allowed overshoot to 2 and 22 only for arrow tips, the long axis of a revolve/section, and badges. Never touch 0 or 24.
-- Centre of the box is (12,12). A symmetric icon is symmetric around x = 12 or y = 12 (or both).
+- Center of the box is (12,12). A symmetric icon is symmetric around x = 12 or y = 12 (or both).
 - Visual weight: about one third of the live area is ink. If an icon looks empty, add the one idea that is missing, not decoration. If it has more than 8 strokes, remove detail.
 - Spacing: two parallel strokes must be at least 3 units apart (2 px at 24, still 2 px at the 16 px tree size). Features smaller than 2 units do not exist. Only exception: the thin sheet (DL gap 3 is the minimum, never 2).
 - No stroke may end exactly on another stroke from a different object in a way that looks like a join unless it IS a join. Gaps between separate objects: at least 2 units.
 
 ### 1.2 Curves and circles
 - A circle of radius r is a regular polygon: 12 segments for r up to 8, 16 for larger (the existing `circle` is the 12-gon of radius 8 around (12,12)). Small circles (holes, radius 2 to 3) use 8 segments. Arcs use the same angular step (30 degrees for 12-gon style, 22.5 for 16).
-- A circle that means "a circle tool or a round hole" has the centre cross (arms 1 unit, as today). A circle that is part of a larger picture (a hole in a plate) has NO centre cross.
+- A circle that means "a circle tool or a round hole" has the center cross (arms 1 unit, as today). A circle that is part of a larger picture (a hole in a plate) has NO center cross.
 - Fillets (rounded corners) have radius 3 and are 3 segments.
 
 ### 1.3 Projection of the solid ("the family cube")
@@ -52,17 +52,17 @@ Derived from the 24 icons in `icons-today.rs`. Where they already agree I keep t
 
 ### 1.4 Badges: small marks in a fixed corner
 A badge is a tiny mark that changes the meaning of the main picture. It sits in a 5 x 5 square. The main picture is then drawn smaller (scale 0.8, kept in the lower left 3..18 x 6..21) so that nothing touches the badge. A picture never carries more than ONE badge.
-- Top right, centre (19,5): the OPERATION on the body.
+- Top right, center (19,5): the OPERATION on the body.
   - add / plus: `[(16.5,5),(21.5,5)]`, `[(19,2.5),(19,7.5)]`.
   - cut / minus / remove: `[(16.5,5),(21.5,5)]` only.
   - new: a 6-ray asterisk of three strokes: `[(19,2),(19,8)]`, `[(16.4,3.5),(21.6,6.5)]`, `[(16.4,6.5),(21.6,3.5)]`.
   - common / both: a tiny closed diamond `[(19,2.5),(21.5,5),(19,7.5),(16.5,5)] closed`.
-- Bottom right, centre (19,19): the STATE or QUALIFIER.
+- Bottom right, center (19,19): the STATE or QUALIFIER.
   - off / hidden / disabled: a single slash across the main picture, `[(4,20),(20,4)]` drawn LAST (it crosses the picture; the picture must therefore be simple), or, for small pictures, the small slash `[(16,22),(22,16)]` over the badge square. Pick the big slash for eye/visibility, the small one for everything else.
   - several / pattern: three short ticks stacked `[(16.5,17),(21.5,17)]`, `[(16.5,19.5),(21.5,19.5)]`, `[(16.5,22),(21.5,22)]`.
   - warning: a small triangle `[(19,16.5),(22,22),(16,22)] closed` with no mark inside (too small), only used for the warning icon itself, not as a badge on others.
   - lock / fixed: a small closed square 4 x 4 with a short stroke on top, `[(17,20),(21,20),(21,23),(17,23)] closed` + `[(18,20),(18,18.5),(20,18.5),(20,20)]`.
-- Top left, centre (5,5): the DIRECTION: a small arrow head (AH) pointing the way the thing moves. Used rarely.
+- Top left, center (5,5): the DIRECTION: a small arrow head (AH) pointing the way the thing moves. Used rarely.
 - Bottom left is never used by a badge (it is the base of the main picture).
 - A badge is never larger than 5 units. At 16 px a badge is 3 px: it must still read as "a plus" or "a minus"; if it cannot, the tree uses the dedicated icon rather than the badge.
 
@@ -79,10 +79,10 @@ A badge is a tiny mark that changes the meaning of the main picture. It sits in 
 
 ### 1.7 Sketch versus plane versus body
 - SKETCH = flat (no depth) outline drawn with node squares on its corner points and, optionally, the corner of a coordinate frame (an L of two strokes at the lower left, as today `sketch`, but see 1.9: the pencil is NOT part of the sketch object; it is the badge of "edit/new").
-- PLANE = the floor parallelogram FP, no ink inside, optionally a small cross at its centre. A plane never has nodes.
+- PLANE = the floor parallelogram FP, no ink inside, optionally a small cross at its center. A plane never has nodes.
 - BODY = K family, with ink only on edges.
 - A cylinder in the family view: ellipse at the top (8-segment half-flat ellipse width 12, height 4) and two vertical sides, a half ellipse at the bottom; 4 strokes. Example: `[(5,7),(5,17)]`, `[(17,7),(17,17)]`, top ellipse closed, bottom half ellipse.
-- Hole in a face: a circle (or ellipse in the oblique top face) with no centre cross.
+- Hole in a face: a circle (or ellipse in the oblique top face) with no center cross.
 
 ### 1.8 Lit, hidden and disabled states (no colour!)
 The program shows a lit button by changing the background (the icon is drawn white on it). So no icon may rely on a colour. Disabled is drawn by the program in a dim colour. Therefore every icon must be a fully readable outline by itself.
@@ -95,7 +95,7 @@ The program shows a lit button by changing the background (the icon is drawn whi
 5. Reuse: one icon serves several meanings: `grid` is Grid, Theme, To XZ, Material; `hex` is Polygon, Standard, Settings, Holes; `cube` is Part, Common, Corner, Insert, From block; `chamfer` is Cut, Sinks, Chamfers; `front` is To XY and Look at; `section` is To YZ and Section; `save` is Save as, Save part, Save STEP, Save STL; `sketch` is Open; `angle` is Flange L and Flange Z; `perp` is Mirror; `assembly` is Fuse; `rect` is Fit and Sheet; `clear` is New project. These 14 reuses are the main reason for this catalog. Every ribbon id below gets its own picture.
 6. `measure` has a rectangle on top that means nothing (a dimension line with a box); `line` has square end nodes of size 4 but `circle` and `rect` have no nodes: nodes mark "sketch object being drawn", fine for `line`, but be consistent: node = 3 x 3 (today 4 x 4).
 7. `sketch` shows a pencil and an L frame: it is the icon of the verb "sketch" but is also used for "Open" and the tree row. Split: `tree.sketch_free` (flat outline with nodes) and `sketch.new` (outline + pencil/star badge).
-8. `circle` has a centre cross, `hex` has none; `hex` today stands for nuts and settings. Rule 1.2.
+8. `circle` has a center cross, `hex` has none; `hex` today stands for nuts and settings. Rule 1.2.
 9. `clear` is a plain X (it is also New project): an X is the universal "close / cancel / clear"; give New project a page with a star.
 10. `undo` is an arc with one head; there is no `redo`. Draw redo as the exact mirror (x -> 24 - x), the only place where mirroring is the design.
 
@@ -161,9 +161,9 @@ Pick: A; the owner already knows it and it shows "several bodies together" at on
 ### tree.part - EXISTS(cube, WEAK)
 Meaning: a part, a solid body.
 - A: K as is.
-- B: K with a round hole on the front face: K plus an 8-gon circle radius 3 at (9.5,14.5) with no centre cross. 4 strokes.
+- B: K with a round hole on the front face: K plus an 8-gon circle radius 3 at (9.5,14.5) with no center cross. 4 strokes.
 - C: an L-shaped extrusion in the family view: front `[(4,8),(10,8),(10,14),(16,14),(16,20),(4,20)] closed`; tops `[(4,8),(8,4),(14,4),(10,8)]`, `[(10,14),(14,10),(20,10),(16,14)]`; side `[(14,4),(14,10)]`, `[(20,10),(20,16),(16,20)]`. 5 strokes.
-- D: a shaft/cylinder per 1.7: top ellipse closed (centre (12,7), rx 7, ry 3), sides `[(5,7),(5,17)]`, `[(19,7),(19,17)]`, bottom half ellipse. 4 strokes.
+- D: a shaft/cylinder per 1.7: top ellipse closed (center (12,7), rx 7, ry 3), sides `[(5,7),(5,17)]`, `[(19,7),(19,17)]`, bottom half ellipse. 4 strokes.
 - E: K with two short shine strokes on the front face `[(6,12),(9,12)]` and `[(6,15),(6,18)]` hinting at a solid face. 5 strokes.
 Pick: A; it must be the neutral solid that every other solid icon is built from.
 
@@ -191,7 +191,7 @@ Meaning: a part of a library of stock (a profile, a bar): it may be sawn and cut
 ### tree.sketch_free - EXISTS(sketch, WEAK)
 Meaning: a free sketch row (a part without a body: only outlines, `newsketch`).
 - A: a flat closed four-corner outline `[(4,17),(7,6),(18,5),(20,17)] closed` with a node on each corner. 5 strokes.
-- B: the L frame and a circle: `[(3,3),(3,21),(21,21)]` and a 12-gon circle radius 5 at (12,12) with no centre cross, and a node at the centre. 3 strokes.
+- B: the L frame and a circle: `[(3,3),(3,21),(21,21)]` and a 12-gon circle radius 5 at (12,12) with no center cross, and a node at the center. 3 strokes.
 - C: four corner brackets of a rectangle, each 4 units long, with a node in each corner (a "dotted" outline). 8 strokes (use for ribbon size only).
 - D: two overlapping outlines: a circle radius 6 at (9,12) and a rectangle (12,6)-(20,18). 2 strokes.
 - E: an open chain `[(3,18),(8,8),(14,16),(21,6)]` with a node at each point (a profile).
@@ -200,17 +200,17 @@ Pick: A; flat + nodes is the rule for "sketch" (1.7).
 ### tree.sketch_in_part - MISSING
 Meaning: a sketch that belongs to a part (the sketches of a part in order; `eye sketch n`).
 - A: SL with a small parallelogram drawn inside its top face: SL plus `[(7,12.5),(12,12.5),(15,10),(10,10)] closed`. 4 strokes.
-- B: K with a circle of radius 3 on its front face (as tree.part B) and a node at the circle's centre.
+- B: K with a circle of radius 3 on its front face (as tree.part B) and a node at the circle's center.
 - C: K with a node (3 x 3 square) on each of the four corners of its FRONT face: "the front face is the sketch". 7 strokes.
 - D: two flat outlines offset by (4,-4): (3,12)-(14,20) closed and (8,5)-(19,13) closed (the second one drawn only where it is not covered). Several sketches in order.
-- E: FP with a circle (an ellipse of 8 segments, rx 3.5, ry 1.5) and a node at its centre.
+- E: FP with a circle (an ellipse of 8 segments, rx 3.5, ry 1.5) and a node at its center.
 Pick: C; one look says "a body whose face is a sketch".
 
 ### tree.plane - MISSING (text mark `[=]` today)
 Meaning: a plane row, sketches and new parts are put on it.
 - A: FP only.
 - B: FP with its normal: FP plus `[(12,16),(12,4)]` and AH at (12,4).
-- C: the existing `front` square (4,4)-(20,20) with a centre plus: the plane seen square on.
+- C: the existing `front` square (4,4)-(20,20) with a center plus: the plane seen square on.
 - D: two planes meeting: FP and an upright `[(8,13),(8,3),(20,3),(20,13)]` sharing the back edge.
 - E: FP with a window grid: FP plus `[(9,18),(14,13)]` and `[(5.5,15.5),(17.5,15.5)]`.
 Pick: A; the quietest, and it cannot be confused with a sketch (no nodes) or a body.
@@ -260,7 +260,7 @@ Meaning: a part fixed on a mark of another (`fix`, a bolt on a hole).
 - A: a pushpin: head `[(8,3),(16,3),(15,9),(9,9)] closed`, bar `[(6,9),(18,9)]`, needle `[(12,9),(12,21)]`.
 - B: a padlock: body `[(5,11),(19,11),(19,21),(5,21)] closed`, shackle `[(8,11),(8,7),(10,4),(14,4),(16,7),(16,11)]`.
 - C: a bolt on a mark: the mark is a circle radius 3 with a cross at (12,18), the bolt (head `[(9,3),(15,3),(15,6),(9,6)] closed`, shank `[(10.5,6),(10.5,14)]`, `[(13.5,6),(13.5,14)]`) points at it.
-- D: a point with a lock badge: circle radius 3 at (10,12) with centre cross plus the lock badge (1.4) at the bottom right.
+- D: a point with a lock badge: circle radius 3 at (10,12) with center cross plus the lock badge (1.4) at the bottom right.
 Pick: A; "pinned there" matches the meaning, a padlock suggests "read only".
 
 ### tree.joined - MISSING
@@ -275,7 +275,7 @@ Pick: A for the tree; C for the ribbon button (it shows the "axis through two ma
 Meaning: a negative body (the hole of a bolt, a tool): it removes material where it stands.
 - A: K drawn with broken edges (dashes 3/2) and a minus badge.
 - B: a cylinder (1.7) with a minus badge.
-- C: a SL slab with a round hole whose inner wall is visible: SL plus an ellipse (centre (11.5,11.5), rx 4, ry 1.5) and `[(7.5,11.5),(7.5,14)]`, `[(15.5,11.5),(15.5,14)]`.
+- C: a SL slab with a round hole whose inner wall is visible: SL plus an ellipse (center (11.5,11.5), rx 4, ry 1.5) and `[(7.5,11.5),(7.5,14)]`, `[(15.5,11.5),(15.5,14)]`.
 - D: the four corner brackets of K (a ghost) and a minus badge.
 - E: the section through a hole: a rectangle (3,6)-(21,18) with a vertical cut-out `[(9,6),(9,18)]`, `[(15,6),(15,18)]` drawn as two dashes of the gap (the hole is the empty space).
 Pick: B; a hole is almost always a cylinder and the minus says "removes".
@@ -493,24 +493,24 @@ Meaning: a rectangle by two opposite corners.
 Pick: B; it says "two clicks".
 
 ### sketch.circle - EXISTS(circle)
-Meaning: a circle by centre and a point on the rim.
-- A: the existing 12-gon with the centre cross.
-- B: a circle with a radius line `[(12,12),(20,12)]` and a node at the centre.
-- C: a circle with a node at the centre and a node on the rim at (20,12).
+Meaning: a circle by center and a point on the rim.
+- A: the existing 12-gon with the center cross.
+- B: a circle with a radius line `[(12,12),(20,12)]` and a node at the center.
+- C: a circle with a node at the center and a node on the rim at (20,12).
 Pick: C; the two nodes are the two clicks.
 
 ### sketch.arc - MISSING
-Meaning: an arc (three points or centre and ends).
-- A: an upper arc of centre (12,16), radius 10, 30 to 150 degrees `[(20.7,11),(17,7.3),(12,6),(7,7.3),(3.3,11)]` with a node at each end.
-- B: a quarter arc, centre (4,20), radius 14: `[(4,6),(8,6.7),(12,9),(15,12.5),(17.3,16),(18,20)]`; nodes at both ends.
+Meaning: an arc (three points or center and ends).
+- A: an upper arc of center (12,16), radius 10, 30 to 150 degrees `[(20.7,11),(17,7.3),(12,6),(7,7.3),(3.3,11)]` with a node at each end.
+- B: a quarter arc, center (4,20), radius 14: `[(4,6),(8,6.7),(12,9),(15,12.5),(17.3,16),(18,20)]`; nodes at both ends.
 - C: an arc with its dashed circle: A plus the rest of the circle as dashes.
-- D: a pie: A plus the two radii from the centre `[(12,16),(3.3,11)]`, `[(12,16),(20.7,11)]`.
+- D: a pie: A plus the two radii from the center `[(12,16),(3.3,11)]`, `[(12,16),(20.7,11)]`.
 Pick: A.
 
 ### sketch.polygon - EXISTS(hex, WEAK)
-Meaning: a regular polygon by centre and corner (or across flats).
-- A: the existing hexagon with a node at its centre and a radius line to the right corner `[(12,12),(21,12)]` with a node on the corner.
-- B: a pentagon (so it does not read as a nut) with the centre node.
+Meaning: a regular polygon by center and corner (or across flats).
+- A: the existing hexagon with a node at its center and a radius line to the right corner `[(12,12),(21,12)]` with a node on the corner.
+- B: a pentagon (so it does not read as a nut) with the center node.
 - C: a hexagon with an across-flats dimension drawn at its left: `[(1.5,4.2),(1.5,19.8)]` is outside the margin, so shrink the hexagon to radius 7 and draw the dimension `[(3,5),(3,19)]` with AH at both ends.
 Pick: A; keep the hexagon because the tool's default is 6 sides, the radius line separates it from tree.part_standard (nut).
 
@@ -581,7 +581,7 @@ Pick: C; horizontal is easiest to read at 16 px.
 Meaning: set the radius of a circle or arc.
 - A: a circle with a radius line `[(12,12),(19.5,6)]` ending in one AH at the rim.
 - B: an arc quarter with the radius line.
-- C: a circle with the centre node and a short dimension tick.
+- C: a circle with the center node and a short dimension tick.
 Pick: A.
 
 ### sketch.trim - MISSING
@@ -693,7 +693,7 @@ Pick: A.
 - A: two vertical lines of the same length `[(5,5),(5,19)]`, `[(19,5),(19,19)]` and the equal sign `[(9,10),(15,10)]`, `[(9,14),(15,14)]`. B: two circles of the same size with `=` between. C: two short ticks on two lines.
 Pick: A.
 ### constraint.concentric
-- A: circles radius 8 and 4 at (12,12) and a node in the centre. B: circle and a node at its centre with two cross marks. C: two circles with their centre nodes joined.
+- A: circles radius 8 and 4 at (12,12) and a node in the center. B: circle and a node at its center with two cross marks. C: two circles with their center nodes joined.
 Pick: A.
 ### constraint.midpoint
 - A: a line `[(3,18),(21,18)]` with a node at (12,18) and a small triangle above it `[(12,8),(9,13),(15,13)] closed`. B: a line with a node and a short tick `[(12,12),(12,18)]`. C: a line with two equal dimension arcs left and right of the middle.
@@ -725,7 +725,7 @@ Pick: A; the cube gives the reader the orientation, so the three icons read as a
 
 ### sketch.look_at / view.at_sketch - EXISTS(front, WEAK)
 Meaning: look straight at the sketch plane.
-- A: an eye (the closed 6-gon of view.eye_on at 0.6 scale, centred at (12,5)) above the square (4,11)-(20,21), with `[(12,8),(12,10)]` + AH at (12,10).
+- A: an eye (the closed 6-gon of view.eye_on at 0.6 scale, centered at (12,5)) above the square (4,11)-(20,21), with `[(12,8),(12,10)]` + AH at (12,10).
 - B: the square with four corner arrows pointing inward (a frame): `[(4,4),(20,4),(20,20),(4,20)] closed` and four AHs at the corners.
 - C: a plane FP turned up to face the viewer: FP and an arc arrow to the square.
 Pick: A.
@@ -739,7 +739,7 @@ Two more shapes: `NOTCHED K` = K with the cubelet of its upper right front corne
 Meaning: pull the open sketch straight; adds material (or the first body).
 - A: SL (a slab) with an arrow leaving its top face: SL plus `[(11,11),(11,2)]` and AH at (11,2) (5 strokes). The existing icon with hidden edges removed.
 - B: a flat sketch outline with nodes at the front and a pull arrow along the depth direction: front rectangle (3,10)-(13,20) with 4 nodes, arrow `[(14,9),(21,2)]` with AH.
-- C: a cylinder with an arrow up from its top ellipse: cylinder of 1.7 (centre x 12, top y 11) plus `[(12,9),(12,2)]` + AH.
+- C: a cylinder with an arrow up from its top ellipse: cylinder of 1.7 (center x 12, top y 11) plus `[(12,9),(12,2)]` + AH.
 - D: K with the plus badge (family rule), no arrow.
 - E: three stacked parallelograms FP (y = 20, 15, 10, each shifted 0) with an arrow up through them: the body grows layer by layer.
 Pick: A; direct and similar to what the owner has seen.
@@ -747,7 +747,7 @@ Pick: A; direct and similar to what the owner has seen.
 ### model.extrude_cut - MISSING (`extrude ... cut`; today the same button as extrude)
 Meaning: pull a sketch on a face into the body to cut that deep.
 - A: SL with an arrow going DOWN into its top face and the minus badge: SL plus `[(9,2),(9,11)]` + AH at (9,11) (the arrow starts above the slab, left of the badge), badge at (19,5).
-- B: K (front (4,11)-(15,21), depth 4) with a round hole on its top face (an ellipse, rx 3.5, ry 1.5, centre (12,8.5)) and an arrow down into it `[(12,2),(12,7)]` + AH at (12,7).
+- B: K (front (4,11)-(15,21), depth 4) with a round hole on its top face (an ellipse, rx 3.5, ry 1.5, center (12,8.5)) and an arrow down into it `[(12,2),(12,7)]` + AH at (12,7).
 - C: the profile of a block with a rectangular notch cut from the top: `[(3,8),(9,8),(9,14),(15,14),(15,8),(21,8),(21,20),(3,20)] closed` and an arrow `[(12,3),(12,12)]` + AH (flat section view).
 - D: NOTCHED K (the bite out of a corner).
 - E: K with a pocket: top face with an inner parallelogram `[(7,9),(12,9),(15,6),(10,6)] closed` and two inner wall strokes `[(7,9),(7,12)]`, `[(12,9),(12,12)]`.
@@ -771,7 +771,7 @@ Pick: A; readable at 16 px, and "rotate layers" is the idea.
 ### model.extrude_both - MISSING (first sketch with a negative height; symmetric pull)
 Meaning: pull the first sketch to both sides of its plane.
 - A: a low slab (front (3,11)-(13,15), depth 4) with one arrow leaving upward from its top face `[(9,9),(9,3)]` + AH at (9,3), and one leaving downward `[(9,16),(9,22)]` + AH at (9,22).
-- B: a K centred around a horizontal line with two AH pointing away from it.
+- B: a K centered around a horizontal line with two AH pointing away from it.
 - C: two small K stacked with a plane between them.
 Pick: B.
 
@@ -920,8 +920,8 @@ Pick: A.
 ### model.pattern_circle - MISSING
 Meaning: copies around a circle.
 - A: six small circles (radius 1.5) on a circle of radius 8 about (12,12) and an arc arrow outside.
-- B: three small K at 120 degrees around the centre node.
-- C: a bolt circle: four holes (circle radius 2) at the corners of a diamond of radius 7 and the centre cross.
+- B: three small K at 120 degrees around the center node.
+- C: a bolt circle: four holes (circle radius 2) at the corners of a diamond of radius 7 and the center cross.
 Pick: A.
 
 ### model.move - EXISTS(move)
@@ -932,9 +932,9 @@ Meaning: move the selected parts (drag an arrow, or type the way).
 Pick: A.
 
 ### model.turn - MISSING (`turn`)
-Meaning: turn rows around an axis of space through a centre.
+Meaning: turn rows around an axis of space through a center.
 - A: K at 0.7 scale with a circular arrow around its vertical axis: ellipse arc `[(3,13),(5,17),(12,19),(19,17),(21,13)]` with an AH at the right end.
-- B: a ring arc of 270 degrees radius 8 with AH at its end and a node at the centre.
+- B: a ring arc of 270 degrees radius 8 with AH at its end and a node at the center.
 - C: K tilted by 20 degrees (the front face a rotated square) and a small AH.
 Pick: A.
 
@@ -1088,7 +1088,7 @@ Pick: B.
 Meaning: the rim is shorter than the top of its wall by the inset at each end.
 - A: the wall front view of sheet.rim B with two small dimension arrows `[(3,8),(7,8)]` and `[(17,8),(21,8)]` + AHs.
 - B: the rim bar with two small notches at its ends.
-- C: top view: a wide bar and a narrower bar centred under it.
+- C: top view: a wide bar and a narrower bar centered under it.
 Pick: A.
 
 ### sheet.slit - MISSING (`slit <mm>`)
@@ -1176,7 +1176,7 @@ Meaning: the fields of the flange and sheet panels.
 - height: A: L with a vertical dimension from the lower plate face to the wall top. B: a ruler beside a wall. C: a tall bar with AH at both ends.
 - length: A: a slanted wall with a dimension along it. B: a bar with an end-to-end arrow. C: a rule with two ticks.
 - thickness: A: `DL` strip with a small dimension across the two lines. B: SS with a tick pair at its edge. C: calipers on the edge.
-- radius: A: a bend with the inner arc and a radius line to its centre. B: a quarter circle with a radius line. C: a rounded corner with a node on its centre.
+- radius: A: a bend with the inner arc and a radius line to its center. B: a quarter circle with a radius line. C: a rounded corner with a node on its center.
 - k_factor: A: a bend DL with a dashed line between its two lines (the neutral fibre) and a node on it. B: a bent strip with a short tick at one third of the thickness. C: two arcs of different length (outer long, inner short) with a dashed arc between.
 Pick: the A of each.
 
@@ -1300,7 +1300,7 @@ Pick: A.
 
 ### view.at_front - EXISTS(front)
 Meaning: look from the front (plane XY).
-- A: the existing square with its centre cross; keep (it reads as "face-on").
+- A: the existing square with its center cross; keep (it reads as "face-on").
 - B: K seen square: K's front face doubled.
 - C: an eye in front of a square.
 Pick: A.
@@ -1309,7 +1309,7 @@ Pick: A.
 Meaning: look from above.
 - A: K with its top face doubled (as plane.xz).
 - B: an eye above a flat FP.
-- C: a square with a small circle (a plan view) in its centre.
+- C: a square with a small circle (a plan view) in its center.
 Pick: A.
 
 ### view.side - MISSING
@@ -1329,7 +1329,7 @@ Pick: B; the Y is the simplest picture of "three faces seen".
 ### view.fit - EXISTS(rect, WEAK)
 Meaning: show the whole active part.
 - A: four corner brackets around a small K: brackets `[(3,8),(3,3),(8,3)]`, `[(16,3),(21,3),(21,8)]`, `[(21,16),(21,21),(16,21)]`, `[(8,21),(3,21),(3,16)]` and a small K (front (8,10)-(14,16), d 3).
-- B: arrows pointing outward from the centre to the four corners.
+- B: arrows pointing outward from the center to the four corners.
 - C: a rectangle with a body inside touching all four sides.
 Pick: A.
 
@@ -1349,7 +1349,7 @@ Pick: A.
 
 ### view.pan - MISSING (mouse pan)
 Meaning: slide the view.
-- A: the 4-way cross of `move` (smaller, arms 2 units shorter) with a circle radius 2 at its centre.
+- A: the 4-way cross of `move` (smaller, arms 2 units shorter) with a circle radius 2 at its center.
 - B: a sheet of paper with a diagonal arrow.
 - C: a window frame `[(3,5),(21,5),(21,19),(3,19)] closed` with an arrow sliding the content.
 Pick: A.
@@ -1487,7 +1487,7 @@ Pick: A (keeps the pictures of the ribbon and the panel the same).
 Meaning: close a window, search, reset to default, check box states, reorder rows (ribbon editor).
 - close: A: X small `[(7,7),(17,17)]`, `[(17,7),(7,17)]`. B: X in a square. C: a bar and X.
 - search: A: magnifier `circle r5 at (10,10)` and `[(14,14),(20,20)]`. B: the pointer plus a circle. C: a binocular.
-- reset: A: circular arrow of 300 degrees with a node at the centre. B: undo arrow with a small zero (a circle r2). C: a counter-clockwise arrow around a dot.
+- reset: A: circular arrow of 300 degrees with a node at the center. B: undo arrow with a small zero (a circle r2). C: a counter-clockwise arrow around a dot.
 - check_on: A: square (4,4)-(20,20) with a check. B: filled look: two squares nested. C: a circle with a check.
 - check_off: A: the square alone. B: a circle alone. C: a dashed square.
 - move_up / move_down: A: closed triangles `[(12,6),(5,17),(19,17)] closed` / pointing down. B: chevrons. C: arrows with a bar.
@@ -1525,7 +1525,7 @@ Pick: A.
 
 ### sys.mcp - MISSING (MCP server, tools for a program)
 Meaning: the interface through which another program or an LLM drives CADaster.
-- A: a hub: a centre node (12,12) joined to three nodes `[(12,12),(12,4)]`, `[(12,12),(5,18)]`, `[(12,12),(19,18)]`, with a node square at each end.
+- A: a hub: a center node (12,12) joined to three nodes `[(12,12),(12,4)]`, `[(12,12),(5,18)]`, `[(12,12),(19,18)]`, with a node square at each end.
 - B: a plug with a chip: the plug of sys.addon B with a small square on its body.
 - C: an antenna with two arcs.
 Pick: A.

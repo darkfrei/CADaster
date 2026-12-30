@@ -260,7 +260,7 @@ impl Project {
         let Way::Chain { sketch, other, adapter, fit, start, reverse, over, near } = &a.way else { return Err(String::from("array: it is no chain")) };
         let link = |name: &str| -> Result<Hinge, String> {
             let i = self.at_label(name).ok_or(format!("array: the link {name} is not there any more"))?;
-            let h = self.hinge_of(i).ok_or(format!("array: {name} has no hinges: say them once (hinge row \"{name}\" a <x> <y> <z> b <x> <y> <z>), the centres of its two pin holes"))?;
+            let h = self.hinge_of(i).ok_or(format!("array: {name} has no hinges: say them once (hinge row \"{name}\" a <x> <y> <z> b <x> <y> <z>), the centers of its two pin holes"))?;
             h.way().map(|_| h).ok_or(format!("array: the two hinges of {name} are one line: give two points apart from each other, across the axis"))
         };
         let first = link(&a.source)?;

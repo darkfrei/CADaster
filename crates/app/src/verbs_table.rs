@@ -40,7 +40,7 @@ pub(crate) const COMMON: &[Name] = &[
     may("with_before", Yes, Old::Flag("with_before"), "one step together with the command before it"),
 ];
 
-const STYLE: Name = may("style", Word(&[("drawn", ""), ("aux", "aux"), ("center", "centre")]), Old::Itself, "drawn: an edge of what is pulled; aux: auxiliary; center: an auxiliary center line");
+const STYLE: Name = may("style", Word(&[("drawn", ""), ("aux", "aux"), ("center", "center")]), Old::Itself, "drawn: an edge of what is pulled; aux: auxiliary; center: an auxiliary center line");
 const IN_SKETCH: Name = may("sketch", Row, Old::Before("activate row"), "the sketch it goes into; left out: the open one");
 const ON_PART: Name = may("row", Row, Old::Before("activate row"), "the part that is changed; left out: the active one");
 const EXACT: Name = may("exact", Yes, Old::Flag("exact_name"), "this name and no other: no number is added");
@@ -432,7 +432,7 @@ pub(crate) const VERBS: &[Verb] = &[
         may("parallel", ONE_LINE, Old::As("parallel"), "with touching, instead of the angle"),
         may("touching", Either(&[ROUND_PIECE, All(&ROUND_PIECE)]), Old::As("touching"), "it touches this circle or arc, or both of a list; without from it begins there"),
         may("near", Points(2, "{x, y}"), Old::As("near"), "a point beside the line that is meant, where several fit; of two circles one for each"),
-    ], NONE, &["from", "touching", "angle", "parallel", "length", "to", "onto", "near", "aux", "centre"], "one straight line: from point to point, at an angle, or touching circles and arcs", "sketch:line { from = {0, 0}, to = {10, 0}, style = \"aux\" }"),
+    ], NONE, &["from", "touching", "angle", "parallel", "length", "to", "onto", "near", "aux", "center"], "one straight line: from point to point, at an angle, or touching circles and arcs", "sketch:line { from = {0, 0}, to = {10, 0}, style = \"aux\" }"),
     verb!("sketch":"spline", "spline", [], curve_names![
         may("through", Points(2, "{x, y}"), Old::As("points"), "the points it goes through"),
         may("control", Points(2, "{x, y}"), Old::As("control"), "the control points of cubic pieces, instead of through: 4, 7, 10 ..."),
@@ -506,13 +506,13 @@ pub(crate) const VERBS: &[Verb] = &[
     verb!("sketch":"style", "aux", [], &[
         may("lines", Commas, Old::As("lines"), "their numbers, from 0"),
         may("circles", Commas, Old::As("circles"), "their numbers, from 0"),
-        must("style", Word(&[("drawn", "off"), ("aux", "on"), ("center", "centre")]), Old::Itself, "what they are from now on"),
+        must("style", Word(&[("drawn", "off"), ("aux", "on"), ("center", "center")]), Old::Itself, "what they are from now on"),
         IN_SKETCH,
     ], &[&["lines", "circles"]], &[], "what drawn lines or circles are", "sketch:style { lines = {1, 2}, style = \"aux\" }"),
     verb!("sketch":"style", "aux", [], &[
         may("lines", Whole, Old::As("line"), "its number"),
         may("circles", Whole, Old::As("circle"), "its number"),
-        must("style", Word(&[("drawn", "off"), ("aux", "on"), ("center", "centre")]), Old::Itself, "what they are from now on"),
+        must("style", Word(&[("drawn", "off"), ("aux", "on"), ("center", "center")]), Old::Itself, "what they are from now on"),
     ], &[&["lines", "circles"]], &[], "the same for one alone, as older lines say it", "sketch:style { lines = {1}, style = \"aux\" }"),
     verb!("sketch":"draw_style", "aux mode $style", [], &[
         must("style", Word(&[("drawn", "off"), ("aux", "on")]), Old::Here, "what the next drawn things are"),
@@ -1019,7 +1019,7 @@ pub(crate) const VERBS: &[Verb] = &[
         may("size", LABEL, Old::As("size"), "\"IPE 200\""),
         LENGTH,
         may("material", LABEL, Old::As("material"), "\"S235\""),
-        may("reference", Word(&[("centroid", "centroid"), ("box_corner", "box_corner"), ("box_center", "box_centre")]), Old::As("origin"), "what stands at the zero point"),
+        may("reference", Word(&[("centroid", "centroid"), ("box_corner", "box_corner"), ("box_center", "box_center")]), Old::As("origin"), "what stands at the zero point"),
         may("article", LABEL, Old::As("article"), "its article number"),
         may("outline", Many(&Quoted), Old::As("outline"), "its section (the program writes it)"),
         QNAME, EXACT,

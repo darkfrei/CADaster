@@ -10,7 +10,7 @@ Method: official help pages were fetched on 2026-12-20. Where a page was unreach
 
 Common practice: choose plane or flat face first, view turns to normal, an explicit accept/cancel exit.
 
-## 2. Construction and centre geometry
+## 2. Construction and center geometry
 | Program | Practice | Source |
 |---|---|---|
 | SolveSpace | Toggle Construction; shown green, not exported; key g while sketching | https://solvespace.com/ref.pl |
@@ -60,7 +60,7 @@ SolveSpace extrude groups combine as union, difference or intersection (https://
 |---|---|---|---|---|---|
 | Onshape | right drag | Ctrl+right drag or middle drag | wheel | View-cube menu | not verified (https://cad.onshape.com/help/Content/View/view_navigation_and_the_view_cube.htm) |
 | SolveSpace | middle drag, or Shift+right | right drag, or Shift+middle | wheel, +/- | View > Zoom to Fit | not verified (https://solvespace.readthedocs.io/en/latest/navigation.html) |
-| FreeCAD "CAD" style (default) | middle+left or middle+right held | middle held, or Ctrl+right | wheel | not verified | not verified; middle click re-centres on pointer (https://reqrefusion.github.io/FreeCAD-Documentation-html/wiki/Mouse_navigation.html) |
+| FreeCAD "CAD" style (default) | middle+left or middle+right held | middle held, or Ctrl+right | wheel | not verified | not verified; middle click re-centers on pointer (https://reqrefusion.github.io/FreeCAD-Documentation-html/wiki/Mouse_navigation.html) |
 | FreeCAD "SolidWorks" style | middle drag | Ctrl+middle | wheel, Shift+middle | not verified | not verified (same) |
 | FreeCAD "Siemens NX" style | middle drag | Shift+middle | wheel, middle+left | not verified | not verified (same) |
 | SolidWorks, Inventor, Fusion, Creo, NX, Solid Edge | not verified directly; FreeCAD's emulation styles hint at the SolidWorks and NX defaults | | | | |

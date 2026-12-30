@@ -216,6 +216,11 @@ impl Played {
         self.commands
     }
 
+    /// one line more among what the script printed
+    pub(crate) fn say(&self, line: String) {
+        self.prints.borrow_mut().push(line);
+    }
+
     pub(crate) fn prints(&self) -> Vec<String> {
         self.prints.borrow().clone()
     }

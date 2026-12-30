@@ -6,7 +6,7 @@ body with its own numbers (which edges, radius), can be changed or removed later
 ## Method, in the owner's words
 Both faces of the chosen edge are moved inwards by the radius (an offset of each surface).
 Where the two offset surfaces meet is the AXIS of the fillet (for two planes a straight line,
-in general a curve: the path of the centre of a ball of this radius that touches both faces).
+in general a curve: the path of the center of a ball of this radius that touches both faces).
 The fillet surface is what that ball sweeps; it touches each face along a line (the two
 touch lines), and the material between the touch lines and the old edge is taken away
 (outer edge) or added (inner edge).
@@ -32,7 +32,7 @@ filleted edges meet.
 "Try to apply this to any surface at all, so that a meeting of cones, tori, ellipses or even
 splines works. A file of its own may be given to it."
 The same method for every pair of faces: offset both surfaces by the radius, the meet of the
-offsets is the path of the ball's centre (in general a curve without a closed form), the
+offsets is the path of the ball's center (in general a curve without a closed form), the
 fillet face is what the ball sweeps between the two touch curves. Where the result has a
 closed form (cylinder, torus) that form is used; elsewhere the path and the fillet face are
 splines within a stated tolerance. File: crates/kernel/src/fillet_general.rs.

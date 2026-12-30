@@ -227,7 +227,7 @@ pub struct App {
     pub(crate) tree_open: std::collections::HashMap<String, bool>,
     /// the view was fitted to the window once (an empty project is fitted when the window
     /// first gets its size)
-    fitted: bool,
+    pub(crate) fitted: bool,
     /// a list to choose from is open (files, materials, thicknesses, where a new sketch goes)
     pub(crate) popup: Option<Popup>,
     /// the lines of the corner menu of a ribbon button that is open (the list "ribbon_menu")

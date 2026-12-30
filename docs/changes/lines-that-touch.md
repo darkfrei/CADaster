@@ -41,7 +41,7 @@ Under "Sketch":
 | `line from <x> <y> touching circle\|line <n> [near <x> <y>]` | from a point to where it touches; `near`: which of the two places |
 | `line touching circle\|line <n> circle\|line <n> [near <x> <y> <x> <y>]` | touches both, from the first to the second; `near`: a point for each |
 
-All take `aux` or `centre` at the end. `near` may be left out only when one line fits; else the refusal lists the places. Nothing ties the line to
+All take `aux` or `center` at the end. `near` may be left out only when one line fits; else the refusal lists the places. Nothing ties the line to
 what it touches.
 
 In the form space:verb: `sketch:line { from = {0, 0}, angle = 30, length = 40 }`, `sketch:line { from = {0, 0}, angle = 30, onto = {"line", id = 3} }`,

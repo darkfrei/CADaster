@@ -4,6 +4,7 @@
 //! numbers stay as they were). `move` is not one of them: `move row A to B` puts a row of the tree.
 use crate::app::{App, Mode};
 use crate::named::Kind as Name;
+use crate::spelling::american;
 
 #[derive(Clone)]
 pub(crate) enum Place {
@@ -53,7 +54,7 @@ fn tab_of(app: &App, name: &str) -> Result<usize, String> {
 
 // the number of the button on a tab, as `ribbon list` names it
 fn button_on(app: &App, tab: usize, group: Option<&str>, label: &str) -> Option<usize> {
-    let same = |a: &str, b: &str| a.trim_end_matches(['.', ' ']).eq_ignore_ascii_case(b.trim_end_matches(['.', ' ']));
+    let same = |a: &str, b: &str| american(a.trim_end_matches(['.', ' '])).eq_ignore_ascii_case(&american(b.trim_end_matches(['.', ' '])));
     app.ribbon.shown(app, tab).iter().position(|r| same(&r.label, label) && group.is_none_or(|g| same(&r.group, g)))
 }
 
@@ -166,7 +167,7 @@ pub(crate) fn seek(app: &mut App, place: &Place, may: bool) -> Result<Seek, Stri
                     None => Err(format!("line {line}: no list is open and the panel has no such line; {}", app.open_words())),
                 };
             };
-            let same = |s: &str| s.trim().to_lowercase().starts_with(&line.to_lowercase());
+            let same = |s: &str| american(&s.trim().to_lowercase()).starts_with(american(&line.to_lowercase()).as_ref());
             let names: Vec<String> = match menu {
                 true => app.ribbon_menu.iter().map(|e| e.label.clone()).collect(),
                 false => app.popup.as_ref().map(|p| p.items.clone()).unwrap_or_default(),
@@ -263,7 +264,7 @@ fn panel_thing(app: &mut App, kind: Name, name: &str, may: bool) -> Result<Optio
 
 // the button whose corner menu has this line
 fn in_menu(app: &App, tab: Option<&str>, group: Option<&str>, line: &str) -> Option<Place> {
-    let same = |s: &str| s.trim().eq_ignore_ascii_case(line.trim());
+    let same = |s: &str| american(s.trim()).eq_ignore_ascii_case(&american(line.trim()));
     let now = app.tab_now();
     let tabs = app.ribbon.layout.tabs.len();
     std::iter::once(now).chain(0..tabs).filter(|&t| tab.is_none_or(|n| app.ribbon.layout.tabs[t].eq_ignore_ascii_case(n))).find_map(|t| {

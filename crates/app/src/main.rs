@@ -175,6 +175,7 @@ mod safe_tests;
 mod section;
 #[cfg(test)]
 mod section_tests;
+mod spelling;
 mod start_log;
 mod ribbon_addons;
 mod ribbon_core;

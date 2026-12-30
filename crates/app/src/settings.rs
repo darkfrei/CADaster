@@ -77,7 +77,7 @@ const DEFAULTS: &[(&str, &str, &str)] = &[
     ("sketch.line_pixels", "3", "width of sketch lines"),
     ("sketch.thin_line_pixels", "1.5", "width of edges, axes, grid and preview lines"),
     ("sketch.aux_pattern", "6 4", "auxiliary (construction) lines, circles and the endless helper lines: dash, gap, dash, gap ... in screen pixels (an even count of numbers). Short dashes; the same at every zoom and on a black-and-white print"),
-    ("sketch.centre_pattern", "12 3 2 3", "centre lines (aux line N centre): long dash, gap, dot, gap in screen pixels (ISO 128 line type 04.1)"),
+    ("sketch.center_pattern", "12 3 2 3", "center lines (aux line N center): long dash, gap, dot, gap in screen pixels (ISO 128 line type 04.1)"),
     ("sketch.through", "off", "off: a sketch is hidden by the bodies in front of it, like anything else in space (a line on a face is seen); on: sketches are drawn on top of the bodies (set sketch.through on|off)"),
     ("sketch.inner_outlines", "holes", "an outline that lies inside a picked one (extrude ... outline 1, run ...): holes = it is a hole in it; ignore = only the outlines named after hole are. The line in the project says it (inner holes|ignore), so a file does not ask the setting (set sketch.inner_outlines holes|ignore)"),
     ("section.side", "towards_viewer", "the half a new section takes away: towards_viewer = the one nearer to you, also when the view turns; normal = the one the normal of the sketch points to; against = the other one. Flip section changes it for that section only (set section.side towards_viewer|normal|against)"),
@@ -270,7 +270,7 @@ const DEFAULTS: &[(&str, &str, &str)] = &[
     ("colors.region_over", "#3d7ba3", "the region of a sketch under the mouse"),
     ("colors.helper_line", "#6f86b3", ""),
     ("colors.helper_axis", "#93a8d2", "a helper line that runs through the origin of its sketch along U or V"),
-    ("colors.helper_over", "#5ff0e0", "an auxiliary, a centre or a helper line under the mouse (it keeps its dashes)"),
+    ("colors.helper_over", "#5ff0e0", "an auxiliary, a center or a helper line under the mouse (it keeps its dashes)"),
     ("colors.helper_selected", "#17c9b4", "such a line when it is picked"),
     ("colors.point_over", "#ffffff", "a corner of a sketch under the mouse: a hollow square"),
     ("colors.size_over", "#c79bff", "a set size under the mouse: a frame round its number"),
@@ -359,7 +359,7 @@ const DEFAULTS: &[(&str, &str, &str)] = &[
     ("view.show_axes", "on", "off: the axes of the world are not drawn (set view.show_axes on|off, button Axes in View > Show)"),
     ("view.show_sizes", "on", "off: the numbers of the sizes are not written on the lines and circles of a sketch (set view.show_sizes on|off, button Sizes in View > Show)"),
     ("view.show_sketches", "on", "off: sketches are not drawn among the bodies and cannot be clicked there; a sketch that is drawn in or pulled is shown all the same; on: a sketch that a part was pulled from is not drawn either, until it is drawn in again or selected in the tree (set view.show_sketches on|off, button Sketches in View > Show)"),
-    ("view.show_aux", "on", "off: auxiliary, centre and helper lines of sketches are not drawn (set view.show_aux on|off, button Aux lines in View > Show)"),
+    ("view.show_aux", "on", "off: auxiliary, center and helper lines of sketches are not drawn (set view.show_aux on|off, button Aux lines in View > Show)"),
     ("mouse.tab_wheel", "normal", "the wheel over the tabs of the ribbon: normal = wheel down goes to the next tab to the right; inverted = to the left. It turns only this (set mouse.tab_wheel normal|inverted)"),
     ("keys.line_arc", "Space", "while a chain is drawn with the tool Line: from line to arc and back (these three count only while something is drawn, so another action may have the same key)"),
     ("keys.close_chain", "F5", "while a chain is drawn: closes the outline with a line back to its first point"),
@@ -423,6 +423,14 @@ pub(crate) fn table() -> &'static [Setting] {
         v.sort_by_key(|x| x.0);
         v.into_iter().map(|x| x.1).collect()
     })
+}
+
+/// a setting that was given a new name in the same place: files and `set` lines keep the old one working
+pub(crate) fn renamed(key: &str) -> &str {
+    match key {
+        "sketch.centre_pattern" => "sketch.center_pattern",
+        k => k,
+    }
 }
 
 /// the colors of the light theme
@@ -656,6 +664,9 @@ impl Settings {
                 let full = format!("{group}.{key}");
                 // a setting that moved into an add-on: its value goes on under the new name
                 let full = crate::addons::new_setting(&full).map_or(full, String::from);
+                let full = renamed(&full).to_string();
+                // (the value of this one is a word)
+                let text = if full == "profiles.origin" { crate::spelling::american(&text).into_owned() } else { text };
                 if old_default(&full, &text, &t.named, &root.named) {
                     continue;
                 }

@@ -114,17 +114,17 @@ pub(crate) fn refuse(f: &Form, what: &str) -> String {
 }
 
 pub(crate) fn parse(f: &Form, args: &[String]) -> Result<Pairs, String> {
-    let known = |t: &str| f.names.iter().any(|n| n.0 == t) || t.split_once('=').is_some_and(|(a, _)| f.names.iter().any(|n| n.0 == a));
+    let known = |t: &str| f.names.iter().any(|n| n.0 == crate::spelling::american(t)) || t.split_once('=').is_some_and(|(a, _)| f.names.iter().any(|n| n.0 == crate::spelling::american(a)));
     let mut i = 0;
     let mut out = Pairs { items: vec![] };
     let mut seen: HashSet<&str> = HashSet::new();
     while i < args.len() {
         let t = args[i].as_str();
         let (word, mut first) = match t.split_once('=') {
-            Some((a, b)) if f.names.iter().any(|n| n.0 == a) => (a, Some(b.to_string())),
+            Some((a, b)) if f.names.iter().any(|n| n.0 == crate::spelling::american(a)) => (a, Some(b.to_string())),
             _ => (t, None),
         };
-        let Some(&(name, arity)) = f.names.iter().find(|n| n.0 == word) else {
+        let Some(&(name, arity)) = f.names.iter().find(|n| n.0 == crate::spelling::american(word)) else {
             return Err(refuse(f, &format!("{t} is not a name this command knows")));
         };
         if !seen.insert(name) && !f.repeat.contains(&name) {
@@ -243,7 +243,7 @@ pub(crate) fn given_or(p: &Pairs, o: &mut Out, name: &'static str, d: &str) -> S
 
 // ---------------------------------------------------------------- sketch
 
-const RECT: Form = Form { cmd: "rect", example: "rect from 0 -200 to 2000 200   or   rect x 0 y -200 width 2000 height 400", names: &[("from", 2), ("to", 2), ("x", 1), ("y", 1), ("width", 1), ("height", 1), ("aux", 0), ("centre", 0)], repeat: NO, text: NO };
+const RECT: Form = Form { cmd: "rect", example: "rect from 0 -200 to 2000 200   or   rect x 0 y -200 width 2000 height 400", names: &[("from", 2), ("to", 2), ("x", 1), ("y", 1), ("width", 1), ("height", 1), ("aux", 0), ("center", 0)], repeat: NO, text: NO };
 
 fn rect(args: &[String]) -> Result<Norm, String> {
     let f = &RECT;
@@ -269,20 +269,20 @@ fn rect(args: &[String]) -> Result<Norm, String> {
     Ok(o.finish("rect", pos))
 }
 
-const POLY: Form = Form { cmd: "poly", example: "poly points 0 0 10 0 10 5   or   poly point 0 0 point 10 0 point 10 5   or with an arc   poly points 0 0 10 0 10 3 arc 8 5 around 8 3 points 0 5", names: &[("points", REST), ("point", 2), ("arc", 2), ("around", 2), ("left", 0), ("right", 0), ("aux", 0), ("centre", 0)], repeat: &["point", "points", "arc", "around", "left", "right"], text: NO };
-const CHAIN: Form = Form { cmd: "chain", example: "chain points 0 0 0 20 30 20   or   chain point 0 0 point 0 20 point 30 20   or with an arc   chain points 0 0 20 0 arc 20 10 around 20 5 left points 0 10", names: &[("points", REST), ("point", 2), ("arc", 2), ("around", 2), ("left", 0), ("right", 0), ("aux", 0), ("centre", 0)], repeat: &["point", "points", "arc", "around", "left", "right"], text: NO };
+const POLY: Form = Form { cmd: "poly", example: "poly points 0 0 10 0 10 5   or   poly point 0 0 point 10 0 point 10 5   or with an arc   poly points 0 0 10 0 10 3 arc 8 5 around 8 3 points 0 5", names: &[("points", REST), ("point", 2), ("arc", 2), ("around", 2), ("left", 0), ("right", 0), ("aux", 0), ("center", 0)], repeat: &["point", "points", "arc", "around", "left", "right"], text: NO };
+const CHAIN: Form = Form { cmd: "chain", example: "chain points 0 0 0 20 30 20   or   chain point 0 0 point 0 20 point 30 20   or with an arc   chain points 0 0 20 0 arc 20 10 around 20 5 left points 0 10", names: &[("points", REST), ("point", 2), ("arc", 2), ("around", 2), ("left", 0), ("right", 0), ("aux", 0), ("center", 0)], repeat: &["point", "points", "arc", "around", "left", "right"], text: NO };
 
 /// `aux` after a drawing command: the thing it draws is auxiliary. Written into the canonical
 /// line; the text that goes to the sketch gets the same word at its end
 pub(crate) fn aux_flag(p: &Pairs, o: &mut Out) -> Result<&'static str, String> {
-    if p.has("aux") && p.has("centre") {
-        return Err(String::from("aux and centre together: give one of them"));
+    if p.has("aux") && p.has("center") {
+        return Err(String::from("aux and center together: give one of them"));
     }
     if p.has("aux") {
         o.put("aux", vec![]);
         Ok(" aux")
-    } else if p.has("centre") {
-        o.put("centre", vec![]);
+    } else if p.has("center") {
+        o.put("center", vec![]);
         Ok(" centre")
     } else {
         Ok("")
@@ -318,14 +318,14 @@ fn poly_arcs(f: &Form, p: &Pairs) -> Result<Norm, String> {
             }
             "arc" => {
                 let Some(&(a, _)) = at.last() else { return Err(refuse(f, "an arc goes on from a point: write points <x> <y> before the first arc")) };
-                let Some(("around", w)) = p.items.get(i).map(|x| (x.0, &x.1)) else { return Err(refuse(f, "after arc <x> <y> (where it ends) comes around <x> <y> (its centre)")) };
+                let Some(("around", w)) = p.items.get(i).map(|x| (x.0, &x.1)) else { return Err(refuse(f, "after arc <x> <y> (where it ends) comes around <x> <y> (its center)")) };
                 i += 1;
                 let (b, c) = ([value(&v[0]), value(&v[1])], [value(&w[0]), value(&w[1])]);
                 let (d, e) = ([a[0] - c[0], a[1] - c[1]], [b[0] - c[0], b[1] - c[1]]);
                 let (r0, r1) = (d[0].hypot(d[1]), e[0].hypot(e[1]));
                 let said = format!("the arc from {} {} to {} {} around {} {}", a[0], a[1], b[0], b[1], c[0], c[1]);
                 if (r0 - r1).abs() > num!(length.same_geometry.model_arc_fit) {
-                    return Err(format!("{cmd}: {said} fits no circle: its start is {} mm from the centre, its end {} mm (write the numbers with six decimals or more)", num_text(r0), num_text(r1)));
+                    return Err(format!("{cmd}: {said} fits no circle: its start is {} mm from the center, its end {} mm (write the numbers with six decimals or more)", num_text(r0), num_text(r1)));
                 }
                 if r0 <= num!(length.same_geometry.model_arc_fit) || (a[0] - b[0]).hypot(a[1] - b[1]) <= num!(length.same_geometry.model_arc_fit) {
                     return Err(format!("{cmd}: {said} has no size (a whole circle is circle at <x> <y> radius <mm>)"));
@@ -351,7 +351,7 @@ fn poly_arcs(f: &Form, p: &Pairs) -> Result<Norm, String> {
                 o.put("around", w.clone());
                 o.put(if side == "left" { "left" } else { "right" }, vec![]);
             }
-            "aux" | "centre" => {}
+            "aux" | "center" => {}
             other => return Err(refuse(f, &format!("{other} belongs behind an arc: arc <x> <y> around <x> <y> {}", if other == "around" { "[left|right]" } else { other }))),
         }
     }
@@ -391,7 +391,7 @@ fn points(cmd: &'static str, args: &[String]) -> Result<Norm, String> {
     Ok(o.finish(cmd, pos))
 }
 
-const NGON: Form = Form { cmd: "ngon", example: "ngon at 0 0 sides 6 across 30 turn 30   or, the size by the circle through the corners (its diameter) or by a side: ngon sides 5 corners 40   ngon sides 5 side 12   (at 0 0, sides 6 and turn 0 when left out)", names: &[("at", 2), ("sides", 1), ("across", 1), ("turn", 1), ("aux", 0), ("centre", 0), ("corners", 1), ("side", 1)], repeat: NO, text: NO };
+const NGON: Form = Form { cmd: "ngon", example: "ngon at 0 0 sides 6 across 30 turn 30   or, the size by the circle through the corners (its diameter) or by a side: ngon sides 5 corners 40   ngon sides 5 side 12   (at 0 0, sides 6 and turn 0 when left out)", names: &[("at", 2), ("sides", 1), ("across", 1), ("turn", 1), ("aux", 0), ("center", 0), ("corners", 1), ("side", 1)], repeat: NO, text: NO };
 
 fn ngon(args: &[String]) -> Result<Norm, String> {
     let f = &NGON;
@@ -408,7 +408,7 @@ fn ngon(args: &[String]) -> Result<Norm, String> {
     Ok(o.finish("ngon", pos))
 }
 
-const CIRCLE: Form = Form { cmd: "circle", example: "circle at 30 20 radius 5   or   circle diameter 10   (at is 0 0 when left out)", names: &[("at", 2), ("radius", 1), ("diameter", 1), ("aux", 0), ("centre", 0)], repeat: NO, text: NO };
+const CIRCLE: Form = Form { cmd: "circle", example: "circle at 30 20 radius 5   or   circle diameter 10   (at is 0 0 when left out)", names: &[("at", 2), ("radius", 1), ("diameter", 1), ("aux", 0), ("center", 0)], repeat: NO, text: NO };
 
 fn circle(args: &[String]) -> Result<Norm, String> {
     let f = &CIRCLE;
@@ -431,8 +431,8 @@ fn circle(args: &[String]) -> Result<Norm, String> {
 
 const AUX: Form = Form {
     cmd: "aux",
-    example: "aux at 0 0 dir 1 1   |   aux line 3 [off|centre]   |   aux lines 1,2,5 [off]   |   aux circle 0 [off]   |   aux helper 2 turn 30 about 0 0   |   delete helper 2",
-    names: &[("at", 2), ("dir", 2), ("line", 1), ("lines", REST), ("circle", 1), ("circles", REST), ("helper", 1), ("mode", 1), ("on", 0), ("off", 0), ("centre", 0), ("turn", 1), ("about", 2)],
+    example: "aux at 0 0 dir 1 1   |   aux line 3 [off|center]   |   aux lines 1,2,5 [off]   |   aux circle 0 [off]   |   aux helper 2 turn 30 about 0 0   |   delete helper 2",
+    names: &[("at", 2), ("dir", 2), ("line", 1), ("lines", REST), ("circle", 1), ("circles", REST), ("helper", 1), ("mode", 1), ("on", 0), ("off", 0), ("center", 0), ("turn", 1), ("about", 2)],
     repeat: NO,
     text: &["line", "lines", "circle", "circles", "helper", "mode"],
 };
@@ -447,12 +447,12 @@ fn aux(args: &[String]) -> Result<Norm, String> {
         return Err(refuse(f, "mode is a switch of the window (what the next drawn things are), not a step of the model: it is never logged; give it through the window, `run` of the program or a script"));
     }
     only_one(f, &p, "on", "off")?;
-    only_one(f, &p, "on", "centre")?;
-    only_one(f, &p, "off", "centre")?;
+    only_one(f, &p, "on", "center")?;
+    only_one(f, &p, "off", "center")?;
     let kinds = ["line", "lines", "circle", "circles", "helper"].iter().filter(|k| p.has(k)).count();
     let mut o = Out::new();
     if p.has("at") || p.has("dir") {
-        if kinds > 0 || p.has("on") || p.has("off") || p.has("centre") {
+        if kinds > 0 || p.has("on") || p.has("off") || p.has("center") {
             return Err(refuse(f, "at and dir make a helper line; they do not go with line, circle, helper, on or off"));
         }
         let at = p.get("at").ok_or_else(|| refuse(f, "at (a point of the line) is missing"))?;
@@ -478,10 +478,11 @@ fn aux(args: &[String]) -> Result<Norm, String> {
     if list.is_empty() {
         return Err(refuse(f, &format!("{name} needs the numbers")));
     }
-    let word = if p.has("off") { "off" } else if p.has("centre") { "centre" } else { "on" };
+    let word = if p.has("off") { "off" } else if p.has("center") { "center" } else { "on" };
     o.put(name, vec![list.clone()]);
     o.put(word, vec![]);
-    Ok(o.finish("aux", format!("aux{what} {list} {word}")))
+    let inside = if word == "center" { "centre" } else { word };
+    Ok(o.finish("aux", format!("aux{what} {list} {inside}")))
 }
 
 const LEN: Form = Form { cmd: "len", example: "len line 0 length 60", names: &[("line", 1), ("length", 1)], repeat: NO, text: NO };

@@ -136,9 +136,9 @@ local function part(n, m, H, tile)
   body:chamfer { row = b, size = tile and p.tile_chamfer or p.top_chamfer, near = {W / 2, g, H} }
   local flat = tile and H - p.top_thick or nil
   local nbx, nby = n // 2, m // 2
-  local half = P / 2                                        -- stud axes at +-half from the centre of a block
+  local half = P / 2                                        -- stud axes at +-half from the center of a block
   local rim, zr_stud = {}, nil
-  local edge = P - inner                                    -- inner face of the shell from the centre of a block
+  local edge = P - inner                                    -- inner face of the shell from the center of a block
   local cout = half * (c15 - s15) + rc + t                  -- outer face of the gripping wall: n . p = cout
   local x0 = cout / c15                                     -- where it crosses the axis of the block
   local function U(v) return (cout + s15 * v) / c15 end     -- the outer face of the gripping wall, v off the axis

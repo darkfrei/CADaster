@@ -33,7 +33,7 @@ const OWN: [(&str, &str); 24] = [
     ("Arc", "ui sketch.line"),
     ("Three points", "ui sketch.line"),
     ("Tangent", "ui sketch.line"),
-    ("Centre and corner", "ui sketch.rect"),
+    ("Center and corner", "ui sketch.rect"),
     ("Two points (diameter)", "ui sketch.circle"),
     ("Three points", "ui sketch.circle"),
     ("Boolean", "ui combine.fuse"),

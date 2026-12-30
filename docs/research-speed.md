@@ -90,7 +90,7 @@ A new body is proven to be as good as the old one: the old one was given as good
 - **Volume** is a sum over faces: unchanged ones cancel, exactly. Measured from a point near the change, so the digits are better than before.
 - **Room free**: the box of a face is never smaller than the face. A face whose box is apart from every triangle of the room's skin by more than the
   test's margin and the room's width can neither touch it nor lie in it. A spline surface is covered by hulls that are halved where they are too coarse.
-- **The ball and its own two faces**: for a plane, cylinder, cone, ball or ring the distance of the centre to the whole surface is known; no mesh needed.
+- **The ball and its own two faces**: for a plane, cylinder, cone, ball or ring the distance of the center to the whole surface is known; no mesh needed.
 - **A cut**: the lines that test it meet only faces in three beams through the place of the cut; these are meshed, the lines are the same kind of test. One
   skin: a place just under a face must be inside and one just over it outside (volume of all skins where there are several). Each new face must have
   the flux of its own triangles, which is sharper than the old 1 % of the whole volume.

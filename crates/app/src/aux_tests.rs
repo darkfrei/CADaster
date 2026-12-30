@@ -215,7 +215,7 @@ fn a_centre_line_is_a_second_state_and_also_no_outline() {
     assert!(a.run("extrude height 10"), "{}", a.note);
     assert!((vol(&a) - 8000.0).abs() < 1e-6);
     assert!(a.run("aux line 1 centre") && !a.run("extrude height 10"), "{}", a.note);
-    assert!(a.note.contains("line 1 is a centre line"), "{}", a.note);
+    assert!(a.note.contains("line 1 is a center line"), "{}", a.note);
     assert!(!a.run("rect from 0 0 to 1 1 aux centre"));
-    assert_eq!(a.project.recipe().iter().filter(|c| c.ends_with("centre")).count(), 3);
+    assert_eq!(a.project.recipe().iter().filter(|c| c.ends_with("center")).count(), 3);
 }

@@ -22,26 +22,29 @@ pub(crate) struct Named {
     pub off: Option<&'static str>,
     /// it is scrolled out of the list: what `Panel::reveal` is given to bring it into sight
     pub hidden: Option<usize>,
+    /// it is the tab or the choice that is taken now: a lesson does not press it again (show_already.rs)
+    pub on: bool,
 }
 
 impl Named {
     pub(crate) fn new(kind: Kind, name: impl Into<String>, rect: (f64, f64, f64, f64)) -> Named {
-        Named { kind, name: name.into(), rect: [rect.0, rect.1, rect.2, rect.3], off: None, hidden: None }
+        Named { kind, name: name.into(), rect: [rect.0, rect.1, rect.2, rect.3], off: None, hidden: None, on: false }
     }
 
     /// is it meant by these words: the case is free, the unit behind the name of a field may be left out
     pub(crate) fn is(&self, words: &str) -> bool {
         let bare = |s: &str| {
-            let s = s.trim().to_lowercase();
+            let s = crate::spelling::american(&s.trim().to_lowercase()).into_owned();
             [" mm", " deg", " (mm)", " (deg)"].iter().find_map(|u| s.strip_suffix(u).map(str::to_string)).unwrap_or(s)
         };
-        self.name.eq_ignore_ascii_case(words.trim()) || bare(&self.name) == bare(words)
+        bare(&self.name) == bare(words) || self.name.eq_ignore_ascii_case(words.trim())
     }
 }
 
 /// the tabs of a row of tabs (`tabs_paint`)
-pub(crate) fn tabs(x: f64, y: f64, names: &[&str]) -> Vec<Named> {
-    mode_tabs(x, y, names).0.iter().zip(names).map(|(b, n)| Named::new(Kind::Tab, *n, (b.0, b.1, b.2, TAB_H))).collect()
+pub(crate) fn tabs(x: f64, y: f64, names: &[&str], now: Option<usize>) -> Vec<Named> {
+    let one = |(k, (b, n)): (usize, (&(f64, f64, f64), &&str))| Named { on: now == Some(k), ..Named::new(Kind::Tab, *n, (b.0, b.1, b.2, TAB_H)) };
+    mode_tabs(x, y, names).0.iter().zip(names).enumerate().map(one).collect()
 }
 
 impl App {
@@ -60,9 +63,10 @@ impl App {
             }
             all.extend((p.named)(self));
         }
-        if let Some((_, names, _)) = self.ways() {
+        if let Some((_, names, way)) = self.ways() {
             let (x, y, tall) = self.way_box(&names);
-            all.extend(tabs(x, y + 27.0, &names));
+            // (a way of a tool that has something begun: its tab clicked again is a click that may do something)
+            all.extend(tabs(x, y + 27.0, &names, Some(way).filter(|_| self.hands_empty())));
             if self.tool == Tool::Line {
                 for (bx, by, wide, _, word, on) in self.line_buttons(x, y + tall - 46.0) {
                     let mut n = Named::new(Kind::Button, word.to_string(), (bx, by, wide, 20.0));
@@ -72,7 +76,7 @@ impl App {
             }
         }
         if let Some((x, y, _)) = self.mirror_box() {
-            all.extend(tabs(x, y + 27.0, &crate::mirror_tool::STEPS));
+            all.extend(tabs(x, y + 27.0, &crate::mirror_tool::STEPS, Some(usize::from(self.mirror_line))));
         }
         all
     }

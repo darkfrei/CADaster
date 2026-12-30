@@ -132,8 +132,8 @@ says where its front is, where its top is, and optionally where its right is.
   Y, B along Z. They go into the tables (blank size, cutting list).
 - The views of a drawing (front, top, right ...) and `view front` on a part come from
   these marks, with no further question.
-- Zero point (owner): a vertex, the centre of a circle or of a face, the middle of an
-  edge, a corner or the centre of the box. Used for: the point by which the part is put
+- Zero point (owner): a vertex, the center of a circle or of a face, the middle of an
+  edge, a corner or the center of the box. Used for: the point by which the part is put
   into an assembly, the zero of the flat pattern and of exported files (DXF, STEP, STL),
   the base of ordinate dimensions on a drawing.
 - Not set: the axes and the origin of the part's own system are used as they are.

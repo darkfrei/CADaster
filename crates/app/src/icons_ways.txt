@@ -1,8 +1,8 @@
 # The pictures of the ways of a tool (the lines of the corner lists), laid behind icons_set.txt as
 # one text: a file of its own because that one is long. The same form (icons_set.txt says it).
 G Ways of a tool
-T way.rect_centre
-I way.rect_centre 3,6 21,6 21,18 3,18 3,6 ; 12,12 21,18 ; 10.5,10.5 13.5,10.5 13.5,13.5 10.5,13.5 10.5,10.5 ; 19.5,16.5 22.5,16.5 22.5,19.5 19.5,19.5 19.5,16.5
+T way.rect_center
+I way.rect_center 3,6 21,6 21,18 3,18 3,6 ; 12,12 21,18 ; 10.5,10.5 13.5,10.5 13.5,13.5 10.5,13.5 10.5,10.5 ; 19.5,16.5 22.5,16.5 22.5,19.5 19.5,19.5 19.5,16.5
 T way.rect_turned
 I way.rect_turned 2.5,13 13.5,6.1 18,13.3 7,20.2 2.5,13 ; 1,11.5 4,11.5 4,14.5 1,14.5 1,11.5 ; 12,4.6 15,4.6 15,7.6 12,7.6 12,4.6 ; 16.5,11.8 19.5,11.8 19.5,14.8 16.5,14.8 16.5,11.8
 T way.circle_2

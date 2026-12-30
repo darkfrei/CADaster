@@ -309,7 +309,7 @@ with apex A, axis a, half angle alpha (between axis and a straight line on the c
 - c = 0 (plane parallel to the axis), d = distance of the axis from the plane:
   d > r nothing; d = r one line (tangent contact, no crossing); d < r two parallel lines at
   distance sqrt(r^2 - d^2) either side of the foot of the axis.
-- otherwise: an ellipse. Centre = point where the axis pierces the plane. Minor half-axis r,
+- otherwise: an ellipse. Center = point where the axis pierces the plane. Minor half-axis r,
   along a x n. Major half-axis r / c, along the projection of a into the plane.
   Ill-conditioned when c is near 0 (huge ellipse): better cut with the face's height limits
   first, or refuse.
@@ -344,7 +344,7 @@ and hyperbola and needs a tolerance decision on the angle.
   distance r): four edges meet there. General theorem behind it: two quadrics that both
   touch a common sphere along curves intersect in plane conics.
 - general position: a space curve of degree four. Look along the axis of cylinder 1: it
-  becomes a circle of radius r1, cylinder 2 becomes a strip of half-width r2 whose centre
+  becomes a circle of radius r1, cylinder 2 becomes a strip of half-width r2 whose center
   line is at distance d (the distance between the axes). Then:
   circle wholly inside the strip (d + r1 < r2): the thin cylinder passes through, two
   separate closed curves;
@@ -363,7 +363,7 @@ and hyperbola and needs a tolerance decision on the angle.
 
 - same axis: on a half cone one circle, where the cone radius equals r (at distance
   r / tan(alpha) from the apex along the axis). Exact.
-- axes crossing, and a sphere centred at the crossing point touches both (cylinder radius
+- axes crossing, and a sphere centered at the crossing point touches both (cylinder radius
   r = s sin(alpha), s = distance apex to crossing point): two plane conics. Exact but rare.
 - everything else (parallel offset axes, skew axes, crossing in general): degree-four space
   curve. Same recipe: along each straight line of the cone the cylinder equation is
@@ -445,7 +445,7 @@ error naming the two faces and the reason, never a wrong solid. A refused case i
 result of the stage.
 
 Judge (all stages): export A, B and our result as STEP; let OpenCascade compute the same
-operation as a black box; compare volume, surface area, centre of mass (relative 1e-9 for
+operation as a black box; compare volume, surface area, center of mass (relative 1e-9 for
 exact stages, looser and stated for approximated curves), its validity check on our result,
 counts of faces/edges/vertices after its simplify step. Kernel-internal checks that need no
 judge: vol(A-B) + vol(A and B) = vol(A); vol(A or B) = vol(A) + vol(B) - vol(A and B); every

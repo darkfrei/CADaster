@@ -44,7 +44,7 @@ The plan is docs/plan-sketching.md (works S1 to S7). What it does not name, or n
 | What | Today | How known |
 |---|---|---|
 | Outline at a distance, text, regions of crossing lines | have | (docs) `offset`, `text`, `regions` |
-| A slot: two centres and a width | lack | (run) no such command in the list |
+| A slot: two centers and a width | lack | (run) no such command in the list |
 | Take edges of a body into the sketch: a face, edges, the outline seen along a direction, a cut through | lack (only the cut of a mesh) | (run) command list; (docs) `mesh.section` |
 | Repeat drawn lines in a row or a ring | lack | (docs) plan-sketching S6 |
 | Move, add and remove points of a spline that is drawn | not checked | - |
@@ -168,7 +168,7 @@ This is its own large part (C4, K.c). It stands last.
 
 ## G. Sheet metal
 
-Bend a flat sheet on a drawn line: pick the side that stays, angle, inner radius, K factor, centred or not.
+Bend a flat sheet on a drawn line: pick the side that stays, angle, inner radius, K factor, centered or not.
 
 | What | Today | How known |
 |---|---|---|

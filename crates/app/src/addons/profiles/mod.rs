@@ -32,7 +32,7 @@ What is left out is taken from the settings; the sizes of a norm: table profiles
 
 const HELP: &str = "\
 # profiles
-profiles.bar [type <t>] [norm <n>] size \"IPE 200\" [length 1500] [material S235] [origin centroid|box_corner|box_centre] [name <text>]   a bar of a standard profile, standing on z = 0 along +Z. The size is enough when only one norm has it; else the answer names the norms. Material left out: that of the norm; length and origin: the settings. Place it with place and turn.
+profiles.bar [type <t>] [norm <n>] size \"IPE 200\" [length 1500] [material S235] [origin centroid|box_corner|box_center] [name <text>]   a bar of a standard profile, standing on z = 0 along +Z. The size is enough when only one norm has it; else the answer names the norms. Material left out: that of the norm; length and origin: the settings. Place it with place and turn.
 profiles.list [type <t>] [norm <n>]   the norms with their types; with norm: its sizes, their numbers in mm, kg/m, the materials and what is switched off
 profiles.switch [type <t>] [norm <n>] [size <s>] [material <m>] on|off   switches the material when one is named, else the size, the norm, the type. What is off is not offered and its command is refused (bars that are there stay). Only the material of the norm is on at first: profiles.switch size \"L 50x50x5\" material A2 on. A material alone: for all profiles
 profiles.cutlist   all bars of the project (instances too), equal ones together: size, norm, material, length, count, metres, kg. The length is that of the box of the piece along the axis of the bar as it is now (table cutlist open: as a table)
@@ -49,7 +49,7 @@ pub(crate) static ADDON: Addon = Addon {
         ("profiles.norm", "beam/EN 10365 IPE", "the norm the panel starts with (type/norm); also that of a command that names no size"),
         ("profiles.size", "IPE 200", "the size it starts with"),
         ("profiles.length_mm", "1000", "the length it starts with; also that of a command without a length"),
-        ("profiles.origin", "centroid", "where the origin of a new bar lies in its section: centroid, box_corner or box_centre (of the box around the section)"),
+        ("profiles.origin", "centroid", "where the origin of a new bar lies in its section: centroid, box_corner or box_center (of the box around the section)"),
         (switches::OFF, "", "what is switched off: paths type, type/norm, type/norm/size with ; between them; with @material behind a path: that material of it. Easier: the command profiles.switch"),
         (switches::ON, "", "what is switched on against the library: materials other than that of the norm (angle/EN 10056-1 equal@1.4301), series a library starts switched off"),
         ("windows.profile_type", "", ""),

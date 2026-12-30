@@ -74,8 +74,8 @@ pub(crate) struct Drawing {
 pub(crate) const MARK_KEY: char = '\u{e022}';
 
 /// how the shapes are drawn: the tabs of the small panel at the right while a drawing tool is on
-const RECT_WAYS: [&str; 2] = ["2 corners", "Centre"];
-const CIRCLE_WAYS: [&str; 3] = ["Centre", "2 points", "3 points"];
+const RECT_WAYS: [&str; 2] = ["2 corners", "Center"];
+const CIRCLE_WAYS: [&str; 3] = ["Center", "2 points", "3 points"];
 
 /// the modes of the drawing tools, and the pieces of the line being drawn that are arcs
 #[derive(Clone, Default, Debug)]
@@ -605,12 +605,12 @@ impl App {
                 _ => (self.way.circle, self.pending) = (k, vec![]),
             }
             self.note = String::from(match (self.tool, k) {
-                (Tool::Rect, 1) => "click the centre, then a corner",
+                (Tool::Rect, 1) => "click the center, then a corner",
                 (Tool::Circle, 1) => "click the two ends of a diameter",
                 (Tool::Circle, 2) => "click three points of the circle",
-                (Tool::Hex, 0) => "click the centre, then the middle of a side",
-                (Tool::Hex, 1) => "click the centre, then a corner",
-                (Tool::Hex, _) => "click the centre, then where a corner looks: the side gets a round length",
+                (Tool::Hex, 0) => "click the center, then the middle of a side",
+                (Tool::Hex, 1) => "click the center, then a corner",
+                (Tool::Hex, _) => "click the center, then where a corner looks: the side gets a round length",
                 _ => "",
             });
         }

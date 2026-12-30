@@ -62,6 +62,7 @@ pub(crate) fn interface_command(app: &mut App, cmd: &str) -> Option<bool> {
 impl App {
     /// `set <key>`: the value of a setting now, its starting value and what it does
     fn setting_word(&mut self, key: &str) -> bool {
+        let key = crate::settings::renamed(key);
         if key.starts_with(crate::gui_numbers::PREFIX) {
             return crate::gui_numbers::word(self, key, "");
         }

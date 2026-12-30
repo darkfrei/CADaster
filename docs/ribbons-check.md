@@ -118,7 +118,7 @@ call); the OK of every panel (a panel that opens counts as working); the light t
 | Draw | Circle | `sketch.circle` | works |  |
 | Draw | Polygon | `sketch.polygon` | works |  |
 | Draw | Spline | `sketch.spline` | works | Spline through points: `sketch.spline`; Ellipse, parabola, conic: `tool.curves`; Offset, outline of a stroke: `tool.offset`; Text: `tool.text` |
-| Helper lines | Parallel | `helper.parallel` | works | Parallel to a line: `helper.parallel`; Level, upright, centre lines: `tool.helper` |
+| Helper lines | Parallel | `helper.parallel` | works | Parallel to a line: `helper.parallel`; Level, upright, center lines: `tool.helper` |
 | Helper lines | Square | `helper.square` | works |  |
 | Helper lines | At angle | `helper.angle` | works |  |
 | Helper lines | Auxiliary | `sketch.auxiliary` | works |  |
@@ -296,17 +296,17 @@ call); the OK of every panel (a panel that opens counts as working); the light t
 | New | Part | `new.part` | works |  |
 | New | Assembly | `macro new-assembly` | works |  |
 | Draw | Line/Arc | `sketch.line` | works | Line: `sketch.line`; Chain of lines: `sketch.line`; Arc (tabs at the right): `sketch.line`; Line at an angle: `sketch.line` |
-| Draw | Rectangle | `sketch.rect` | works | Two corners: `sketch.rect`; Centre and corner: `sketch.rect`; Turned (3 points): NOT BUILT |
-| Draw | Circle | `sketch.circle` | works | Centre and radius: `sketch.circle`; Two points (diameter): `sketch.circle`; Three points: `sketch.circle`; Touching two lines: NOT BUILT |
-| Draw | Arc | `sketch.line` | works | Centre, start, end: NOT BUILT; Three points: `sketch.line`; Tangent: `sketch.line` |
+| Draw | Rectangle | `sketch.rect` | works | Two corners: `sketch.rect`; Center and corner: `sketch.rect`; Turned (3 points): NOT BUILT |
+| Draw | Circle | `sketch.circle` | works | Center and radius: `sketch.circle`; Two points (diameter): `sketch.circle`; Three points: `sketch.circle`; Touching two lines: NOT BUILT |
+| Draw | Arc | `sketch.line` | works | Center, start, end: NOT BUILT; Three points: `sketch.line`; Tangent: `sketch.line` |
 | Draw | Spline | `sketch.spline` | works | Through points: `sketch.spline`; Ellipse, parabola, conic: `tool.curves`; Text: `tool.text`; By control points: NOT BUILT |
 | Draw | Project | `(list)` | NOT BUILT (tip says so) | Edges of a body: NOT BUILT; Outline of a face: NOT BUILT; Outline of a body: NOT BUILT |
 | Draw | Fillet | `(list)` | NOT BUILT (tip says so) | Round a corner: NOT BUILT; Cut a corner straight: NOT BUILT |
 | Draw | Equidistance | `tool.offset` | works |  |
 | Draw | Overdraw | `(list)` | NOT BUILT (tip says so) |  |
-| Draw | Helper line | `helper.parallel` | works | Level, upright, centre lines: `tool.helper`; At an angle: `helper.angle`; Parallel: `helper.parallel`; Square to: `helper.square`; Bisector: NOT BUILT |
-| Draw | Helper circle | `(list)` | NOT BUILT (tip says so) | Centre and radius: NOT BUILT; Same centre: NOT BUILT; Three points: NOT BUILT |
-| Draw | Helper point | `(list)` | NOT BUILT (tip says so) | Point: NOT BUILT; Middle of a line: NOT BUILT; Centre of a circle: NOT BUILT |
+| Draw | Helper line | `helper.parallel` | works | Level, upright, center lines: `tool.helper`; At an angle: `helper.angle`; Parallel: `helper.parallel`; Square to: `helper.square`; Bisector: NOT BUILT |
+| Draw | Helper circle | `(list)` | NOT BUILT (tip says so) | Center and radius: NOT BUILT; Same center: NOT BUILT; Three points: NOT BUILT |
+| Draw | Helper point | `(list)` | NOT BUILT (tip says so) | Point: NOT BUILT; Middle of a line: NOT BUILT; Center of a circle: NOT BUILT |
 | Modify 2D | Move/Stretch | `(list)` | NOT BUILT (tip says so) |  |
 | Modify 2D | Radius | `(list)` | NOT BUILT (tip says so) |  |
 | Modify 2D | Trim | `(list)` | NOT BUILT (tip says so) | Trim at crossings: NOT BUILT; Extend: NOT BUILT; Split: NOT BUILT; Make a corner: NOT BUILT |

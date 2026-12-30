@@ -205,7 +205,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
     /// runs on over the corners (a circle is one rhythm)
     pub(crate) fn dash_chain(&self, c: &mut Canvas, pts: &[[f64; 2]], color: u32, centre: bool, thick: bool) {
         let pat = match centre {
-            true => crate::dash::pattern(self.set.s("sketch.centre_pattern"), &[12.0, 3.0, 2.0, 3.0]),
+            true => crate::dash::pattern(self.set.s("sketch.center_pattern"), &[12.0, 3.0, 2.0, 3.0]),
             false => crate::dash::pattern(self.set.s("sketch.aux_pattern"), &[6.0, 4.0]),
         };
         let period: f64 = pat.iter().sum();
@@ -921,7 +921,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
             (true, Tool::Spline, _) if self.pending.is_empty() => spline_hint[0].as_str(),
             (true, Tool::Spline, _) => spline_hint[1].as_str(),
             (true, Tool::Rect, _) => "click the opposite corner, or type the width, Tab, the height (Tab: X and Y of the first corner) and press Enter",
-            (true, Tool::Circle, _) => "click a point of the rim, or type the size (Tab: X and Y of the centre) and press Enter",
+            (true, Tool::Circle, _) => "click a point of the rim, or type the size (Tab: X and Y of the center) and press Enter",
             (true, Tool::Mark, _) => "click where the named point goes; bolts and parts are tied to it (right click a part: Fix, Join)",
             (true, Tool::Line, _) => "click the first point of the chain",
             (true, Tool::Parallel | Tool::Square | Tool::Angle, _) if self.base.is_none() => "click the line or the straight edge the helper line refers to",
@@ -929,7 +929,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
             (true, Tool::Parallel, _) => "click the point the helper line goes through, or type its distance in mm and press Enter: it goes to the side of the mouse; a line takes its place; Esc lets the line go",
             (true, Tool::Mirror, _) => mirror_hint.as_str(),
             (true, Tool::Parallel | Tool::Square | Tool::Angle, _) => "click the point the helper line goes through; Esc ends",
-            (true, Tool::Hex, _) => "click the centre, then drag or click (the tabs at the right: across flats, across corners, side), or type the size and press Enter",
+            (true, Tool::Hex, _) => "click the center, then drag or click (the tabs at the right: across flats, across corners, side), or type the size and press Enter",
             (false, Tool::Move, _) if self.move_two() => "click the point to start from, then the point it arrives at   Ctrl + click: one piece more or less   Enter, middle click: done   Esc: one step back",
             (false, Tool::Move, _) => "drag an arrow or a ball, or type a number   Enter, middle click: done   Esc, right click: all back",
             (false, Tool::Measure, _) => "measure: click an edge, then a flat face; Esc ends",

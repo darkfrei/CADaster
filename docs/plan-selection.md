@@ -10,7 +10,7 @@ Checked on CADaster 0.0.99. How it is known: (run) tried, (docs), (code).
 
 ## What can be picked
 Rows (assembly, part, instance, sketch, mesh); in a body: face, edge, corner; in a sketch: line, arc, circle, curve,
-end point, centre, helper line, named point, region; a group that belongs together (a hole, a pocket, a rib).
+end point, center, helper line, named point, region; a group that belongs together (a hole, a pocket, a rib).
 The smallest thing under the mouse wins: corner, then line or edge, then face; in a sketch its own lines come first.
 
 ## The ways
@@ -60,7 +60,7 @@ click picks one, adds to a list, or ends it. A tool that started says what it to
 | The thing under the mouse lights and is named | have (edges, faces, lines) | (run) edge `line 40 mm`; (code) |
 | Picking faces, parts, rows; frame in the model | have | (run) `4 faces`, `1 part, wholly inside` |
 | Picking an edge | lack outside Fillet, Chamfer, Measure | (run) a click on an edge takes a face |
-| Picking a corner, an end point, a centre, a region by plain click | lack | (code) app.rs `Sel` |
+| Picking a corner, an end point, a center, a region by plain click | lack | (code) app.rs `Sel` |
 | Several sketch lines | have with Shift | (run); the status line still says `selected: nothing` |
 | Dragging a sketch line or corner | a line drags its whole outline; a corner is no thing of its own | (run) `moveline line 3` |
 | Fillet, Shell take a picked face | lack | (run) `0 of 12 edges ticked`, `Open face -` |

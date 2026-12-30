@@ -31,7 +31,7 @@ Unsupported and say which in the passport; prisms, bosses, pockets, holes, drill
 bored bodies, tapered, revolved, chamfered bodies, bent sheets, trays and results of
 `combine` must work.
 Tests (tests/mirror.rs): for at least 12 bodies of different kinds: check ok, volume and
-area equal, judge valid, centre of the mesh mirrored, mirroring twice gives the same
+area equal, judge valid, center of the mesh mirrored, mirroring twice gives the same
 volume, area, face count and mesh points (to 1e-9) as the original; the M-shaped test:
 an L profile prism mirrored in its long face and fused with itself (`combine` Fuse) gives
 a T or U profile of the expected volume.

@@ -702,7 +702,7 @@ table! {
             spline_drift_2 = 0.001, "spline_surface:drift";
             spline_ways = 0.02, "spline_face:ways";
         }
-        same_geometry "mm" "Two radii, offsets, centres or boxes are the same: faces and edges are treated as one geometry. Larger: distinct surfaces are merged. Smaller: equal surfaces stay two, the boolean refuses." {
+        same_geometry "mm" "Two radii, offsets, centers or boxes are the same: faces and edges are treated as one geometry. Larger: distinct surfaces are merged. Smaller: equal surfaces stay two, the boolean refuses." {
             boolean_any_same = 1e-06, "const SAME, SAME in boolean_any";
             boolean_snap = 1e-05, "SNAP in boolean_asm, SNAP in round, SNAP in round_pair";
             boolean_touch_same = 1e-05, "const SAME, SAME in boolean_touch";

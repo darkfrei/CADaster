@@ -25,7 +25,7 @@ A point value, accepted wherever a point is wanted:
 
 ### 1.1 Circle: three conditions, never more, never fewer
 
-A circle has three numbers (centre x, centre y, radius). So every way gives exactly three: `center` counts two; `radius` (or `diameter`) one; each point in `through` one; each entry of `touch` one. This rule is the whole list, and no two entries of the list mean the same.
+A circle has three numbers (center x, center y, radius). So every way gives exactly three: `center` counts two; `radius` (or `diameter`) one; each point in `through` one; each entry of `touch` one. This rule is the whole list, and no two entries of the list mean the same.
 
 | Given | Answers at most |
 |---|---|
@@ -70,8 +70,8 @@ There are no names `parallel` or `perpendicular`: they would say again what `ang
 
 | Way | Names | Answers |
 |---|---|---|
-| centre, start, end | `center`, `from`, `to`, `turn` | 1. `to` must lie on the circle, else refused |
-| centre, start, included angle | `center`, `from`, `sweep` (signed, + counterclockwise) | 1 |
+| center, start, end | `center`, `from`, `to`, `turn` | 1. `to` must lie on the circle, else refused |
+| center, start, included angle | `center`, `from`, `sweep` (signed, + counterclockwise) | 1 |
 | on an existing circle | `on = "Circle.1"`, `from`, `to`, `turn` | 1 |
 | three points | `from`, `through = {m}`, `to` | 1 |
 | start, end, radius | `from`, `to`, `radius`, `turn`, `long` (true = more than half a circle) | 4 |
@@ -88,13 +88,13 @@ No `bulge` name: the bulge (the number DXF files use) is tan(sweep/4), a second 
 | Thing | When | Why |
 |---|---|---|
 | named point | now | today's `mark`; `fix` and `join` need it |
-| rectangle (corners; centre and size; corner and size; tilted) | now | the commonest outline |
+| rectangle (corners; center and size; corner and size; tilted) | now | the commonest outline |
 | regular polygon | now | exists |
-| slot (two end centres and width) | now | common in real parts, tedious by hand |
+| slot (two end centers and width) | now | common in real parts, tedious by hand |
 | fillet between two sketch things | now | the commonest tangent arc |
 | chain/outline with arcs | now | exists as `poly`/`chain` |
 | mirror in the sketch | later | useful; needs ids and the rebuild first |
-| offset of a single segment or circle | now, no new command | parallel line at a distance; circle with the same centre |
+| offset of a single segment or circle | now, no new command | parallel line at a distance; circle with the same center |
 | offset of a whole outline | later | needs rules for corners and for pieces that vanish |
 | pattern in the sketch (repeats) | later | arrays of bodies already cover most cases |
 | trim, extend | never as commands | the window gesture writes a segment or arc with crossing points as ends, or `sketch:change` |
@@ -107,7 +107,7 @@ No `bulge` name: the bulge (the number DXF files use) is tan(sweep/4), a second 
 
 | Method | What it is | Verdict |
 |---|---|---|
-| `near = {x, y}` | the answer whose centre is nearest to a point | **Fails.** In the example below all 8 answers jump to another circle when one radius changes moderately. |
+| `near = {x, y}` | the answer whose center is nearest to a point | **Fails.** In the example below all 8 answers jump to another circle when one radius changes moderately. |
 | `number = 3` | place in a fixed order (say by radius) | **Fails.** The order changes, and answers vanish. |
 | side words alone | how the new thing lies against each touched thing | Stable, but **not enough**: often two answers have the same words (always for "two points and a line"). |
 | side words + `turn` | the above, plus the sense in which the touch points go round | **Unique in every case tried.** My choice. |
@@ -121,12 +121,12 @@ No `bulge` name: the bulge (the number DXF files use) is tan(sweep/4), a second 
 **`side`** of a touched thing:
 
 - between a straight thing and a circle: `left` or `right` = on which side of the straight thing (going along it) the circle lies. It is the same sentence whether the line or the circle is the new one.
-- between two circles (new circle S, radius r; old circle G, radius R): `outside` = they lie apart (distance of centres = R + r); `inside` = S lies inside G (R - r); `around` = S encloses G (r - R).
+- between two circles (new circle S, radius r; old circle G, radius R): `outside` = they lie apart (distance of centers = R + r); `inside` = S lies inside G (R - r); `around` = S encloses G (r - R).
 - a point (in `through`) has no side.
 
 A segment counts as its whole line and an arc as its whole circle. Only `sketch:fillet` demands that the touch point lies on the drawn piece.
 
-**`turn`**: take the touch points in the order written (`through` points first, then `touch`). `left` = going round the new circle counterclockwise you meet them in that order; `right` = in the opposite order. When a radius is given there are only two touch points: the third mark is then the new centre (`left` = the centre is left of the way from the first touch point to the second).
+**`turn`**: take the touch points in the order written (`through` points first, then `touch`). `left` = going round the new circle counterclockwise you meet them in that order; `right` = in the opposite order. When a radius is given there are only two touch points: the third mark is then the new center (`left` = the center is left of the way from the first touch point to the second).
 
 Why it cannot flip: three points can only change their turning sense by passing through a state where two of them coincide or all lie on one straight line. Touch points on a circle are never on one line, and they coincide only where two answers merge or vanish.
 
@@ -137,7 +137,7 @@ Lines never need `turn`: their side words are unique [computed for two circles a
 ### 2.3 What the writer must give, and what the program writes
 
 - The window and the log always carry all words.
-- A writer may leave out `side` or `turn` when the answer is already single. If two or more remain, the command is refused and lists them: words, centre, radius. A language model picks one from that list without seeing the screen.
+- A writer may leave out `side` or `turn` when the answer is already single. If two or more remain, the command is refused and lists them: words, center, radius. A language model picks one from that list without seeing the screen.
 - `turn` is omitted where touch points coincide (a point lying on a touched circle; two given circles that touch).
 
 ### 2.4 When the chosen answer stops existing
@@ -152,7 +152,7 @@ One honest limit: `inside` turns into `around` when the radius of the old circle
 
 **(a) Three circles** `Circle.1` (0,0) R10, `Circle.2` (40,0) R8, `Circle.3` (18,30) R6. All 8 [computed, miss below 1e-14 mm], all `turn = "left"` here:
 
-| Against 1 / 2 / 3 | centre | radius |
+| Against 1 / 2 / 3 | center | radius |
 |---|---|---|
 | outside, outside, outside | (21.1322, 10.6066) | 13.6447 |
 | outside, outside, around | (21.3572, 18.3292) | 18.1441 |
@@ -167,7 +167,7 @@ One honest limit: `inside` turns into `around` when the radius of the old circle
 sketch:circle { touch = {{thing="Circle.1", side="outside"}, {thing="Circle.2", side="outside"}, {thing="Circle.3", side="around"}}, turn = "left" }
 ```
 
-**(b) Two lines and a circle.** `Line.1` = x axis (towards +x), `Line.2` = y axis (towards +y), `Circle.1` (30,20) R8. The first quadrant is "left of Line.1, right of Line.2". There are 4 answers (centre = (r, r)); the other three quadrants have none, because the circle lies wholly in the first.
+**(b) Two lines and a circle.** `Line.1` = x axis (towards +x), `Line.2` = y axis (towards +y), `Circle.1` (30,20) R8. The first quadrant is "left of Line.1, right of Line.2". There are 4 answers (center = (r, r)); the other three quadrants have none, because the circle lies wholly in the first.
 
 | words (Line.1, Line.2, Circle.1) | turn | radius |
 |---|---|---|
@@ -178,7 +178,7 @@ sketch:circle { touch = {{thing="Circle.1", side="outside"}, {thing="Circle.2", 
 
 Here the side words leave pairs and `turn` separates them.
 
-**(c) Through (20,10) and (20,40), touching the x axis** (directed to +x). Two answers, both "left", both radius 25, centres (0,25) and (40,25). Neither side words nor "smaller/larger" can tell them apart. `turn` can: `left` = (0,25), `right` = (40,25).
+**(c) Through (20,10) and (20,40), touching the x axis** (directed to +x). Two answers, both "left", both radius 25, centers (0,25) and (40,25). Neither side words nor "smaller/larger" can tell them apart. `turn` can: `left` = (0,25), `right` = (40,25).
 
 ```
 sketch:circle { through = {{20, 10}, {20, 40}}, touch = {{thing="Line.1", side="left"}}, turn = "right" }
@@ -213,7 +213,7 @@ sketch:circle { through = {{20, 10}, {20, 40}}, touch = {{thing="Line.1", side="
 - Parts of things: `.start`, `.end`, `.middle`, `.center`. Outline sides: `Rect.1.bottom` (`.right`, `.top`, `.left`, named before any tilt), `Polygon.1.3`, `Chain.1.2`, `Slot.1.start` (the end cap at `from`), `.end`, `.left`, `.right`. A corner is the end of a side: `Rect.1.bottom.end`.
 - **Crossings** have two answers at most:
   - line or segment with anything round: `along = "first"` or `"last"`, in the direction of the straight thing named first in `cross`;
-  - circle with circle: `side = "left"` or `"right"` of the way from the first centre to the second;
+  - circle with circle: `side = "left"` or `"right"` of the way from the first center to the second;
   - two straight things: one answer, no word.
   A crossing that stops existing refuses the change. One crossing left where there were two (they merged): both words give it.
 - Weak spot: sides of a chain and a polygon are numbered. Editing the point list of an existing chain can move a number. `sketch:change` of a chain should therefore refuse a changed count of points while something refers to a later side.
@@ -252,7 +252,7 @@ Three linear equations leave a straight line of solutions; `w = cx² + cy² - r�
 
 [computed] All worked cases miss by less than 1e-14 mm (asked: 1e-9). Over random inputs the worst was 1.2e-7 mm, only on circles with radii of many metres or kilometres; per metre of radius it was at most 4.7e-11 mm. A separate Newton search from random starts found 1088 solutions of 200 circle triples; none was missing from the method.
 
-A radius huge against the givens is badly determined (at r = 1e6 mm the centre is uncertain by about 0.01 mm [computed]). Refuse r above 1000 times the size of the givens: "that is nearly a straight line". The limit is a setting.
+A radius huge against the givens is badly determined (at r = 1e6 mm the center is uncertain by about 0.01 mm [computed]). Refuse r above 1000 times the size of the givens: "that is nearly a straight line". The limit is a setting.
 
 ### 5.3 Degenerate inputs
 
@@ -260,7 +260,7 @@ A radius huge against the givens is badly determined (at r = 1e6 mm the centre i
 |---|---|
 | three points on one line | no circle: refuse [computed] |
 | two parallel lines + point between | 2 answers, told apart by `turn` [computed] |
-| three parallel lines; concentric circles (same centre) with a third thing that allows none | refuse [computed] |
+| three parallel lines; concentric circles (same center) with a third thing that allows none | refuse [computed] |
 | concentric circles with solutions (ring between them plus a third thing) | works through the same equations; if they leave a whole family (infinitely many), refuse: "not determined" |
 | equal radii | nothing special, 8 answers [computed] |
 | point lying on a touched circle | 1 answer, no `turn` [computed] |
@@ -283,25 +283,25 @@ Common behaviour of every tangent tool: after the last click but one, all answer
 | Segment (L) | Two points | point, point, ... (a chain until Esc) |
 | | Length and angle | point, type both |
 | | Tangent | point then circle, or circle then circle |
-| Circle (C) | Centre | centre, then rim (or type radius/diameter; or click a line or circle: tangent) |
+| Circle (C) | Center | center, then rim (or type radius/diameter; or click a line or circle: tangent) |
 | | Three | any three of points and things; preview from the third hover |
 | | Two + radius | two things, type the radius, pick |
 | Arc | Three points | start, a middle point, end |
-| | Centre | centre, start, end; the mouse's way round sets `turn` |
+| | Center | center, start, end; the mouse's way round sets `turn` |
 | | Radius | start, end, type radius, pick of 4 |
 | | Smooth | click the end of a piece, then the new end |
 | Fillet | | two things (or their corner), type the radius, pick |
-| Rectangle (R) | Corners / Centre / Tilted | 2 / 2 / 3 |
-| Polygon (Y) | | centre, corner or type the flat width |
-| Slot | | end centre, end centre, width |
+| Rectangle (R) | Corners / Center / Tilted | 2 / 2 / 3 |
+| Polygon (Y) | | center, corner or type the flat width |
+| Slot | | end center, end center, width |
 | Point | | one click |
 | Trim | | click the piece to keep: writes a segment or arc and makes the original auxiliary |
 
-What a click means: near an end, middle, centre or crossing the window writes the reference, not the numbers (as `"Segment.1.end"`), so the things follow each other. Elsewhere it writes numbers.
+What a click means: near an end, middle, center or crossing the window writes the reference, not the numbers (as `"Segment.1.end"`), so the things follow each other. Elsewhere it writes numbers.
 
 ## 7. The commands
 
-All have the space `sketch:`. Optional everywhere: `name`, and `kind = "real"|"aux"|"centre"` (auxiliary = drawn dashed, never part of an outline; a `line` is always aux or centre).
+All have the space `sketch:`. Optional everywhere: `name`, and `kind = "real"|"aux"|"center"` (auxiliary = drawn dashed, never part of an outline; a `line` is always aux or center).
 
 | Command | Names | Example |
 |---|---|---|
@@ -325,7 +325,7 @@ All have the space `sketch:`. Optional everywhere: `name`, and `kind = "real"|"a
 
 A fillet between pieces that share an end needs no `side`. Otherwise the entries of `between` are `{thing, side}`; a plain name is allowed only when the side is forced.
 
-One name, one meaning: `angle` = a direction (a tilt); `sweep` = how much an arc goes round; `turn` = which way round (`left`/`right`); `center` = the middle of a round or symmetric thing; `at` = the place of a point; `side` = as in 2.2 (and, in `cross`, the side of the centre line); `long` = the longer arc; `thing` = the name of a drawn thing.
+One name, one meaning: `angle` = a direction (a tilt); `sweep` = how much an arc goes round; `turn` = which way round (`left`/`right`); `center` = the middle of a round or symmetric thing; `at` = the place of a point; `side` = as in 2.2 (and, in `cross`, the side of the center line); `long` = the longer arc; `thing` = the name of a drawn thing.
 
 ### Today's sketch commands [READ/RAN] and what they become
 
@@ -337,7 +337,7 @@ One name, one meaning: `angle` = a direction (a tilt); `sweep` = how much an arc
 | `line from to` | `sketch:segment` |
 | `aux at dir` | `sketch:line { through, angle }` |
 | `aux helper n off` | `sketch:delete` |
-| `aux line n`, `aux circle n` `[off\|centre]` | `sketch:change { thing, kind }` |
+| `aux line n`, `aux circle n` `[off\|center]` | `sketch:change { thing, kind }` |
 | `aux mode on\|off` | stays a switch of the program, not logged |
 | `ngon at sides across turn` | `sketch:polygon` (`at` to `center`, `turn` to `angle`) |
 | `circle at radius\|diameter` | `sketch:circle` (`at` to `center`) |

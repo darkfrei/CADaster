@@ -564,7 +564,7 @@ impl App {
         let angle = f.cut.as_ref().is_some_and(|c| c.kind == Kind::Angle);
         self.blend_boxes().into_iter().filter_map(|(spot, b)| {
             Some(match spot {
-                Spot::Kind(k) => Named::new(Name::Tab, KINDS[k].1, b),
+                Spot::Kind(k) => Named { on: f.cut.as_ref().is_some_and(|c| c.kind == KINDS[k].0), ..Named::new(Name::Tab, KINDS[k].1, b) },
                 Spot::First => Named::new(Name::Field, if f.cut.is_some() { "Size" } else { "Radius" }, b),
                 Spot::Second => Named::new(Name::Field, if angle { "Angle" } else { "Size 2" }, b),
                 Spot::Flip => Named::new(Name::Button, "Flip", b),

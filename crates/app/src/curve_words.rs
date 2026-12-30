@@ -16,28 +16,28 @@ pub(crate) const SIDES: [&str; 4] = ["spline", "ellipse", "parabola", "conic"];
 const SPLINE: Form = Form {
     cmd: "spline",
     example: "spline points 0 0 10 6 25 4 40 12   or with directions at its ends   spline points 0 0 20 8 40 0 start_angle 90 end_angle -90   or   spline points 0 0 30 0 30 20 closed",
-    names: &[("points", REST), ("point", 2), ("control", REST), ("start_angle", 1), ("end_angle", 1), ("start_along", 1), ("end_along", 1), ("closed", 0), ("spacing", 1), ("aux", 0), ("centre", 0)],
+    names: &[("points", REST), ("point", 2), ("control", REST), ("start_angle", 1), ("end_angle", 1), ("start_along", 1), ("end_along", 1), ("closed", 0), ("spacing", 1), ("aux", 0), ("center", 0)],
     repeat: &["point", "points"],
     text: &["spacing"],
 };
 const ELLIPSE: Form = Form {
     cmd: "ellipse",
     example: "ellipse at 0 0 radii 20 8   or turned   ellipse at 0 0 radii 20 8 angle 30   or an arc of it, counter-clockwise   ellipse at 0 0 radii 20 8 from_angle 0 to_angle 90",
-    names: &[("at", 2), ("radii", 2), ("angle", 1), ("from_angle", 1), ("to_angle", 1), ("aux", 0), ("centre", 0)],
+    names: &[("at", 2), ("radii", 2), ("angle", 1), ("from_angle", 1), ("to_angle", 1), ("aux", 0), ("center", 0)],
     repeat: NO,
     text: NO,
 };
 const PARABOLA: Form = Form {
     cmd: "parabola",
     example: "parabola vertex 0 0 focus 0 3 height 200   or one half   parabola vertex 0 0 focus 0 3 height 200 half right   or   parabola through 0 5 10 0 20 5 angle 90",
-    names: &[("vertex", 2), ("focus", 2), ("height", 1), ("half", 1), ("from", 1), ("to", 1), ("through", REST), ("angle", 1), ("aux", 0), ("centre", 0)],
+    names: &[("vertex", 2), ("focus", 2), ("height", 1), ("half", 1), ("from", 1), ("to", 1), ("through", REST), ("angle", 1), ("aux", 0), ("center", 0)],
     repeat: &["through"],
     text: &["half"],
 };
 const CONIC: Form = Form {
     cmd: "conic",
     example: "conic from 0 0 to 30 0 apex 15 20 rho 0.4   (apex: where the tangents of both ends meet; rho 0.5 a parabola, less an ellipse, more a hyperbola)",
-    names: &[("from", 2), ("to", 2), ("apex", 2), ("rho", 1), ("aux", 0), ("centre", 0)],
+    names: &[("from", 2), ("to", 2), ("apex", 2), ("rho", 1), ("aux", 0), ("center", 0)],
     repeat: NO,
     text: NO,
 };
@@ -46,7 +46,7 @@ const POLY: Form = Form {
     example: "poly points 0 0 30 0 spline 34 6 28 14 30 20 smooth start points 0 20   or   poly points 0 0 20 0 parabola 0 20 apex 20 20   or   poly points 10 0 ellipse -10 0 around 0 0 radii 10 6 left",
     names: &[
         ("points", REST), ("point", 2), ("arc", 2), ("around", 2), ("left", 0), ("right", 0), ("spline", REST), ("start_angle", 1), ("end_angle", 1), ("smooth", 1), ("spacing", 1),
-        ("ellipse", 2), ("radii", 2), ("angle", 1), ("parabola", 2), ("conic", 2), ("apex", 2), ("rho", 1), ("aux", 0), ("centre", 0),
+        ("ellipse", 2), ("radii", 2), ("angle", 1), ("parabola", 2), ("conic", 2), ("apex", 2), ("rho", 1), ("aux", 0), ("center", 0),
     ],
     repeat: &["points", "point", "arc", "around", "left", "right", "spline", "start_angle", "end_angle", "smooth", "spacing", "ellipse", "radii", "angle", "parabola", "conic", "apex", "rho"],
     text: &["smooth", "spacing"],
@@ -110,7 +110,7 @@ fn spline(args: &[String]) -> Result<Norm, String> {
     let p = parse(f, &args)?;
     let mut o = Out::new();
     if let Some(v) = p.get("control") {
-        if p.items.iter().any(|i| !["control", "aux", "centre"].contains(&i.0)) {
+        if p.items.iter().any(|i| !["control", "aux", "center"].contains(&i.0)) {
             return Err(refuse(f, "control stands alone: the control points of cubic pieces that follow each other, 4, 7, 10 ... points"));
         }
         if v.len() < 8 || v.len() % 6 != 2 {
@@ -184,7 +184,7 @@ fn ellipse(args: &[String]) -> Result<Norm, String> {
             };
             let sweep = value(b) - value(a);
             if sweep.abs() < num!(length.smallest_size.solids) || sweep.abs() >= 360.0 {
-                return Err(refuse(f, "from_angle and to_angle are two directions from the centre, less than a turn apart (the whole ellipse: leave both out)"));
+                return Err(refuse(f, "from_angle and to_angle are two directions from the center, less than a turn apart (the whole ellipse: leave both out)"));
             }
             let (t0, mut t1) = (ray(a), ray(b));
             while t1 <= t0 + num!(param.range_end.boolean) {
@@ -206,7 +206,7 @@ fn parabola(args: &[String]) -> Result<Norm, String> {
     let three: Vec<String> = p.items.iter().filter(|i| i.0 == "through").flat_map(|i| i.1.iter().cloned()).collect();
     let span = if p.has("through") {
         let v = &three;
-        if p.items.iter().any(|i| !["through", "angle", "aux", "centre"].contains(&i.0)) {
+        if p.items.iter().any(|i| !["through", "angle", "aux", "center"].contains(&i.0)) {
             return Err(refuse(f, "a parabola is given by vertex and focus, or by through (three points) and angle (the direction its axis opens to): not both"));
         }
         if v.len() != 6 {
@@ -401,7 +401,7 @@ pub(crate) fn poly(args: &[String]) -> Result<Norm, String> {
                 let (a, b) = (begun()?, pair(v));
                 let more = after(&p, &mut i, &["around", "radii", "angle", "left", "right"]);
                 let got = |n: &str| more.iter().find(|m| m.0 == n).map(|m| m.1);
-                let (Some(c), Some(r)) = (got("around"), got("radii")) else { return Err(refuse(f, "after ellipse <x> <y> (where it ends) come around <x> <y> (its centre) and radii <a> <b>")) };
+                let (Some(c), Some(r)) = (got("around"), got("radii")) else { return Err(refuse(f, "after ellipse <x> <y> (where it ends) come around <x> <y> (its center) and radii <a> <b>")) };
                 let e = Ellipse { at: pair(c), radii: pair(r), angle: got("angle").map_or(0.0, |w| value(&w[0])) };
                 let turn = match (got("left").is_some(), got("right").is_some()) {
                     (true, false) => Some(true),
@@ -415,7 +415,7 @@ pub(crate) fn poly(args: &[String]) -> Result<Norm, String> {
                 more.iter().filter(|m| !["left", "right"].contains(&m.0)).for_each(|m| o.put(m.0, m.1.clone()));
                 o.put(if left { "left" } else { "right" }, vec![]);
             }
-            "aux" | "centre" => {}
+            "aux" | "center" => {}
             other => return Err(refuse(f, &format!("{other} belongs behind the side it describes"))),
         }
     }
@@ -460,7 +460,7 @@ fn ellipse_side(e: &Ellipse, a: P2, b: P2, left: Option<bool>) -> Result<(Vec<Sp
         let on = e.toward(q).1;
         let off = (on[0] - q[0]).hypot(on[1] - q[1]);
         if off > num!(length.same_geometry.model_arc_fit) {
-            return Err(format!("poly: {} {} lies {} mm beside that ellipse; from its centre in that direction it has the point {:.6} {:.6} (write the numbers with six decimals or more)", num_text(q[0]), num_text(q[1]), num_text(off), on[0], on[1]));
+            return Err(format!("poly: {} {} lies {} mm beside that ellipse; from its center in that direction it has the point {:.6} {:.6} (write the numbers with six decimals or more)", num_text(q[0]), num_text(q[1]), num_text(off), on[0], on[1]));
         }
     }
     if (a[0] - b[0]).hypot(a[1] - b[1]) <= num!(length.same_geometry.model_arc_fit) {

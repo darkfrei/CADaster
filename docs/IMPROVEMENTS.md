@@ -413,7 +413,7 @@ for MCP uses `Part::step_text` and so loses the colours that step_paint.rs:28 ad
 - paint.rs:56 chooses the icon of a flat blank by the words " flat" in the row's name. Against "ids, not names";
   rename the row and the icon changes. Use a mark of the part.
 - `cad_view` presses keys (mcp.rs:578): a picture for the assistant turns the view of the person.
-- README ×2 and GUIDE.ru.txt say 0.0.29; commands ×2 say 0.0.35 (falls away with 4).
+- README x2 and GUIDE.ru.txt say 0.0.29; commands x2 say 0.0.35 (falls away with 4).
 - The panel width 262 is typed 19 times in 8 files (falls away with 9).
 
 ### 28. Disk and dependencies of worker copies
@@ -538,10 +538,10 @@ files, typically about 30.
 
 | feature, example | files | which |
 |---|---|---|
-| Command: `fillet`, 0.0.58 | 30 (25 changed, 5 new) | Code, 17 shared: app, doc, model, pairs, project, protect, mcp, paint, panel_head, main, stepin, ribbon_core, ribbon_direct, ribbon_direct_tabs, ribbon/sets_tests, ribbon_strip, sheet/unfold. Cargo ×2, docs ×6. New: fillet, doc_fillet, fillet_panel, fillet_tests, an example |
-| Add-on in Rust: `bearings`, 0.0.57 | 36 (8 in its folder) | 16 shared code files: addons/data, addons/mod, addons/library, fasteners/mod, fasteners/parts (only six times `bodies: None`), app, doc, main, mcp, model, project, ribbon/sets_tests, ribbon_strip, settings, step_paint, tables. 2 icon lists, an icon script, Cargo ×2, docs ×7 |
+| Command: `fillet`, 0.0.58 | 30 (25 changed, 5 new) | Code, 17 shared: app, doc, model, pairs, project, protect, mcp, paint, panel_head, main, stepin, ribbon_core, ribbon_direct, ribbon_direct_tabs, ribbon/sets_tests, ribbon_strip, sheet/unfold. Cargo x2, docs x6. New: fillet, doc_fillet, fillet_panel, fillet_tests, an example |
+| Add-on in Rust: `bearings`, 0.0.57 | 36 (8 in its folder) | 16 shared code files: addons/data, addons/mod, addons/library, fasteners/mod, fasteners/parts (only six times `bodies: None`), app, doc, main, mcp, model, project, ribbon/sets_tests, ribbon_strip, settings, step_paint, tables. 2 icon lists, an icon script, Cargo x2, docs x7 |
 | Add-on in Rust with its own panel: `profiles`, in work | 56 | 16 shared code files: app, app_panels, data, doc, library, mcp, addons/mod, paint, panel_head, project, protect, settings, settings_window, sheet/panel, table_list, tables |
 | Add-on as data: `pins` | 3, and the lists typed by hand | library.lua, the sizes, one line in `BUILT_IN` (addons/data.rs:27); then tables.rs:351, the pinned ribbon list, docs |
-| Setting: `view.mouse`, 0.0.56 | 10 to 13 | settings.rs (row), settings_window.rs (allowed values), app.rs (use), paint.rs (hint), ribbon_direct_tabs.rs (tip), a test, GUIDE ×2, commands ×2, CHANGELOG ×2 |
+| Setting: `view.mouse`, 0.0.56 | 10 to 13 | settings.rs (row), settings_window.rs (allowed values), app.rs (use), paint.rs (hint), ribbon_direct_tabs.rs (tip), a test, GUIDE x2, commands x2, CHANGELOG x2 |
 | Panel: the one of `fillet` | 3 shared, 1 new | app.rs (field, `new`, `moved`, `press`, `wheel`, `key`, `run`, `new_project`), paint.rs (`frame`, text line), panel_head.rs (`panel_now`) |
 | Button | 4 to 6 | its action with a free character, its place, a row in the set `direct`, the pinned list and count in sets_tests.rs, an arm in `App::key` |

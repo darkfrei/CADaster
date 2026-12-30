@@ -995,6 +995,8 @@ pub(crate) fn read_owned(text: &str, reg: &Registry, builtin: &[Entry], builtin_
 
 /// a button as the window draws it
 pub(crate) struct Shown {
+    /// the action when the row runs exactly one `ui <id>` (two actions may share a key)
+    pub id: Option<&'static str>,
     pub group: String,
     pub label: String,
     pub icon: String,
@@ -1143,6 +1145,11 @@ impl State {
         self.layout = Layout::build(&self.entries, registry());
     }
 
+    /// the command line of a row that is not a single `ui`, by its private key
+    pub(crate) fn run_of(&self, key: char) -> Option<String> {
+        self.layout.rows.iter().find(|r| r.key == key).and_then(|r| r.run.clone())
+    }
+
     /// the buttons of a tab, as paint.rs draws them (with Less on only the main ones)
     pub(crate) fn shown(&self, app: &App, tab: usize) -> Vec<Shown> {
         let less = app.ribbon_less();
@@ -1159,7 +1166,7 @@ impl State {
             let on = r.action.and_then(|a| a.lit).is_some_and(|f| f(app));
             let why = if r.soon { None } else { r.action.and_then(|a| a.why_not(app)) };
             let (label, icon) = crate::ribbon_more::face_of(app, r.action, &r.label, &r.icon);
-            out.push(Shown { group: r.group.clone(), label, icon, key: r.key, on, tip: r.tip.clone(), size: r.size, soon: r.soon, menu: r.menu.clone(), more: r.more, why });
+            out.push(Shown { id: r.action.map(|a| a.id), group: r.group.clone(), label, icon, key: r.key, on, tip: r.tip.clone(), size: r.size, soon: r.soon, menu: r.menu.clone(), more: r.more, why });
         }
         out
     }

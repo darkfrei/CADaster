@@ -43,7 +43,7 @@ Everything in the add-on is one of three kinds:
 |---|---|
 | how fast does the lid fall, does it swing | "needs time and mass inertia; this add-on has neither" |
 | impact, noise, vibration | the same |
-| motor speed too high for a static answer | a WARNING with a number: largest acceleration of a centre of mass from the sweep x speed^2, as % of gravity. Crank 50, rod 150: 0.75 % at 10 turns a minute, 27 % at 60 (s7). Limit = parameter, 5 % |
+| motor speed too high for a static answer | a WARNING with a number: largest acceleration of a center of mass from the sweep x speed^2, as % of gravity. Crank 50, rod 150: 0.75 % at 10 turns a minute, 27 % at 60 (s7). Limit = parameter, 5 % |
 | bending of a shaft, stress | "bodies are rigid here" |
 | friction | "calculated without friction"; a simple allowance comes later (section 10) |
 - One limit is easy to forget: a rigid answer is useless where bending is as large as the clearance (long thin shaft in three bearings). The program cannot
@@ -73,8 +73,8 @@ The basic joints are nearly the same everywhere; we take the majority names (`re
 | pick | gives | picks on both sides -> proposed joint |
 |---|---|---|
 | cylinder or cone face, torus | axis, radius | cylinder + cylinder -> `cylindrical`; + a pair of touching faces -> `revolute` |
-| circle edge | centre, axis, radius | circle + circle -> `revolute` |
-| sphere face | centre, radius | sphere + sphere -> `ball` |
+| circle edge | center, axis, radius | circle + circle -> `revolute` |
+| sphere face | center, radius | sphere + sphere -> `ball` |
 | plane face | plane | plane + plane -> `planar`; + parallel edge -> `slider` |
 | straight edge, vertex, zero point | line, point | vertex + plane -> `point_plane` |
 
@@ -137,7 +137,7 @@ N in the rod, 301.5 N sideways on the guide; at 0 and 180 degrees exactly 0. The
 
 | load | needs | parameters (default first) |
 |---|---|---|
-| force on a face | N | point: centre of the area, centre of the hole, picked; direction: against the normal, an axis, x y z; when the part turns: keeps its direction in space, turns with the part |
+| force on a face | N | point: center of the area, center of the hole, picked; direction: against the normal, an axis, x y z; when the part turns: keeps its direction in space, turns with the part |
 | pressure on a face | N/mm2 | always turns with the part; total = pressure x sum of the normals, exact also for curved faces |
 | moment on a part | N mm | axis of a face or x y z |
 | weight | - | on; 9.81 m/s2 along -Y; mass from volume x density, or typed in |
@@ -145,7 +145,7 @@ N in the rod, 301.5 N sideways on the guide; at 0 and 180 degrees exactly 0. The
   no energy; then the balance of forces is solved directly, and "stable" means only "it pushes back when moved a little".
 - **More supports than statics can separate.** With redundant rows the reactions have many correct answers. A single reaction is certain exactly when its row
   is zero in every redundant pattern (other tests on the same matrix: [14][18]). Two revolutes on a door: NO single reaction is certain. With `tilt free` in
-  both: the sideways forces are certain (300 N door, centre 400 out, hinges 1400 apart: +-85.71 N); only the sum of the weight is (300 N), not its share.
+  both: the sideways forces are certain (300 N door, center 400 out, hinges 1400 apart: +-85.71 N); only the sum of the weight is (300 N), not its share.
 - What others do: SolidWorks Motion, Ansys and Altair drop surplus rows [15][16][17]; a door then shows its force in one hinge only [17]. Creo says the motion
   is right and the reactions are not [2]. Specialists call such picks pure mathematics without physics [18]. Options:
 
@@ -239,7 +239,7 @@ it pushes and never pulls. Together with section 1 this needs nothing new: lowes
 - *Latch, mode `balance`.* Lever 30, spring 2 N/mm, free 40, to a point 50 from the pivot, stop at 40 degrees. Closed: pressed on the stop with 395 N mm (13.2
   N); opens above 684 N mm, springs over at 0, rests open at -53.1. Without the stop: 4 places of rest, 2 stable; with a motor of 700 N mm one stable place is
   left, with 2000 none.
-- *Gas strut on a lid, mode `balance`.* Lid 100 N, centre at 400; strut 160 N, K 1.2, 250 to 440 long. Shut it stays shut (2 N at the handle lift it); balance
+- *Gas strut on a lid, mode `balance`.* Lid 100 N, center at 400; strut 160 N, K 1.2, 250 to 440 long. Shut it stays shut (2 N at the handle lift it); balance
   at 65.8 degrees, not stable: below it falls shut, above it opens to the end of the strut at 73.1. **But 10 N of rubbing in the strut (both ways) let the lid
   stay anywhere from 0 to 68.9 degrees.** Without rubbing the answer is right as a formula and wrong for the hand on the lid. So the strut gets `rub <N>` from
   the start, and the answer is a zone, not a point.
@@ -249,8 +249,8 @@ it pushes and never pulls. Together with section 1 this needs nothing new: lowes
 |---|---|
 | exact plane, cylinder, cone, sphere, torus of a face | exists (`Surface` in the kernel) |
 | volume, exact or refused; density of materials | exists (`volume_checked`; `density` in the material list) |
-| centre of mass | MISSING: same surface integrals as the volume, one power higher. No inertia tensor needed |
-| centre of area and sum of normals of a face | MISSING as public functions |
+| center of mass | MISSING: same surface integrals as the volume, one power higher. No inertia tensor needed |
+| center of area and sum of normals of a face | MISSING as public functions |
 | ids of elements and faces that survive changes | decided; I did not check how far built. The first condition for this add-on |
 | part as instance / assembly as instance | exists / decided, not built |
 | solver | the sketch solver works by the same plan (islands, smallest step, small parts when the jump is too big); same method, new code for space, no shared code |
@@ -312,7 +312,7 @@ Joints, loads, springs and motors are rows in the tree of their assembly, with i
 ## 10. Build order
 | stage | built | the user sees |
 |---|---|---|
-| 0 | ids of faces and elements, centre of mass, hook for places | nothing |
+| 0 | ids of faces and elements, center of mass, hook for places | nothing |
 | 1 | ground, seven basic joints, limits, freedom sentences, dragging, pose, play | the door swings, the crank turns; "what can still move" |
 | 2 | mode `motion`: loads, weight, springs, struts, sweep, table, curve, arrows, `range` | torque curve of door closer and scissor lift |
 | 3 | mode `balance`: places of rest, stability, stops that push, `rub` of struts | latch, lid with gas strut |

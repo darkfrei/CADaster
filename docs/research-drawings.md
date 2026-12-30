@@ -23,7 +23,7 @@ Date: 2026-12-20. Tags: **[fetched]** = I opened the page and saw the statement;
 | Weld symbols | ISO 2553:2019 (edition 5, corrected 2021) is at "to be revised", ISO/DIS 2553 expected to replace it soon. Two symbol systems: dual reference line and single reference line. | https://www.iso.org/standard/72740.html [fetched] |
 | Weld tolerances | **ISO 13920:2023** (lengths, angles, shape, position of welded structures; 4 classes; drawing tolerances take precedence) replaces ISO 13920:1996. | https://www.boutique.afnor.org/en-gb/standard/iso-139202023/welding-general-tolerances-for-welded-constructions-dimensions-for-lengths-/xs143640/346067 [fetched] |
 | Threads | ISO 6410 exists (1981 edition and Part 2 seen in catalogue); current edition not verified. Convention: major diameter thin line 3/4 circle on end view [memory]. | https://www.iso.org/standard/12749.html [snippet] |
-| Sheet metal | No dedicated ISO drawing standard found. Practice (from CAD vendors): flat-pattern view, bend notes on bend centrelines, a bend table listing all bends, bend tags linking table rows to the view. | https://help.autodesk.com/cloudhelp/2026/ENU/Inventor-Help/files/GUID-29BEB900-C220-49DB-B11D-4F69DEC211E7.htm [fetched] |
+| Sheet metal | No dedicated ISO drawing standard found. Practice (from CAD vendors): flat-pattern view, bend notes on bend centerlines, a bend table listing all bends, bend tags linking table rows to the view. | https://help.autodesk.com/cloudhelp/2026/ENU/Inventor-Help/files/GUID-29BEB900-C220-49DB-B11D-4F69DEC211E7.htm [fetched] |
 
 Note on withdrawals: the line-type standard changed twice in two years; the "ISO 128-24" that many workshops know no longer exists. Cite "ISO 128-2" in the title block, not 128-24.
 
@@ -66,7 +66,7 @@ In ISO 1101:2017 the modifier is called **combined zone** (older texts and PTC h
 ## What CADaster should do
 
 **Minimal first version (a workshop accepts it):** (Evidence in brackets.)
-1. First-angle projection of the model into front/top/side views, hidden lines dashed, silhouettes of cylinders/cones, centre lines. Analytic projection in own kernel (strong for silhouette idea [memory]; OCCT facts [fetched] show exact vs polygon trade-off).
+1. First-angle projection of the model into front/top/side views, hidden lines dashed, silhouettes of cylinders/cones, center lines. Analytic projection in own kernel (strong for silhouette idea [memory]; OCCT facts [fetched] show exact vs polygon trade-off).
 2. Line types/widths per ISO 128-2:2022, A-size sheet with border (ISO 5457), title block with ISO 7200 fields, first-angle symbol, scale from the preferred series, lettering ISO 3098 style single-stroke font (status [fetched], contents [memory]).
 3. Linear/diameter/radius dimensions attached to model edges, ISO 129-1 style arrows (status [fetched], detail [memory]); a general-tolerance note "ISO 2768-mK" must be reviewed: 2768-1 is replaced by ISO 2768:2026 and -2 by ISO 22081 [fetched], so the note text should be a user-editable field.
 4. Simple full section (cut plane, hatch, section line) per ISO 128-3 [status fetched; details memory].

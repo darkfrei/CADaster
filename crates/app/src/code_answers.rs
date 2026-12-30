@@ -74,7 +74,7 @@ fn edge(line: &str) -> Option<Answer> {
     if let Some(l) = before(rest, "mm").first() {
         out.push(("length", Answer::Num(*l)));
     }
-    for (name, words) in [("from", ", from "), ("to", " to "), ("center", "centre "), ("radius", "radius ")] {
+    for (name, words) in [("from", ", from "), ("to", " to "), ("center", "center "), ("radius", "radius ")] {
         // (`to` only behind `from`)
         let text = if name == "to" { rest.split_once(", from ").map_or("", |x| x.1) } else { rest };
         let v = behind(text, words);

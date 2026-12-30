@@ -1246,7 +1246,7 @@ vase.measure_lean p p b a
 file.save_full l+ l b+ b
 edit.scissors r# r# r# r# r# r# r# r# r# r# r# r# r# r# r# r# r# r#
 # the pictures of icons_ways.txt
-way.rect_centre s+ s a+ a+
+way.rect_center s+ s a+ a+
 way.rect_turned s+ a+ a+ a+
 way.circle_2 s+ s a+ a+
 way.circle_3 s+ a+ a+ a+

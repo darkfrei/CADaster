@@ -21,6 +21,10 @@ use std::time::{Duration, Instant};
 
 #[path = "show_calls.rs"]
 mod calls;
+#[cfg(test)]
+pub(crate) fn already(app: &mut App, place: &crate::finder::Place) -> bool {
+    calls::already::already(app, place, None)
+}
 #[path = "show_paint.rs"]
 mod paint;
 pub(crate) use calls::Act;
@@ -632,6 +636,15 @@ impl Show {
 }
 
 impl Show {
+    // a line of the lesson's log
+    fn skipped(&mut self, what: &str) {
+        let line = format!("step {}: {what}: skipped, it is so already", self.step);
+        if self.live {
+            println!("{line}");
+        }
+        self.script.say(line);
+    }
+
     fn stopped_at(&self, why: &str) -> String {
         format!("the lesson stopped at step {}: {why}", self.step.max(1))
     }

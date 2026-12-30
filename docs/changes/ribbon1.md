@@ -45,7 +45,7 @@
 | Modeling / Draw: Line/Arc > Chain of lines | draw.line_arc | sketch.chain | one way of the line tool: the chain |
 | Modeling / Draw: Line/Arc > Arc (tabs at the right) | sketch.line | way.arc_on | one way of a tool: a picture of its own (point 4) |
 | Modeling / Draw: Line/Arc > Line at an angle | draw.line_arc | way.line_angle | one way of a tool: a picture of its own (point 4) |
-| Modeling / Draw: Rectangle > Centre and corner | sketch.rect | way.rect_centre | one way of a tool: a picture of its own (point 4) |
+| Modeling / Draw: Rectangle > Center and corner | sketch.rect | way.rect_center | one way of a tool: a picture of its own (point 4) |
 | Modeling / Draw: Rectangle > Turned (3 points) | draw.rect | way.rect_turned | not built; drawn for its way (point 4) |
 | Modeling / Draw: Circle > Two points (diameter) | sketch.circle | way.circle_2 | one way of a tool: a picture of its own (point 4) |
 | Modeling / Draw: Circle > Three points | sketch.circle | way.circle_3 | one way of a tool: a picture of its own (point 4) |
@@ -54,7 +54,7 @@
 | Modeling / Draw: Spline > Ellipse, parabola, conic | draw.spline | way.conic | the same tool: default's picture |
 | Modeling / Draw: Equidistance | draw.equidistance | sketch.offset | the same tool: default's picture |
 | Modeling / Draw: Helper line | draw.helper_line | helper.parallel | the same tool: default's picture |
-| Modeling / Draw: Helper line > Level, upright, centre lines | helper.parallel | way.helper_level | the same tool: default's picture |
+| Modeling / Draw: Helper line > Level, upright, center lines | helper.parallel | way.helper_level | the same tool: default's picture |
 | Modeling / Modify 2D: Mirror | mod2d.mirror | sketch.mirror | the same tool: default's picture |
 | Modeling / Modify 2D: More > Clear the sketch | mod2d.clear | sketch.clear | the same tool: default's picture |
 | Modeling / Model: Pull | model.pull | model.extrude | the same tool: default's picture |

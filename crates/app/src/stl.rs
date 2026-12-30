@@ -356,6 +356,12 @@ impl App {
             Ok(()) => format!("saved {}{there}{warning}", path.display()),
             Err(e) => format!("! not saved: {e}"),
         };
+        if !self.note.starts_with('!') {
+            match node {
+                Some(n) => crate::recent::used_one(self, path, n),
+                None => crate::recent::used(self, path, 0),
+            }
+        }
         crate::show::said_saved(self, path, &warning);
         self.say_thread(node, false);
     }

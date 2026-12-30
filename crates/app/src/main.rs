@@ -123,6 +123,8 @@ mod verbs_files;
 mod hands_tests;
 mod verbs_table;
 mod mcp;
+mod cards;
+mod recent;
 mod measure;
 mod menus;
 mod through_panel;
@@ -1083,6 +1085,13 @@ fn main() {
     // a project file given at the start takes the place of the working project: that one is not replayed only to be put aside
     // (it goes to project-old.cadaster as it is). Read it after all when the given file cannot be opened
     app.builds_beside = true;
+    // the empty start (setting files.start_with): the working project of the last session is put away (recent.rs). A start
+    // after an update is no start of the person's: that one goes on where it was
+    if app.set.s("files.start_with") != "last" && (a.len() < 2 || dropped.is_some()) && std::env::var("CADASTER_UPDATED").is_err() {
+        if let Err(why) = recent::put_away(&mut app, &places::project_file(&dir)) {
+            start_log::mark(Files, "the last project is not put away, it is read", &why);
+        }
+    }
     let mut given = false;
     if let Some(p) = dropped.as_deref().filter(|p| !show::is_show(p) && takes_the_place(p, &places::project_file(&dir))) {
         given = open_instead(&mut app, p, places::project_file(&dir));

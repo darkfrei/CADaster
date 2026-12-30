@@ -122,6 +122,10 @@ table! {
         right_row = 28.0, "px", 18 .. 80, "the height of its rows";
         right_head = 22.0, "px", 18 .. 80, "the height of its heading";
         question_under = 120.0, "px", 24 .. 600, "how far under the bar the questions before something is lost stand, clear of the status line";
+        card_width = 480.0, "px", 320 .. 900, "the width of the list of File > Open with its pictures";
+        card_row = 84.0, "px", 56 .. 200, "the height of one file of it";
+        card_picture = 72, "count", 32 .. 160, "the side of the small picture of what a file holds, pixels";
+        card_big = 256, "count", 96 .. 512, "the side of the picture that stands beside the list for the file under the mouse, pixels";
         popup_rows = 24, "count", 4 .. 200, "the most rows a list that drops down shows";
         help_width = 440.0, "px", 240 .. 1000, "the width of the help of a panel; its lines are broken to fit";
         head_button = 20.0, "px", 14 .. 40, "the side of the buttons in the head of a panel: ok, cancel, help";

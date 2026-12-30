@@ -24,6 +24,7 @@ const MARK: f64 = 12.0;
 const LIST_TOP: f64 = 10.0;
 
 /// a list to choose from, with a slider when it is long
+#[derive(Clone)]
 pub(crate) struct Popup {
     pub kind: &'static str,
     pub items: Vec<String>,
@@ -234,6 +235,13 @@ impl App {
     /// under the button (not where a list was left: it belongs to its button)
     pub(crate) fn open_ribbon_menu(&mut self, b: &crate::paint::Button) {
         let y = if b.size.full() { self.ribbon_drawn_h() } else { b.y + b.h };
+        // the list of Open shows what was open before, with the other lines of its menu under it
+        if b.menu.iter().any(|l| l.run == "ui file.open") {
+            let others: Vec<crate::ribbon::Entry> = b.menu.iter().filter(|l| l.run != "ui file.open").cloned().collect();
+            if self.recent_list(Some((b.x, y)), &others) {
+                return;
+            }
+        }
         self.open_ribbon_lines(&b.label, b.menu.clone(), b.x, y);
     }
 
@@ -290,6 +298,10 @@ impl App {
         let (row_h, size) = (self.row_h(), self.size);
         // the bars of a table list (table_list.rs) take room too
         let (xt, xb) = self.popup.as_ref().map_or((0.0, 0.0), |p| self.list_extra(p.kind));
+        // (the list with pictures lights the entry under the mouse and shows its picture large)
+        if self.popup.as_ref().is_some_and(|p| p.kind == crate::cards::LIST) {
+            return self.cards_moved((sx - dx, sy - dy), (sx, sy));
+        }
         // (the mouse moved over a line of a question marks it)
         if let Some(p) = self.popup.as_ref().filter(|p| crate::opening::is_question(p.kind) && p.drag == 0 && sx >= p.x && sx < p.x + p.w && sy >= p.y) {
             let line = ((sy - p.y) / row_h) as usize;
@@ -333,6 +345,11 @@ impl App {
     pub(crate) fn popup_press(&mut self, sx: f64, sy: f64, button: &str) -> bool {
         // the bars of a table list: switch, Edit, Insert, Delete, Apply, Close, Help, pin
         if self.list_tools_press(sx, sy, button) {
+            self.click = None;
+            return true;
+        }
+        if self.popup.as_ref().is_some_and(|p| p.kind == crate::cards::LIST) {
+            self.cards_press(sx, sy, button);
             self.click = None;
             return true;
         }
@@ -452,6 +469,10 @@ impl App {
 
     /// the wheel scrolls the open list. true: used
     pub(crate) fn popup_wheel(&mut self, notches: f64) -> bool {
+        if self.popup.as_ref().is_some_and(|p| p.kind == crate::cards::LIST) {
+            self.cards_wheel(notches);
+            return true;
+        }
         if let Some(p) = &mut self.popup {
             let most = p.items.len().saturating_sub(p.rows);
             p.top = (p.top as f64 - notches * 3.0).clamp(0.0, most as f64) as usize;
@@ -464,6 +485,9 @@ impl App {
     // grip at its top left corner moves it, one at its bottom right corner sizes it
     pub(crate) fn popup_paint(&self, c: &mut Canvas) {
         let Some(p) = &self.popup else { return };
+        if p.kind == crate::cards::LIST {
+            return self.cards_paint(c, p);
+        }
         let (w, row_h) = (p.w, self.row_h());
         let rows = p.shown();
         let (tabs, hdr) = p.bars(row_h);

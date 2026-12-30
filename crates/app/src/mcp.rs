@@ -853,7 +853,10 @@ pub fn call(app: &mut App, name: &str, args: &J) -> Reply {
             };
             let there = crate::export_said::there(path);
             match text.and_then(|t| crate::show::write(path, t).map_err(|e| e.to_string())) {
-                Ok(()) => Reply::ok(format!("written: {path}{there}{warning}")),
+                Ok(()) => {
+                    crate::recent::used(app, path.as_ref(), 0);
+                    Reply::ok(format!("written: {path}{there}{warning}"))
+                }
                 Err(e) => Reply::no(e),
             }
         }

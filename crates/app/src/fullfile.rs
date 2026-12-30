@@ -433,6 +433,7 @@ impl App {
                 self.note = format!("{}   ! {t}", self.note);
             }
             self.step_shown(first);
+            crate::recent::used(self, path, first);
             self.record(&format!("  added: {name}"));
             crate::panels::ran(self, "file.add");
             self.keep();
@@ -505,6 +506,11 @@ impl App {
             }
             Err(e) => format!("! {name} was not opened, the open project is as it was: {e}"),
         };
+        if ok && crate::recent::restore(self, path) {
+            self.note = String::from("the work that was not saved is the open project again; it is in no file yet");
+        } else if ok {
+            crate::recent::used(self, path, 0);
+        }
         if crate::code::is_code(name) {
             self.code_opened(ok);
         }
@@ -535,6 +541,7 @@ impl App {
             self.project_name = path.file_stem().map(|n| n.to_string_lossy().into_owned());
             self.is_in_file(path);
             self.mark_saved(self.save_target(path).or_else(|| Some(path.to_path_buf())));
+            crate::recent::used(self, path, 0);
             crate::show::said_saved(self, path, "");
         }
         done.is_ok()

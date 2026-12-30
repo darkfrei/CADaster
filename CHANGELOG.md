@@ -2,6 +2,25 @@
 
 All notable changes to CADaster, newest version first. Russian version: [CHANGELOG.ru.md](CHANGELOG.ru.md).
 
+## 0.0.126
+
+A start with an empty project, and Open shows what was open before. The owner: "I want CADaster to start without the project of the
+last time. But the menu Open can show the projects, assemblies, parts and sketches opened before, with an icon and a preview."
+
+### Changed
+- **The program starts with a new, empty project** (`files.start_with = empty`; `last` is the old way). Work of the last session that is
+  in no file is the first line of File > Open and stays there until it is opened or taken out; every such session has its own line.
+- **File > Open is a list of cards**: the files opened or saved lately, newest first, with the picture of the kind, a picture of the
+  contents, name, folder and age; a larger picture under the mouse. A cross or a right click takes a line out; a file that is gone
+  is pale. Below stand "Other file ...", the other lines of Open and the examples.
+
+### Added
+- Settings `files.start_with` (empty | last) and `files.recent_count` (12).
+- The kind of a file is read from its contents: project, assembly, part, sketch, code, STEP.
+
+### Known
+- Not tried on Windows with the system's file window, nor with two windows of the program at once.
+
 ## 0.0.125
 
 Toy bricks that print without supports, as generators with a form. The owner: "You can add my bricks, the ones optimised for printing

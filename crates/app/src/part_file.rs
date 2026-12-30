@@ -201,6 +201,10 @@ impl App {
                 Err(e) => format!("! not saved: {e}"),
             },
         };
+        if !self.note.starts_with('!') {
+            let active = self.project.part;
+            crate::recent::used(self, path, active);
+        }
     }
 
     /// a saved part comes in as a new part
@@ -209,6 +213,7 @@ impl App {
             Ok(text) => {
                 // in quotes (the name may have blanks), in letters a command can hold
                 let name = crate::stepin::ascii(item.trim_end_matches(".cadaster-part"));
+                let first = self.project.nodes.len();
                 if self.run(&format!("part name \"{name}\"")) {
                     // the part is made from its history: no sketch objects come with it
                     let lines: Vec<String> = text.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')).map(|l| format!("history {l}")).collect();
@@ -221,6 +226,9 @@ impl App {
                         Some(l) => format!("! {item}: stopped at \"{}\": {}", said_short(&l), self.note.trim_start_matches("! ")),
                         None => format!("{item} inserted as a new part, added to the project: {} lines of its history", lines.len()),
                     };
+                    if !self.note.starts_with('!') {
+                        crate::recent::used(self, path, first);
+                    }
                 }
             }
             Err(e) => self.note = format!("! {item}: {e}"),

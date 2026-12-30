@@ -89,6 +89,16 @@ impl App {
         self.run(format!("step.open file \"{}\" {words}", path.display()).trim_end());
     }
 
+    /// the command step.open worked: the file is in the list of File > Open, and its rows are shown
+    pub(crate) fn step_opened(&mut self, top: usize, line: &str) {
+        self.step_shown(top);
+        let Some(file) = crate::pairs::tokens(line).into_iter().find(|w| KINDS.iter().any(|k| w.ends_with(k))) else { return };
+        let path = [PathBuf::from(&file), crate::places::step_files(&self.folder()).join(&file)].into_iter().find(|p| p.is_file());
+        if let Some(p) = path {
+            crate::recent::used(self, &p, top);
+        }
+    }
+
     /// a STEP file was opened: all of it is shown. Nothing is selected (a click on a selected part
     /// takes it out of the selection: the first click on the new part must select it)
     pub(crate) fn step_shown(&mut self, top: usize) {

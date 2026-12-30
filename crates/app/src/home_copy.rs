@@ -96,6 +96,7 @@ pub(crate) fn finish(app: &mut App) {
 
 fn write(app: &mut App) {
     let Some(to) = app.home.as_ref().map(|h| file(h)) else { return };
+    crate::recent::look(app);
     let since = Instant::now();
     app.copy.changed = None;
     if let Some(w) = app.copy.writer.take() {

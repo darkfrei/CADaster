@@ -241,7 +241,10 @@ impl App {
                 // unsaved work is also a file that File > Open lists. (It is an extra: project-old.cadaster is what must be written)
                 if crate::saving::unsaved_in(path, &String::from_utf8_lossy(&text)) {
                     let folder = crate::places::projects(&self.folder());
-                    let _ = std::fs::create_dir_all(&folder).and_then(|_| write(folder.join(crate::opening::BEFORE), &text));
+                    let to = folder.join(crate::opening::BEFORE);
+                    if std::fs::create_dir_all(&folder).and_then(|_| write(&to, &text)).is_ok() {
+                        crate::recent::thrown_away(self, &String::from_utf8_lossy(&text), &to);
+                    }
                 }
                 write(path.with_file_name("project-old.cadaster"), text).map_err(said)
             }

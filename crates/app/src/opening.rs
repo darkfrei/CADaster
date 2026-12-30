@@ -88,7 +88,7 @@ impl App {
     }
 
     // in place of the open project, after the question when there is one
-    fn open_asking(&mut self, path: &Path, name: &str) {
+    pub(crate) fn open_asking(&mut self, path: &Path, name: &str) {
         if !self.work_unsaved() {
             self.open_in_place(path, name);
             return;

@@ -1364,6 +1364,17 @@ Lines of a `.cadaster-part` file that are new: `sketch origin .. x_axis .. y_axi
 Keys: a letter with Ctrl held does nothing but: Ctrl with the key of Undo (takes back), Ctrl+C, Ctrl+V; Ctrl+Y and Ctrl+Shift with the key
 of Undo say "there is no redo yet".
 
+## Changed in 0.0.126 (a start with an empty project, and Open shows what was open before)
+
+No new command words or keys.
+
+| What | New |
+|---|---|
+| setting `files.start_with` | `empty` (default): the program starts with a new project; `last`: with the working project of the last time. `set files.start_with last` |
+| setting `files.recent_count` | 12, 0 to 100: how many cards File > Open shows. `set files.recent_count 20` |
+| `ui file.open`, the key `[` | the list of cards (the files opened or saved lately) where the program keeps a working project |
+| numbers of the window | `menu.card_width` 480, `menu.card_row` 84, `menu.card_picture` 72, `menu.card_big` 256 |
+
 ## Changed in 0.0.125 (toy bricks that print without supports, as generators with a form)
 
 No new command words, settings or keys. Two generators in `examples/generators/toy-bricks/`:

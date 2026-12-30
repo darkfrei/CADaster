@@ -525,6 +525,7 @@ impl App {
                 self.open_project_file(&crate::places::named(&self.folder(), folder).join(name), name);
             }
             "insert" => self.insert_chosen(item),
+            "recent" => self.card_named(item),
             "step_open" => self.step_chosen(item),
             "step_big" => self.step_answer(item),
             "stl_open" => self.mesh_chosen(item),
@@ -1199,7 +1200,7 @@ impl App {
                     self.fit();
                 }
                 if opens && count < self.project.nodes.len() {
-                    self.step_shown(count);
+                    self.step_opened(count, cmd);
                 }
                 if w.first() == Some(&"stl.open") && count < self.project.nodes.len() {
                     self.mesh_opened(count);
@@ -3362,11 +3363,8 @@ impl App {
             '\u{e0ca}' if self.wants_file(What::OpenMeshPart) => {}
             '\u{e0ca}' => self.mesh_part_list(),
             '}' if self.wants_file(What::Insert) => {}
-            '[' => {
-                let mut items = self.files_in("projects", &crate::fullfile::PROJECTS[..3]);
-                items.extend(self.files_in("examples", &crate::fullfile::PROJECTS).into_iter().map(|e| format!("examples: {e}")));
-                self.popup_open("open", crate::opening::before_first(items));
-            }
+            '[' if self.recent_list(None, &[]) => {}
+            '[' => self.all_files_list(),
             '\u{e010}' => crate::settings_window::open(self),
             '\u{e005}' => {
                 let items = vec![String::from("In the plane XY (the plane of symmetry)"), String::from("In the plane XZ"), String::from("In the plane YZ"), String::from("Mirror off: as it was made")];
@@ -3697,7 +3695,7 @@ impl App {
                 let text = crate::stepasm::write(&self.project, &self.lib, &self.set, None, "Project", &self.export_turn()).map_err(|e| left.as_ref().map_or(e.clone(), |l| format!("{e}; {l}")))?;
                 let there = crate::export_said::there(&file);
                 crate::show::write(&file, &text).map_err(|e| format!("{file}: {e}"))?;
-                self.note = crate::export_said::step(&file, "every part that is shown", &text) + there + &left.map_or(String::new(), |l| format!("; {l}")) + &failed.map_or(String::new(), |w| format!("   ! {w}"));
+                crate::recent::used(self, file.as_ref(), 0); self.note = crate::export_said::step(&file, "every part that is shown", &text) + there + &left.map_or(String::new(), |l| format!("; {l}")) + &failed.map_or(String::new(), |w| format!("   ! {w}"));
                 self.say_thread(None, false);
             }
             "stlall" => {
@@ -3722,7 +3720,7 @@ impl App {
                     let text = crate::stepasm::of_row(self, node).map_err(|e| format!("step: {e}"))?;
                     let there = crate::export_said::there(&file);
                     crate::show::write(&file, &text).map_err(|e| format!("{file}: {e}"))?;
-                    self.note = crate::export_said::step(&file, &self.project.nodes[node].name, &text) + there + &warning.map_or(String::new(), |w| format!("   ! {w}"));
+                    crate::recent::used_one(self, file.as_ref(), node); self.note = crate::export_said::step(&file, &self.project.nodes[node].name, &text) + there + &warning.map_or(String::new(), |w| format!("   ! {w}"));
                     self.say_thread(Some(node), false);
                 }
             }

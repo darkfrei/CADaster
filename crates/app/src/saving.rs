@@ -43,6 +43,10 @@ pub(crate) struct State {
     pub marked: usize,
     /// a line of a language model runs: it is never asked
     pub line: bool,
+    /// the entries of the open list of files with pictures (cards.rs)
+    pub cards: Vec<crate::cards::Card>,
+    /// the unsaved work that this start put away (recent.rs)
+    pub last_kept: Option<PathBuf>,
 }
 
 /// what waits for the yes
@@ -363,6 +367,9 @@ impl App {
             Ok(()) => format!("saved {} in {}{warning}", file_of(&files[0]), crate::places::exports(&self.folder()).display()),
             Err(e) => format!("! not saved: {e}"),
         };
+        if !self.note.starts_with('!') {
+            crate::recent::used_one(self, &files[0], node);
+        }
         crate::show::said_saved(self, &files[0], &warning);
         self.say_thread(Some(node), false);
     }
@@ -453,7 +460,7 @@ fn note_file(home: &Path) -> PathBuf {
     home.with_file_name("project-saved.txt")
 }
 
-fn text_sum(text: &str) -> (usize, u64) {
+pub(crate) fn text_sum(text: &str) -> (usize, u64) {
     sum(text.lines().map(str::to_string))
 }
 
@@ -476,7 +483,12 @@ pub(crate) fn kept(app: &App, home: &Path, text: &str) {
 
 /// the working project was read at a start (`text`): what it was saved as
 pub(crate) fn adopt(app: &mut App, home: &Path, text: &str) {
-    let Ok(note) = std::fs::read_to_string(note_file(home)) else { return };
+    adopt_note(app, &note_file(home), text);
+}
+
+/// the same from any note of this kind
+pub(crate) fn adopt_note(app: &mut App, note: &Path, text: &str) {
+    let Ok(note) = std::fs::read_to_string(note) else { return };
     let mut lines = note.lines();
     let pair = |l: Option<&str>| l.and_then(|l| l.split_once(' ')).and_then(|(n, h)| Some((n.parse().ok()?, h.parse().ok()?)));
     if pair(lines.next()) != Some(text_sum(text)) {

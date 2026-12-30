@@ -85,8 +85,13 @@ impl App {
         if self.set.s("files.preview_look").trim() == "view" {
             return self.bodies_picture(size);
         }
+        self.preview_rows(size, &|_| true)
+    }
+
+    /// the same of the rows that `of` takes, by the picture renderer whatever files.preview_look says
+    pub(crate) fn preview_rows(&self, size: usize, of: &dyn Fn(usize) -> bool) -> Option<(usize, usize, Vec<u8>)> {
         let turn = self.project.export_turn('z');
-        let solids: Vec<Solid> = shown(self).into_iter().filter_map(|i| Some(screen_solid(self, i, &turn)?)).collect();
+        let solids: Vec<Solid> = shown(self).into_iter().filter(|i| of(*i)).filter_map(|i| Some(screen_solid(self, i, &turn)?)).collect();
         let camera = Camera::named(self.set.s("picture.view").trim());
         let e = picture::extent(&camera, &solids).filter(|_| size > 0)?;
         let margin = (size as f64 * 0.04).max(2.0);

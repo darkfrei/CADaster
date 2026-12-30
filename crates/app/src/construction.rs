@@ -85,18 +85,23 @@ impl App {
         (crate::app::dist(a, b) > num!(length.same_point.model)).then_some(((a.map(crate::drawing::clean), d), name))
     }
 
-    /// the first click of Parallel, Square, At angle: the line, of the sketch or else a straight edge of a body
-    pub(crate) fn base_click(&mut self, sx: f64, sy: f64) {
-        (self.way.edge, self.way.edge_down) = (None, false);
+    /// the line a click here gives a helper tool, of the sketch or else a straight edge of a body (then with its name)
+    pub(crate) fn line_to_take(&self, sx: f64, sy: f64) -> Option<(HelperLine, Option<String>)> {
         let (line, edge) = (self.base_under(sx, sy), self.edge_base(sx, sy));
         // the edge of the body counts also when a line of the sketch lies along it (an origin line under the side of a block)
         let along = |l: HelperLine, e: HelperLine| [e.0, [e.0[0] + 10.0 * e.1[0], e.0[1] + 10.0 * e.1[1]]].iter().all(|&p| off_from(l, p).abs() <= num!(length.same_point.model));
         match edge {
-            Some((e, name)) if line.is_none_or(|l| along(l, e)) => {
-                (self.base, self.way.edge, self.way.edge_down) = (Some(e), Some(name), self.tool == Tool::Parallel);
-            }
-            _ => self.base = line,
+            Some((e, name)) if line.is_none_or(|l| along(l, e)) => Some((e, Some(name))),
+            _ => line.map(|l| (l, None)),
         }
+    }
+
+    /// the click of Parallel, Square, At angle that takes the line
+    pub(crate) fn base_click(&mut self, sx: f64, sy: f64) {
+        let (line, edge) = self.line_to_take(sx, sy).map_or((None, None), |(l, e)| (Some(l), e));
+        self.base = line;
+        self.way.edge_down = edge.is_some() && self.tool == Tool::Parallel;
+        self.way.edge = edge;
         self.note = match (&self.base, &self.way.edge) {
             (Some(_), Some(e)) if self.tool == Tool::Parallel => format!("parallel to {e}: move to the distance and click (or drag there), or type it and press Enter"),
             (Some(_), _) => String::from(self.base_says()),

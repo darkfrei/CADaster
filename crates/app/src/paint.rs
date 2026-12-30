@@ -342,6 +342,9 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
                 _ => self.dash_chain(c, &self.helper_run(&l), self.col(if axis { "helper_axis" } else { "helper_line" }), false, false),
             }
         }
+        if sketch {
+            self.parallel_base_paint(c);
+        }
         if !sketch || !self.shows(crate::mends::SHOW_SIZES) {
             return;
         }
@@ -377,6 +380,9 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
         if self.middle_held() {
             self.middle_paint(c);
         }
+        if self.parallel_offer(c) {
+            return;
+        }
         let Some((m, caught)) = self.catch(self.mouse.0, self.mouse.1) else { return };
         // held to what was typed (drawing.rs)
         let seen = m;
@@ -408,6 +414,10 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
         if !word.is_empty() {
             at += if at.is_empty() { "" } else { "   " };
             at += &word;
+        }
+        if let Some(of) = self.parallel_of() {
+            at += if at.is_empty() { "" } else { "   " };
+            at += &of;
         }
         if !at.is_empty() {
             c.text(q[0] as isize + 14, q[1] as isize - 24, &at, if word.is_empty() { pre } else { self.col("hover_edge") });
@@ -916,7 +926,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
             (true, Tool::Line, _) => "click the first point of the chain",
             (true, Tool::Parallel | Tool::Square | Tool::Angle, _) if self.base.is_none() => "click the line or the straight edge the helper line refers to",
             (true, Tool::Angle, _) if !self.pending.is_empty() => "type the angle in degrees (counter-clockwise from the line) and press Enter",
-            (true, Tool::Parallel, _) => "click the point the helper line goes through, or type its distance in mm and press Enter: it goes to the side of the mouse; Esc ends",
+            (true, Tool::Parallel, _) => "click the point the helper line goes through, or type its distance in mm and press Enter: it goes to the side of the mouse; a line takes its place; Esc lets the line go",
             (true, Tool::Mirror, _) => mirror_hint.as_str(),
             (true, Tool::Parallel | Tool::Square | Tool::Angle, _) => "click the point the helper line goes through; Esc ends",
             (true, Tool::Hex, _) => "click the centre, then drag or click (the tabs at the right: across flats, across corners, side), or type the size and press Enter",

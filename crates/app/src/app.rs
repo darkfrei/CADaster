@@ -2978,6 +2978,10 @@ impl App {
             return self.mirror_click(sx, sy);
         }
         let helper = matches!(self.tool, Tool::Parallel | Tool::Square | Tool::Angle);
+        // (another line: parallel_ref.rs)
+        if self.parallel_retake(sx, sy) {
+            return;
+        }
         if helper && self.base.is_none() {
             return self.base_click(sx, sy);
         }
@@ -3270,6 +3274,7 @@ impl App {
             '\x1b' => {
                 if !self.typed.is_empty() {
                     self.typed.clear();
+                } else if self.parallel_let_go() {
                 } else if self.tool != Tool::Select {
                     self.tool(Tool::Select);
                 } else {

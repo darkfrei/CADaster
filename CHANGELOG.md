@@ -2,6 +2,26 @@
 
 All notable changes to CADaster, newest version first. Russian version: [CHANGELOG.ru.md](CHANGELOG.ru.md).
 
+## 0.0.139
+
+Helper line > Parallel takes the line that was clicked last. Found while a lesson was remade the owner's way (distances laid
+from the centre lines both ways, circles on the crossings): the first clicked line stayed the reference until the tool was
+left, and a click on another line silently added one more parallel of the first.
+
+### Fixed
+- **A click on another line takes that line**, as often as wanted, without leaving the tool, and adds nothing. The line the
+  parallels refer to is lit and named beside the mouse; another line under the mouse lights up with "click: parallels of ...".
+- Esc once lets the line go and the tool stays open; Esc again ends the tool.
+
+### Changed
+- The end of a line, a corner, a centre, a crossing and the origin count as points (a parallel goes through them), also where a
+  line runs through them. The middle of a line counts as the line: a parallel through the middle of another line needs
+  Ctrl+Shift.
+- With a distance typed, a click only says the side, also when it lands on a line.
+
+### Not covered
+- Checked by tests, a played lesson step and screenshots; not with a real mouse in a real window, and not on Windows by hand.
+
 ## 0.0.138
 
 Pull to a thing; a new part is active, not selected; no grid in a sketch. The owner, after watching a lesson: "you pull by

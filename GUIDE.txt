@@ -1,4 +1,4 @@
-CADaster 0.0.138   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.139   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
@@ -39,6 +39,19 @@ I WANT TO ...                          -> READ
   write a project as code, parameters  -> New in 0.0.99 (CADaster Code)
   watch a lesson, record a video      -> New in 0.0.105 (a show)
   pictures of parts, an atlas          -> guides\pictures.md ; New in 0.0.96 (pictures)
+
+New in 0.0.139: Parallel takes the line that was clicked last
+  PARALLEL: WHICH LINE THE PARALLELS REFER TO
+
+  Press Helper line > Parallel (key q) and click a line: a drawn line, a helper line, an origin line or a straight edge of a body.
+  That line is lit, and the words beside the mouse name it. Every click that is on no line puts a parallel of it through that point;
+  or type the distance and press Enter.
+  A click on ANOTHER line takes that line in its place, as often as you like, without leaving the tool. Before you click, the other
+  line lights up and the words say "click: parallels of ...".
+  To go through the end of a line, a corner, a centre, a crossing or the origin, click it: these count as points, also where a line
+  runs through them (not on the lit line itself). The middle of a line counts as the line.
+  With a distance typed, a click only says on which side, also when it lies on a line.
+  Esc lets the line go and the tool stays open; Esc again ends the tool.
 
 New in 0.0.138: pull to a thing; a new part is active, not selected; no grid in a sketch
   PULL TO A THING

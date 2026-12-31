@@ -130,6 +130,25 @@ fn all_there(s: &Shape) -> Result<(), String> {
     }
 }
 
+// the round corners that run smoothly into two sides which both lean, and whether each leans too (a cone) or stands. Only there do
+// `angle` and sides named one by one differ: `angle` leans the corners with the sides, a name leans its own side alone
+fn corners_between(sides: &[Piece], leans: &[Lean]) -> Vec<(usize, bool)> {
+    let n = sides.len();
+    let slanted = |i: usize| !matches!(leans[i], Lean::Degrees(v) | Lean::Reach(v) if v == 0.0);
+    (0..n).filter_map(|i| {
+        let Piece::Arc { c, r, sweep, .. } = &sides[i] else { return None };
+        let smooth = |j: usize, p: [f64; 2]| match &sides[j] {
+            Piece::Seg(a, b) => {
+                let d = [b[0] - a[0], b[1] - a[1]];
+                ((p[0] - c[0]) * d[0] + (p[1] - c[1]) * d[1]).abs() < num!(angle.tangent.lean_smooth) * r * d[0].hypot(d[1])
+            }
+            _ => false,
+        };
+        let (a, b) = ((i + n - 1) % n, (i + 1) % n);
+        (sweep.abs() < std::f64::consts::PI && slanted(a) && slanted(b) && smooth(a, sides[i].start()) && smooth(b, sides[i].end())).then(|| (i, slanted(i)))
+    }).collect()
+}
+
 // the body over one outline, standing on z = 0: `o` as it is drawn, `k` the same for the kernel with its sides in the same
 // order, `back` a place of `k` in the drawing. `hole`: it is the inside of a hole, which gets wider where the material gets narrower.
 // `past`: beyond the height where the radius of a round corner is used up, and a line may lean otherwise than a round corner it touches
@@ -150,15 +169,21 @@ fn over(o: &Outline, k: &kernel::Outline, (wall, hole, past): (Wall, bool, bool)
         e.at = e.at.map(back);
         format!("refused: {}", e.text(&name))
     };
+    let mut to: Vec<Lean> = leans.clone();
     let made = if past {
         // (a corner that no lean was said of may take that of the line beside it)
         let free: Vec<bool> = on.iter().map(|l| wall != Wall::Border && l.is_none_or(|l| l.lean.is_none())).collect();
         let m = kernel::leaning_on(k, s.height.abs(), &leans, &free).map_err(why)?;
         notes.followed.extend(m.taken.iter().map(|&(i, v)| (s.step, name(i), if hole && v != 0.0 { -v } else { v })));
+        m.taken.iter().for_each(|&(i, v)| to[i] = Lean::Degrees(v));
         m.made
     } else {
         kernel::leaning(k, s.height.abs(), &leans).map_err(why)?
     };
+    if wall != Wall::Border {
+        let unsaid = |i: usize| on[i].is_none_or(|l| l.lean.is_none());
+        notes.corners.extend(corners_between(&sides, &to).into_iter().filter(|c| unsaid(c.0)).map(|(i, leans)| (s.step, name(i), leans)));
+    }
     if made.top.is_none() && !hole {
         notes.closed.push((s.step, made.height));
     }
@@ -291,7 +316,18 @@ impl Step {
 
     // is the body made side by side (`first_body`, `piece`)
     fn by_sides(&self) -> bool {
-        !self.leans.is_empty() || (self.how == How::Pull && self.angle != 0.0 && ((0..self.lines.len()).any(|i| self.aux_lines[i] == 0 && self.bulge[i] != 0.0) || { let o = self.outlines(); o.iter().any(|o| matches!(o, Outline::Bent(w) if !w.iter().any(|p| matches!(p, Piece::Curve(_))))) || (self.op == Op::New && o.len() > 1) || o.iter().any(|o| matches!(o, Outline::Circle(_, r) if self.angle > 0.0 && self.span().is_some_and(|h| h.abs() * self.angle.to_radians().tan() >= *r))) }))
+        !self.leans.is_empty() || (self.how == How::Pull && self.angle != 0.0 && ((0..self.lines.len()).any(|i| self.aux_lines[i] == 0 && self.bulge[i] != 0.0) || { let o = self.outlines(); o.iter().any(|o| matches!(o, Outline::Bent(w) if !w.iter().any(|p| matches!(p, Piece::Curve(_))))) || (self.op == Op::New && o.len() > 1) || o.iter().any(|o| matches!(o, Outline::Circle(_, r) if self.angle > 0.0 && self.span().is_some_and(|h| h.abs() * self.angle.to_radians().tan() >= *r))) } || self.ends_early()))
+    }
+
+    // a sharp outline with `angle` alone that loses a side below the height: the older way (`tapered`) has no body for it, side by
+    // side it ends in a ridge or a point, or goes on without the side
+    fn ends_early(&self) -> bool {
+        let Some(h) = self.span().map(f64::abs) else { return false };
+        let ends = |o: &Outline, angle: f64| matches!(o, Outline::Path(_)) && matches!(kernel::tapered(&model::convert(o), h, angle), Err(kernel::Refusal::TooSteep));
+        match self.face_pieces() {
+            p if p.is_empty() => self.outlines().iter().any(|o| ends(o, self.angle)),
+            p => p.iter().any(|p| ends(&p.outer.0, self.angle) || p.holes.iter().any(|h| ends(&h.0, -self.angle))),
+        }
     }
 
     /// for the history: ", line 0 reaches 20 mm, line 3 leans -18.1 deg"
@@ -371,7 +407,21 @@ impl Doc {
     /// after a pull: the round corners that lean as the side beside them and not as `angle` says; that the pull ends in a ridge
     /// or a point, and where
     pub(crate) fn closed_words(&self) -> String {
-        format!("{}{}", self.followed_words(), self.end_words())
+        format!("{}{}{}", self.followed_words(), self.corner_words(), self.end_words())
+    }
+
+    // round corners between two leaning sides: how many lean with them, how many stand
+    fn corner_words(&self) -> String {
+        let mut of: Vec<(&str, bool)> = self.part.iter().flat_map(|p| &p.notes.corners).filter(|c| c.0 == self.at).map(|c| (c.1.as_str(), c.2)).collect();
+        of.sort_unstable();
+        of.dedup();
+        let lean = of.iter().filter(|c| c.1).count();
+        let many = |n: usize, one: &str, more: &str| match n {
+            0 => String::new(),
+            1 => format!("; 1 round corner between leaning sides {one}"),
+            n => format!("; {n} round corners between leaning sides {more}"),
+        };
+        many(lean, "leans with them (a cone)", "lean with them (cones)") + &many(of.len() - lean, "stands upright (`angle` would lean it too)", "stand upright (`angle` would lean them too)")
     }
 
     fn followed_words(&self) -> String {

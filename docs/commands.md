@@ -1364,6 +1364,10 @@ Lines of a `.cadaster-part` file that are new: `sketch origin .. x_axis .. y_axi
 Keys: a letter with Ctrl held does nothing but: Ctrl with the key of Undo (takes back), Ctrl+C, Ctrl+V; Ctrl+Y and Ctrl+Shift with the key
 of Undo say "there is no redo yet".
 
+## Changed in 0.0.147 (a roof by angle alone)
+
+- `extrude height <h> angle <a>` on an outline with sharp corners ends in a ridge or a point when the height is above the peak; the answer says the height and what the round corners did.
+
 ## Changed in 0.0.146 (Mirror about several lines)
 
 - `mirrorpiece ... about <line> about <line>`: `about` may be repeated; one line is written as before. A copy that would be a double is not made.

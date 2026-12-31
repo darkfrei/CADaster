@@ -2,6 +2,27 @@
 
 All notable changes to CADaster, newest version first. Russian version: [CHANGELOG.ru.md](CHANGELOG.ru.md).
 
+## 0.0.147 (2026-12-31)
+
+A sketch with sharp corners and Angle alone can be pulled higher than its peak: it ends in a ridge or a point. And the program
+says what the round corners did in a leaning pull.
+
+### Added
+- **A roof by Angle alone**: `rect from 0 0 to 20 10; extrude height 9 angle 45` ends at height 5 in a ridge (416.667 mm3)
+  and says so. Also as Add and Take away, with shift, to both sides, and for an L (its ridge has a bend).
+- **The answer of a leaning pull names its round corners**: "4 round corners between leaning sides lean with them (cones)" or
+  "... stand upright (`angle` would lean them too)".
+
+### Changed
+- The rule is written down: Angle leans every side and the round corners with them (cones); sides named one by one lean
+  alone, and a corner nothing was said of stands upright. These are two meanings and stay two bodies; tests hold both.
+- The refusal of sides that run into each other names the two sides and the height.
+
+### Not covered
+- An outline with a narrow waist (it would fall into two bodies) is still refused; so is a cut "through" that would close to
+  a point inside the part.
+- Not checked in a real window.
+
 ## 0.0.146 (2026-12-31)
 
 Mirror in a sketch about several lines at once, without doubles: a quarter of a symmetric drawing becomes the whole in one go.

@@ -214,6 +214,8 @@ pub(crate) struct Notes {
     pub closed: Vec<(usize, f64)>,
     /// round corners that took the lean of the side beside them: the step, the name of the corner, the lean in degrees
     pub followed: Vec<(usize, String, f64)>,
+    /// round corners between two sides that lean: the step, the name of the corner, whether it leans with them (a cone) or stands
+    pub corners: Vec<(usize, String, bool)>,
     /// how the bodies that others gave it went. Not kept in a file: it is asked right after the line that brought them
     pub tried: Tried,
 }

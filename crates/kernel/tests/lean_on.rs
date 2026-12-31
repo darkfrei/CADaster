@@ -1,6 +1,6 @@
 // a leaning pull that goes on where an arc is in the way (lean.rs, `leaning_on`): a round corner whose radius is used up is a sharp
 // one from there on, and a line may cut into the arc it touches
-use cadaster_kernel::{leaning, leaning_on, to_roof, Lean, LeanFault, Leaned, LeanedOn, Outline, Side, Surface};
+use cadaster_kernel::{combine_touching, prism, Combine, leaning, leaning_on, to_roof, Lean, LeanFault, Leaned, LeanedOn, Outline, Side, Surface};
 use std::f64::consts::PI;
 use Lean::Degrees;
 
@@ -234,6 +234,64 @@ fn the_hollows_of_the_brick() {
     let made = on(&round(&quad, 0.2, 0.4), 1.0, &[lean; 10]).made;
     near(sound(&made), frustum(&quad, 0.2, 0.4, 1.0, 1.0), 1e-9);
     judged(&made, "stud cavity all round");
+}
+
+// The two ways to lean a pull of the brick's three hollows are two meanings, and neither may change unnoticed: `angle` leans a round
+// corner with its two sides (a cone), sides named one by one lean alone and the corner stands (the cylinder of the wall under it, so
+// one face with it). What a corner of radius r that turns by f lacks against a sharp one, both sides at 45 degrees:
+// cone r^3 (tan(f / 2) - f / 2) / 3, standing r^3 (tan(f / 2) + 2 sin(f / 2) - 3 f / 2) / 3
+#[test]
+fn a_corner_between_two_leaning_sides_leans_by_angle_and_stands_by_name() {
+    let (c15, s15, rc, half) = star();
+    let r = 0.2f64;
+    let (v, sum, k) = (half + 2f64.sqrt() * rc, 2.0 * half - 2f64.sqrt() * rc, WALL / 2.0);
+    let g = (half * (c15 - s15) + rc) / c15 + k * s15 / c15;
+    let post = sum - WALL * 2f64.sqrt();
+    let cout = half * (c15 - s15) + rc + WALL;
+    let (x0, edge) = (cout / c15, 16.0 - 0.9);
+    let ye = (edge * c15 - cout) / s15;
+    // the corners, the height of the upright part, the sides that stand, the corners between two leaning sides, the faces of the
+    // whole tool by `angle` and by name
+    let stud: Vec<P2> = vec![[sum - k, k], [g, k], [v, v], [k, g], [k, sum - k]];
+    let of: [(Vec<P2>, f64, Vec<usize>, Vec<usize>, [usize; 2]); 3] = [
+        (stud, 13.4, vec![1, 4], vec![2], [15, 14]),
+        (vec![[post, 0.0], [0.0, post], [-post, 0.0], [0.0, -post]], 12.1, vec![], vec![0, 1, 2, 3], [17, 13]),
+        (vec![[x0, 0.0], [edge, -ye], [edge, ye]], 16.2, vec![], vec![0, 1, 2], [13, 10]),
+    ];
+    for (n, (p, low, stand, between, faces)) in of.iter().enumerate() {
+        let (o, m) = (round(p, r, 0.0), p.len());
+        // (side 2 i comes to corner i, side 2 i + 1 is its arc)
+        let line = |i: usize| if stand.contains(&i) { 0.0 } else { 45.0 };
+        let made = [45.0, 0.0].map(|arc| {
+            let l: Vec<Lean> = (0..2 * m).map(|i| Degrees(if i % 2 == 0 { line(i / 2) } else { arc })).collect();
+            let free: Vec<bool> = (0..2 * m).map(|i| i % 2 == 1).collect();
+            leaning_on(&o, 7.0, &l, &free).unwrap().made
+        });
+        let vol = [0, 1].map(|w| sound(&made[w]));
+        let cones = [0, 1].map(|w: usize| made[w].body.faces.iter().filter(|f| matches!(f.surface, Surface::Cone { .. })).count());
+        assert_eq!(cones, [between.len(), 0], "hollow {n}");
+        let turn = |i: usize| {
+            let (a, b, c) = (p[(i + m - 1) % m], p[i], p[(i + 1) % m]);
+            let (u, w) = ([b[0] - a[0], b[1] - a[1]], [c[0] - b[0], c[1] - b[1]]);
+            (u[0] * w[1] - u[1] * w[0]).atan2(u[0] * w[0] + u[1] * w[1])
+        };
+        let lacks = |way: usize| between.iter().map(|&i| turn(i) / 2.0).map(|h| r.powi(3) / 3.0 * if way == 0 { h.tan() - h } else { h.tan() + 2.0 * h.sin() - 3.0 * h }).sum::<f64>();
+        assert!((vol[1] - vol[0] - (lacks(0) - lacks(1))).abs() < 1e-8, "hollow {n}: {vol:?}");
+        if stand.is_empty() {
+            // (side i of a path leaves corner i)
+            let sharp = leaning(&Outline::Path(p.clone()), 7.0, &vec![Degrees(45.0); m]).unwrap().body.volume_checked().unwrap();
+            (0..2).for_each(|w| near(vol[w], sharp - lacks(w), 1e-9));
+        }
+        for (w, name) in ["angle", "names"].iter().enumerate() {
+            judged(&made[w], &format!("hollow{n}-{name}"));
+            let foot = prism(&o, &[], *low).unwrap();
+            let roof = made[w].body.placed([0.0, 0.0, *low], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]).unwrap();
+            let whole = combine_touching(&foot, &roof, Combine::Fuse).unwrap().body;
+            whole.check().unwrap();
+            assert_eq!(whole.faces.len(), faces[w], "hollow {n} by {name}");
+            near(whole.volume_checked().unwrap(), foot.volume_checked().unwrap() + vol[w], 1e-9);
+        }
+    }
 }
 
 #[test]

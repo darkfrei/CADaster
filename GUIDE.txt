@@ -1,4 +1,4 @@
-CADaster 0.0.146   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.147   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
@@ -39,6 +39,21 @@ I WANT TO ...                          -> READ
   write a project as code, parameters  -> New in 0.0.99 (CADaster Code)
   watch a lesson, record a video      -> New in 0.0.105 (a show)
   pictures of parts, an atlas          -> guides\pictures.md ; New in 0.0.96 (pictures)
+
+New in 0.0.147: what a round corner does in a leaning pull; a roof by Angle alone
+  Angle   "Angle" (extrude height 7 angle 45) means every side, and the round corners go with them: a
+          corner between two leaning sides leans too. It is a cone and gets smaller on the way up.
+  Names   Sides named one by one (Lean of single sides, or lean_line 0 45 2 45) lean alone. A round
+          corner you said nothing of stands upright, and the slanted sides cut it. Standing on an
+          upright pull of the same sketch, its wall and the wall below are one face.
+  Beside  A corner between a side that leans and one that stands upright stands, in both ways.
+  Corner  To lean a corner by name, name its arc as well: lean_line 0 45 1 45 2 45
+  Answer  The pull says which it was: "4 round corners between leaning sides lean with them (cones)"
+          or "... stand upright (`angle` would lean them too)".
+  Roof    A sketch with sharp corners and Angle alone may be pulled higher than its peak: it ends in a
+          ridge or a point, and the answer says at which height.
+  Not     An outline whose sides run into each other though they are no neighbours (a shape with a
+          narrow waist); a cut "through" that would close to a point inside the part.
 
 New in 0.0.146: Mirror about several lines, and no doubles
   Pick the pieces, then Mirror, then click the mirror line: as before, one click makes the copies.

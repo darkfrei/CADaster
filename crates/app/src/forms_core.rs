@@ -246,6 +246,7 @@ pub(crate) static TOOLS: [FormTool; 30] = [
         modes: &[
             FormMode { name: "Of a mesh", line: "mesh.recognise", about: "every flat region becomes one face; a round wall stays as many narrow faces. Angle and Within: when triangles count as one plane. Body: when the mesh holds several, 1 is the largest, or all", fields: &[f("row", "Mesh", Row(false)), f("angle", "Angle, deg", Num("")), f("within", "Within", Num("")), f("shell", "Body", Raw("")), f("name", "Name", Text(false))], ..PLAIN },
             FormMode { name: "Of a file", about: "OK opens the list of STL files. The part does not need the file afterwards", go: Some(|app, _| { app.key('\u{e0ca}'); !app.note.starts_with('!') }), ..PLAIN },
+            FormMode { name: "Surfaces", line: "mesh.surfaces", about: "which planes, cylinders, cones, spheres and tori the mesh lies on: one colour for each kind, the mouse over a patch says its numbers. Nothing is made. Within: how far a corner may lie off; empty: measured from the mesh", fields: &[f("row", "Mesh", Row(false)), f("within", "Within", Num("")), f("", "Colours", Pick(&[("show", ""), ("take away", "off")]))], ..PLAIN },
             FormMode { name: "Faults", line: "mesh.holes", about: "what keeps a mesh from becoming a part: every hole, every crossing, with its place", fields: &[f("row", "Mesh", Row(false))], ..PLAIN },
         ],
     },

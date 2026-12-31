@@ -1301,6 +1301,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
         // the open tool panel, and what it shows in the view
         crate::panels::paint(self, &mut c);
         self.preview(&mut c);
+        self.surfaces_legend(&mut c);
         self.words(&mut c);
         self.bar(&mut c);
         if self.tree_w() > 0.0 {
@@ -1314,6 +1315,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
         self.mirror_paint(&mut c);
         self.round_paint(&mut c);
         self.cline_paint(&mut c);
+        self.surfaces_hover(&mut c);
         self.tip(&mut c);
         self.pull_tip(&mut c);
         self.tie_paint(&mut c);

@@ -2,6 +2,30 @@
 
 All notable changes to CADaster, newest version first. Russian version: [CHANGELOG.ru.md](CHANGELOG.ru.md).
 
+## 0.0.148 (2026-12-31)
+
+The program says which exact surfaces a mesh is made of: planes, cylinders, cones, spheres and rings, each with its numbers.
+It is the first step of turning a mesh into an exact part; nothing is built yet.
+
+### Added
+- **Exact surfaces of a mesh**: right click the row of a shown mesh > "Exact surfaces of it (colours)", or the tool Part from
+  a mesh, tab Surfaces; typed `mesh.surfaces [row <mesh> | file "<path>"] [scale] [within <mm>] [bend <deg>]`, `mesh.surfaces off`.
+  The mesh gets one colour for each kind, a list says how many patches of each kind and their part of the area, the mouse over
+  a patch names it ("cylinder, radius 10"). The project does not change.
+- **The tolerance is measured**: the program finds the step the numbers of the file were rounded to and takes 0.9 of it; the
+  answer says where the tolerance comes from. `within` sets one of your own.
+- **Careful by rule**: a curved kind is named only when the triangles really show it (enough rows of corners, the radius known
+  to 5 %, an end at a border, no simpler kind fits). In doubt the simpler kind, or "free".
+- Colours `colors.surface_plane|cylinder|cone|sphere|torus|free`.
+
+### Known limits
+- Tried on 14 bodies built in the program (three roundings, three kinds of net): every face got its right kind. A wall of
+  free form stays "free": the program has no spline surface yet.
+- A round with fewer than 4 rows of corners stays flat or free; a regular shape with 10 sides or more counts as a cylinder
+  (smaller `bend` keeps it flat).
+- A large mesh takes long (about a minute and a half for 190 000 triangles on two processors); the window goes on working
+  and the colours come when the search is done.
+
 ## 0.0.147 (2026-12-31)
 
 A sketch with sharp corners and Angle alone can be pulled higher than its peak: it ends in a ridge or a point. And the program

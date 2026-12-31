@@ -291,6 +291,8 @@ pub struct App {
     pub(crate) builds_beside: bool,
     /// the whole proof of changed parts, in a thread behind the window (behind.rs)
     pub(crate) behind: crate::behind::Behind,
+    /// a mesh in the colours of the exact surfaces it lies on (surfaces_view.rs)
+    pub(crate) surfaces: crate::surfaces_view::Surfaces,
     /// this is the program that builds, in a thread: who watches it
     pub(crate) watch: Option<std::sync::Arc<crate::building::Watch>>,
     /// commands of files that were run in this program so far
@@ -377,6 +379,7 @@ impl App {
             building: None,
             builds_beside: false,
             behind: Default::default(),
+            surfaces: Default::default(),
             watch: None,
             replayed: 0,
             picked: None,
@@ -1066,6 +1069,11 @@ impl App {
             (self.project.imports.dir, self.project.imports.write) = (Some(self.folder()), self.swin.files);
             return self.mesh_holes(cmd);
         }
+        // `mesh.surfaces`: a question (surfaces_view.rs)
+        if cmd.split_whitespace().next() == Some("mesh.surfaces") {
+            (self.project.imports.dir, self.project.imports.write) = (Some(self.folder()), self.swin.files);
+            return self.mesh_surfaces(cmd);
+        }
         // `measure ...`: a question (measure.rs), it needs the view and the settings; not logged, not undone
         if cmd.split_whitespace().next() == Some("measure") {
             return self.measure_command(cmd);
@@ -1705,6 +1713,7 @@ impl App {
                 };
                 self.hover_edge = if seen && self.hover_sel == Sel::None { self.pick_edge(sx, sy) } else { None };
                 self.hover = if free { self.pick_body(sx, sy) } else { None };
+                let patch = self.surfaces_moved(sx, sy, seen && self.tool == Tool::Select);
                 // a region of the open sketch, where nothing else of it lies under the mouse
                 let region = self.region_under(sx, sy).filter(|_| seen);
                 if region.is_some() {
@@ -1713,7 +1722,7 @@ impl App {
                 if self.region_lit(region) || was_sel != self.hover_sel || self.hover_sel != Sel::None {
                     return true;
                 }
-                let changed = was.map(|h| (h.0, self.face_id(h))) != self.hover.map(|h| (h.0, self.face_id(h))) || was_edge != self.hover_edge;
+                let changed = patch || was.map(|h| (h.0, self.face_id(h))) != self.hover.map(|h| (h.0, self.face_id(h))) || was_edge != self.hover_edge;
                 return lit || edge || changed || self.new_sketch_way().is_some() || self.move_two() || self.hover_edge.is_some() || self.menu.is_some() || self.tools_menu.is_some() || sy < self.ribbon_drawn_h() || (self.mode == Mode::Sketch && self.tool != Tool::Select);
             }
         }
@@ -2168,7 +2177,7 @@ impl App {
                 v.retain(|l| crate::addons::menu_on(self, l));
                 v
             }
-            Kind::Mesh(_) => own(&[crate::project::recognising::MENU, crate::mesh_panel::SECTION, "Move", "Rename", eye, "Delete"]),
+            Kind::Mesh(_) => own(&[crate::project::recognising::MENU, crate::surfaces_view::MENU, crate::mesh_panel::SECTION, "Move", "Rename", eye, "Delete"]),
             Kind::Array(_) => {
                 let mut v = own(&[crate::array_panel::CHANGE, crate::array_panel::AGAIN, crate::array_panel::APART, "Move", "Copy (with a first one of its own)", "Rename", eye, "Save STEP", "Delete (the first one stays)"]);
                 self.put_more(node, &mut v);
@@ -2319,6 +2328,7 @@ impl App {
             ("Instance (the same part once more)", Some(n)) => self.duplicate(n, "instance", ""),
             (crate::through_panel::OWN, Some(n)) => self.own_do(n),
             (crate::project::recognising::MENU, Some(n)) => self.mesh_recognise(&[n]),
+            (crate::surfaces_view::MENU, Some(n)) => self.mesh_surfaces_switch(n),
             (crate::mesh_panel::SECTION, Some(n)) => self.mesh_section(n),
             ("Rename", Some(n)) => self.naming = Some((n, String::new())),
             ("Hide" | "Hide this part", Some(n)) => {

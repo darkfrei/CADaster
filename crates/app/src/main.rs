@@ -231,6 +231,7 @@ mod first_use;
 mod tie;
 mod wall_open;
 mod stl_ask;
+mod surfaces_view;
 mod set_word;
 mod export_said;
 mod status_lines;
@@ -421,6 +422,11 @@ impl ApplicationHandler for Win {
         if marked {
             self.redraw();
         }
+        // the exact surfaces of a large mesh (surfaces_view.rs)
+        let (coloured, looks) = surfaces_view::tick(&mut self.app);
+        if coloured {
+            self.redraw();
+        }
         // the exact union of two spirals behind the panel Vase (addons/vase/panel.rs)
         let (united, unites) = addons::vase::panel::tick(&mut self.app);
         if united {
@@ -454,7 +460,7 @@ impl ApplicationHandler for Win {
         if ran {
             self.redraw();
         }
-        let next = next.into_iter().chain(look).chain(built).chain(proves).chain(unites).chain(copy).chain(code).chain(glides).chain(plays).min();
+        let next = next.into_iter().chain(look).chain(built).chain(proves).chain(unites).chain(looks).chain(copy).chain(code).chain(glides).chain(plays).min();
         el.set_control_flow(next.map_or(ControlFlow::Wait, ControlFlow::WaitUntil));
     }
 

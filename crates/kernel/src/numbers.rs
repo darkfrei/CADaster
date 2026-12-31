@@ -546,6 +546,9 @@ table! {
             spline_terms = 1e-11, "spline_face:terms";
         }
         param_still "1" "Newton / bisection / golden section stops when the parameter no longer moves. Larger: coarse answers. Smaller: runs to the step limit." {
+            surfaces_damp = 1e-6, "mesh_surfaces:settled (the first damping of the least squares, a part of the diagonal)";
+            surfaces_nearly = 1e-3, "mesh_surfaces:nearly (the same for a fit on the way)";
+            surfaces_still = 1e-9, "mesh_surfaces:settled (the sum of the squares falls by a smaller part than this)";
             vase_blend = 1e-14, "vase_blend:Polar::at";
             boolean = 1e-15, "boolean_touch:foot, boolean_touch:edge_on_edge, boolean_touch:edge_through, defeature_way:foot, +4 more";
             boolean_locate = 1e-14, "boolean_any_trim:locate, fillet_general_room:root";
@@ -1311,6 +1314,7 @@ table! {
             boolean_through = 0.1, "boolean_touch:through";
             chamfer = 1e-09, "chamfer_edges:volume, fillet_general_path:solve3, spline_face:check, newton:line, +3 more";
             fillet = 1e-20, "fillet_general_path:bend";
+            surfaces_pivot = 1e-13, "mesh_surfaces:solved_even";
             mesh = 0.001, "regular_mesh:pocket, newton:go";
             stl_digits = 3e-7, "underlay:mesh_form (an STL file writes 7 digits)";
             // recognise.rs: a part of the largest coordinate of a mesh
@@ -1523,6 +1527,19 @@ table! {
     }
     samples "how many places are looked at" {
         along "count" "Places sampled along a curve, face or list. More: finds smaller features, slower." {
+            surfaces_fit = 500.0, "mesh_surfaces:some (corners a surface is fitted to at most, evenly out of all)";
+            surfaces_few_fit = 100.0, "mesh_surfaces:few (the same for a fit on the way)";
+            surfaces_many = 100.0, "mesh_surfaces:at_noise (from so many corners their mean distance is asked more strictly)";
+            surfaces_rows = 4.0, "mesh_surfaces:shows (rows of corners round an axis; three lie on some circle always)";
+            surfaces_spare = 2.0, "mesh_surfaces:shows (corners more than the surface has numbers)";
+            surfaces_round = 3.0, "mesh_surfaces:shows (corners for every number of a ball or a torus: with few, any small smooth piece is one)";
+            surfaces_at_once = 16.0, "mesh_surfaces:find_surfaces (seeds that are asked at the same time, at most)";
+            surfaces_seed = 8.0, "mesh_surfaces:one_from (triangles of the smallest seed)";
+            surfaces_seed_more = 3.0, "mesh_surfaces:one_from (the next one has so many times more)";
+            surfaces_grid = 10.0, "mesh_surfaces:measure_grid (so many different numbers along an axis can prove a grid)";
+            surfaces_flat = 8.0, "mesh_surfaces:flat_noise (corners of a flat patch that says something of the noise)";
+            surfaces_flats = 400.0, "mesh_surfaces:flat_noise (triangles from which flat patches are looked for, the largest)";
+            surfaces_few = 3.0, "mesh_surfaces:flats (so few flat patches that bend into each other show no free wall)";
             vase_rings_round = 1440.0, "vase_rings:zeros (angles at which the seams are looked for)";
             vase_rings_rows = 300.0, "vase_rings:Ringed::new (heights between which the seams are followed)";
             vase_blend_side = 16.0, "vase_blend:Polar::new";
@@ -1703,6 +1720,9 @@ table! {
             spline_nearest = 80.0, "spline:nearest";
         }
         newton "count" "Most Newton (or secant, fixed point) steps." {
+            surfaces_fit = 40.0, "mesh_surfaces:settled (steps of the least squares)";
+            surfaces_nearly = 12.0, "mesh_surfaces:nearly (the same for a fit on the way)";
+            surfaces_damp = 8.0, "mesh_surfaces:settled (tries with more damping in one step)";
             vase_blend = 60.0, "vase_blend:Polar::at";
             roof = 30.0, "stroke_roof:settled";
             recognise_axes = 12.0, "recognise:own_axes (sweeps over a matrix of 3 x 3; five are enough)";
@@ -1736,6 +1756,11 @@ table! {
             spline_near = 30.0, "spline:near";
         }
         retries "count" "Most rounds, passes or retries of a repair or search." {
+            surfaces_rounds = 4.0, "mesh_surfaces:find_surfaces (rounds over the net)";
+            surfaces_borders = 10.0, "mesh_surfaces:borders (rounds in which triangles change over)";
+            surfaces_trim = 8.0, "mesh_surfaces:of_most (rounds of leaving out what lies far off)";
+            surfaces_strict = 4.0, "mesh_surfaces:strict (rounds of taking what lies on the surface and fitting it)";
+            surfaces_grow = 14.0, "mesh_surfaces:grown (rounds of growing and fitting)";
             recognise_caps = 12.0, "recognise:turn_caps (triangles without a height that lie beside each other)";
             recognise_settle = 80.0, "recognise:flatten_walks (steps of the conjugate gradients; stopping early keeps points near where they were)";
             recognise_take_back = 5.0, "recognise:solid_body (rounds in which regions of a finely curved wall are taken again more strictly)";
@@ -1780,6 +1805,64 @@ table! {
             spline_choose = 6.0, "spline_face:choose";
             spline_feet_soon = 12.0, "spline_surface:feet_soon";
             spline_settled = 24.0, "spline_face:settled";
+        }
+    }
+    surfaces "reading exact surfaces out of a mesh (mesh_surfaces.rs)" {
+        noise "factor" "How the noise of the corners of a mesh is measured, and the tolerance that follows from it. Larger: near misses count as a surface. Smaller: true surfaces are not found." {
+            digits = 1e-7, "measure_grid (a part of the largest coordinate: the last digits of an STL file)";
+            floor = 1.5e-6, "measured (a part of the largest coordinate: no tolerance is finer than this)";
+            grid_over_digits = 25.0, "measure_grid (a grid finer than so many times the digits cannot be told from them)";
+            grid_of_size = 0.001, "measure_grid (a grid coarser than this part of the size is how the model was drawn, not how it was rounded)";
+            grid_off = 0.2, "measure_grid (so far, in steps, a number may lie off the grid)";
+            grid_digits = 6.0, "measure_grid (or in digits)";
+            inch = 25.4, "measure_grid (mm)";
+            grid_reach = 0.9, "measured (a corner rounded to a grid lies at most sqrt(3)/2 = 0.866 steps off)";
+            flat_share = 0.75, "measured (the noise of so large a part of the flat patches is covered)";
+            flat_room = 1.15, "measured (room over the noise of the flat patches)";
+            flat_same = 0.1, "flat_noise (a flat patch grows by no more than this part with a larger tolerance)";
+            flat_ladder = 3.0, "measured (from one tolerance that is tried to the next)";
+            flat_shows = 0.2, "measured (a larger tolerance counts when this part of the surface more is flat with it)";
+            flat_most = 3.0, "measured (with a grid: the noise of flat patches counts up to so many times that of the grid)";
+            of_size = 0.002, "measured (no tolerance is larger than this part of the size)";
+            spread = 3.0, "Noise: the tolerance is so many times the mean distance";
+        }
+        accept "factor" "When a patch counts as an exact surface. Looser: free walls fall into piles of small tori. Stricter: true small rounds stay free." {
+            mean_many = 1.6, "at_noise (the mean distance of many corners, in mean noises)";
+            mean_few = 2.0, "at_noise (of few corners)";
+            cliff = 8.0, "holds (with a tolerance so many times larger a true surface hardly grows)";
+            cliff_keeps = 0.6, "holds (this part of the larger patch must be there with the measured tolerance)";
+            size_known = 0.05, "known (a radius must be known within this part of itself at the measured noise)";
+            angle_known = 0.25, "known (and the half angle of a cone within this part of itself)";
+            largest = 10.0, "known (no radius is larger than so many times the model)";
+            cone_flat = 1.55, "known (a cone wider open than this, rad, is a plane)";
+            richer = 1.25, "one_from (a kind with more numbers is taken when its patch is so many times larger)";
+            nearer = 2.0, "one_from (of two surfaces through the same corners the one that bulges so many times less over the triangles is meant)";
+            simple = 1.5, "simplest, join_equal (the simpler surface may lie so many times farther off)";
+            shared = 0.25, "even (neighbours may lie off the same way by this part of the tolerance)";
+            island = 0.3, "islands (a patch that runs smoothly into a free wall along more than this part of its border, is a piece of that wall)";
+            hole = 0.1, "islands (a free piece smaller than this part of the patch is a hole in it and no wall)";
+            one_flat = 0.55, "mostly_flat (no curved patch has one flat patch as more than this part of it)";
+            bent = 4.0, "shows (a curved patch leaves its best plane by so many tolerances)";
+        }
+        facet "factor" "Whether a triangle lies on a surface as a facet of it." {
+            bend = 40.0, "SurfaceAsk (deg: neighbours that bend by more are different faces)";
+            tilt = 0.6, "lies (its direction differs from the surface by this part of how much the surface turns under it)";
+            tilt_more = 0.03, "lies (and by so much more)";
+            turn = 1.35, "lies (a facet under which the surface turns by more than this chord is no facet)";
+            bulge = 4.0, "lies (the surface may bulge over a facet so many times as far as over the others)";
+            weak = 2.0, "Mesh::new (the direction of a triangle is known to so many noises by its height)";
+        }
+        seed "factor" "Where the search begins." {
+            flat_more = 5.0, "ring (a flat patch so many times larger than that of the seed belongs to something else)";
+            guess = 2.0, "grown (while a patch grows, the tolerance is so many times larger)";
+            more = 0.08, "grown (a patch that grew by less than this part does not grow)";
+            hopeless = 8.0, "of_most (half of the corners farther off than so many tolerances: it is another surface)";
+            most = 0.6, "of_most (so large a part of the corners of a seed must lie on one surface)";
+        }
+        flat "factor" "Which flat patches that no curved surface took are flat faces, and which are facets of a free wall." {
+            smooth_border = 0.1, "flats (this part of its border may bend smoothly into other flat patches)";
+            border = 0.7, "borders (a triangle between two surfaces changes over when the other one is so much nearer)";
+            larger = 4.0, "flats (or it is so many times larger than each of these)";
         }
     }
     volume "volumes" {

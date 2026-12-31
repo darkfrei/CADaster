@@ -1060,6 +1060,7 @@ pub(crate) const VERBS: &[Verb] = &[
         QNAME, EXACT,
         may("made", Raw, Old::Rest("as"), "what was found (the program writes it)"),
     ], NONE, &["row", "file", "scale", "kinds", "angle", "within", "shell", "pose", "name", "exact_name", "as"], "a closed mesh becomes a part", "mesh:recognize { row = \"Boat.1\", name = \"Hull\" }", Row),
+    verb!("mesh":"surfaces", "mesh.surfaces", [], &[ONE_ROW, may("file", Quoted, Old::As("file"), "straight from a file"), may("scale", Num, Old::As("scale"), "a file in inches: 25.4"), may("within", Num, Old::As("within"), "how far a corner may lie off its surface, mm; left out: measured from the mesh"), may("bend", Num, Old::As("bend"), "neighbours that bend by more degrees are different faces; left out: 40"), may("off", Yes, Old::Flag("off"), "the colours go")], NONE, &[], "a question: which planes, cylinders, cones, spheres and tori a mesh lies on; the window shows them in colours", "mesh:surfaces { row = \"Boat.1\" }"),
     verb!("mesh":"holes", "mesh.holes", [], &[ONE_ROW, may("file", Quoted, Old::As("file"), "straight from a file")], NONE, &[], "a question: what keeps a mesh from becoming a part", "mesh:holes { row = \"Boat.1\" }"),
     verb!("picture":"atlas", "picture atlas", [], &[
         must("file", Quoted, Old::As("file"), "a .png file"),

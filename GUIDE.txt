@@ -1,4 +1,4 @@
-CADaster 0.0.147   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.148   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
@@ -39,6 +39,31 @@ I WANT TO ...                          -> READ
   write a project as code, parameters  -> New in 0.0.99 (CADaster Code)
   watch a lesson, record a video      -> New in 0.0.105 (a show)
   pictures of parts, an atlas          -> guides\pictures.md ; New in 0.0.96 (pictures)
+
+New in 0.0.148: which exact surfaces a mesh is made of (planes, cylinders, cones, spheres, rings)
+  A printed model comes as triangles. The program can say which planes, cylinders, cones, spheres and tori (rings) these
+  triangles lie on: the numbers you need to build the thing yourself. Nothing is made and the project does not change.
+
+  In the window  Show the mesh (File > Mesh for reference, or drag the STL file in). Right click its row > "Exact surfaces of
+          it (colours)"; or the tool Part from a mesh, tab Surfaces. The mesh gets one colour for each kind of surface, free
+          walls (none of the five fits) are grey, a list at the lower left says how many patches of each kind there are and
+          how much of the area. The mouse over a patch says what it is: "cylinder, radius 10". The same line of the menu, or
+          mesh.surfaces off, takes the colours away. A large mesh takes a while: go on with your work, the colours come.
+  Typed   mesh.surfaces                                 (the selected mesh, or the only one)
+          mesh.surfaces row "Boat.1" within 0.01
+          mesh.surfaces file "C:\meshes\holder.stl" scale 25.4
+          mesh.surfaces off
+  Answer  How many patches of each kind, their part of the area, the tolerance and where it comes from, then the largest patches
+          with radius, axis, place, area, and how far the corners of the triangles lie off.
+  Tolerance  It is measured, not guessed: many STL files have rounded numbers (steps of 0.002 mm, say), then a corner of a true
+          surface lies up to 0.87 steps off. The program finds the step; where there is none it takes what the flat faces show.
+          within sets a tolerance of your own. bend (40 degrees): neighbours that bend by more are different faces.
+  Careful A kind is named only when the triangles really show it: more rows of corners than such a surface needs, the radius known
+          to 5 %, and an end at a border. A wall whose curvature changes slowly looks like a ring for a while and goes on: it is
+          called free. When it is in doubt it says the simpler kind, or free.
+          A round with fewer than 4 rows of corners (3 facets) cannot be told from flat faces: write the file finer.
+          A regular shape with 10 sides or more bends by less than 40 degrees from side to side: it is taken for a cylinder. With
+          bend 20 up to 17 sides stay flat faces.
 
 New in 0.0.147: what a round corner does in a leaning pull; a roof by Angle alone
   Angle   "Angle" (extrude height 7 angle 45) means every side, and the round corners go with them: a

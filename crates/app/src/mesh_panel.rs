@@ -73,13 +73,17 @@ impl App {
             if self.is_chosen(i) {
                 color = blend(color, self.col("selected"), 0.35);
             }
-            let color = shade(color, if sketch { self.set.n("view.sketch_body_brightness") } else { 1.0 });
+            let bright = if sketch { self.set.n("view.sketch_body_brightness") } else { 1.0 };
+            let color = shade(color, bright);
+            // in the colours of its surfaces (surfaces_view.rs)
+            let (own, marked) = self.surfaces_painted(i, p, bright).unwrap_or_else(|| (p.clone(), vec![]));
+            let p = &own;
             let edge = self.col("text_dim");
             if self.section {
                 let (o, towards) = self.section_plane();
-                c.part(&p.cut_open(o, towards).shell, &self.view, color, edge, &[], None, false);
+                c.part(&p.cut_open(o, towards).shell, &self.view, color, edge, &marked, None, false);
             } else {
-                c.part(p, &self.view, color, edge, &[], None, false);
+                c.part(p, &self.view, color, edge, &marked, None, false);
             }
             // in a sketch: where its plane cuts the mesh
             if sketch && (!self.project.sketch_open() || self.project.visible(self.project.open)) {

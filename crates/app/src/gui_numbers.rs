@@ -198,6 +198,10 @@ table! {
         off_fade = 0.55, "part", 0 .. 1, "how far a button that cannot be used now fades into its ground";
     }
     display "how the model is drawn" {
+        surfaces_told = 12, "count", 1 .. 1000, "mesh.surfaces: how many patches the answer names, the largest first";
+        surfaces_beside = 20000, "count", 0 .. 100000000, "mesh.surfaces: a larger mesh is looked through beside the window, the colours come when it is done";
+        surfaces_legend = 210.0, "px", 150 .. 600, "how wide the list of the colours of mesh.surfaces is";
+        surfaces_legend_up = 54.0, "px", 0 .. 400, "and how far it stands above the lower edge of the window";
         region_lift = 0.4, "px", 0 .. 5, "a filled region of a sketch lies this far before its plane, so that the face under it does not show through";
         small_mesh = 600, "count", 0 .. 10000000, "a body of fewer triangles is not thinned when it is far away";
         kept_triangles = 3000000, "count", 10000 .. 100000000, "how many triangles of fine pictures are kept in memory";

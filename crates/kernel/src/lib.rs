@@ -242,3 +242,5 @@ pub use recognise::{flat_bytes, flat_from_bytes, net_trouble, recognise_net, Net
 pub mod recognise_stages {
     pub use crate::recognise::{claim_flat, find_twins, flat_body, flat_triangles, group_solids, keep_corners, net_crossings, net_ready, open_lines, part_shells, piece_of, settle_points, shortest_numbers, touching_point, trace_outlines, turn_caps, weld_near, FlatPlane, NetRegions, NetTwins, RegionKind};
 }
+mod mesh_surfaces;
+pub use mesh_surfaces::{find_surfaces, find_surfaces_unless, NetNoise, NetPatch, NetSurfaces, SurfaceAsk};

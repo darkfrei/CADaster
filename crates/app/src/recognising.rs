@@ -230,7 +230,7 @@ impl Project {
     }
 
     /// the triangles a line means in mm, what they are called, and where they stand
-    fn recognise_net(&self, row: Option<&str>, file: Option<&str>, scale: Option<f64>, word: &str) -> Result<(Net, String, Pose, Option<usize>), String> {
+    pub(crate) fn recognise_net(&self, row: Option<&str>, file: Option<&str>, scale: Option<f64>, word: &str) -> Result<(Net, String, Pose, Option<usize>), String> {
         if let Some(f) = file {
             let net = underlay::file_net(f, self).map_err(|e| format!("{word}: {e}"))?;
             return Ok((sized(&net, scale.unwrap_or(1.0)), underlay::file_name(f).to_string(), (ID, [0.0; 3]), None));

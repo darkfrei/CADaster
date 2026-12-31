@@ -310,7 +310,7 @@ fn ask(cmd: &str) -> Result<Ask, String> {
 }
 
 /// a millionth of a mm is far below what an STL file knows; a line of the log stays short
-pub(super) fn cut(v: f64) -> String {
+pub(crate) fn cut(v: f64) -> String {
     let s = format!("{:.6}", v + 0.0);
     let s = s.trim_end_matches('0').trim_end_matches('.');
     if s == "-0" || s.is_empty() { String::from("0") } else { s.to_string() }

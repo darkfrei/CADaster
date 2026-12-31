@@ -67,9 +67,9 @@ const FACED: &str = "rect from 0 0 to 40 30; extrude height 20; sketch cut on 1 
 const DRAWN: &str = "sketch xy name S; rect from 0 0 to 50 30; circle at 10 10 radius 2";
 
 /// no script of the old reference shows them; their examples are read and come back like all others
-const UNSHOWN: [&str; 31] = [
+const UNSHOWN: [&str; 32] = [
     "param:reset", "mesh:open", "mesh:section", "mesh:recognize", "measure:compare", "measure:radius", "measure:size", "measure:volume", "project:about",
-    "sketch:draw_style", "body:prove", "body:delete_faces", "body:move_faces", "part:list", "part:set", "part:replace", "array:helix", "array:along", "negative:remove", "gears:list", "sheet:clashes", "fasteners:remove_thread", "pins:pin", "pins:dowel", "profiles:bar", "profiles:list", "profiles:switch", "profiles:cutlist", "mesh:holes", "measure:face", "measure:edge",
+    "sketch:draw_style", "body:prove", "body:delete_faces", "body:move_faces", "part:list", "part:set", "part:replace", "array:helix", "array:along", "negative:remove", "gears:list", "sheet:clashes", "fasteners:remove_thread", "pins:pin", "pins:dowel", "profiles:bar", "profiles:list", "profiles:switch", "profiles:cutlist", "mesh:holes", "mesh:surfaces", "measure:face", "measure:edge",
 ];
 
 /// (what stands there, the line of before, the command): all three families, every command of them

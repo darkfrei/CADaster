@@ -2705,7 +2705,7 @@ impl Project {
                 said.map(|m| format!("{m} ({new})"))
             }
             // these change what is drawn: only a sketch has it
-            Some(word @ ("len" | "dia" | "moveline" | "movecircle" | "movepiece" | "mirrorpiece" | "clear" | "auxline" | "auxcircle" | "auxhelper" | "auxset")) => match self.sketch_open() {
+            Some(word @ ("len" | "dia" | "moveline" | "movecircle" | "movepiece" | "mirrorpiece" | "roundcorner" | "clear" | "auxline" | "auxcircle" | "auxhelper" | "auxset")) => match self.sketch_open() {
                 true => self.doc_mut().run(cmd_given).map(|said| self.show_drawn(said)),
                 false => Err(format!("{}: no sketch is open: open one (activate row \"Sketch.1\") or draw one", if word.starts_with("aux") { "aux" } else { word })),
             },

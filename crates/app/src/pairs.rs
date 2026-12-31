@@ -1867,7 +1867,7 @@ pub(crate) fn normalize(cmd: &str, c: &Ctx) -> Result<Option<Norm>, String> {
     if name == "revolve" && args.iter().any(|a| a == "add" || a == "cut") {
         return revolve(args).map(Some);
     }
-    let known = matches!(name.as_str(), "rect" | "line" | "poly" | "chain" | "ngon" | "circle" | "spline" | "ellipse" | "parabola" | "conic" | "aux" | "len" | "dia" | "moveline" | "movecircle" | "movepiece" | "mirrorpiece" | "mark" | "sketch" | "extrude" | "helix" | "chamfer" | "conecut" | "make" | "hole" | "fillet" | "edges" | "place" | "turn");
+    let known = matches!(name.as_str(), "rect" | "line" | "poly" | "chain" | "ngon" | "circle" | "spline" | "ellipse" | "parabola" | "conic" | "aux" | "len" | "dia" | "moveline" | "movecircle" | "movepiece" | "mirrorpiece" | "roundcorner" | "mark" | "sketch" | "extrude" | "helix" | "chamfer" | "conecut" | "make" | "hole" | "fillet" | "edges" | "place" | "turn");
     if !known {
         return Ok(None);
     }
@@ -1890,6 +1890,7 @@ pub(crate) fn normalize(cmd: &str, c: &Ctx) -> Result<Option<Norm>, String> {
         "movecircle" => moving("movecircle", args),
         "movepiece" => pairs_pieces::move_piece(args),
         "mirrorpiece" => pairs_pieces::mirror_piece(args),
+        "roundcorner" => pairs_pieces::round_corner(args),
         "mark" => mark(args),
         "sketch" => sketch(args),
         "extrude" => extrude(args, c),

@@ -112,7 +112,7 @@ impl App {
             let (x, y, tall) = self.way_box(&names);
             all.push([x, y, wide, tall]);
         }
-        if let Some((x, y, tall)) = self.mirror_box() {
+        if let Some((x, y, tall)) = self.mirror_box().or_else(|| self.round_box()) {
             all.push([x, y, wide, tall]);
         }
         if let Some(b) = self.code_box() {

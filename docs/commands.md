@@ -1364,6 +1364,10 @@ Lines of a `.cadaster-part` file that are new: `sketch origin .. x_axis .. y_axi
 Keys: a letter with Ctrl held does nothing but: Ctrl with the key of Undo (takes back), Ctrl+C, Ctrl+V; Ctrl+Y and Ctrl+Shift with the key
 of Undo say "there is no redo yet".
 
+## Changed in 0.0.142 (rounding a corner of a sketch)
+
+- `roundcorner line <a> <b> radius <r>` (also `sketch:round_corner`): rounds the corner where the two lines meet with a true arc.
+
 ## Changed in 0.0.141 (Turned with a clicked region; Save as under a panel)
 
 - `revolve regions at <x> <y>` is recorded whenever a region was clicked, also when it is the default one; the same for the other pulls.

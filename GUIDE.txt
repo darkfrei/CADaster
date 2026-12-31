@@ -1,4 +1,4 @@
-CADaster 0.0.141   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.142   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
@@ -39,6 +39,18 @@ I WANT TO ...                          -> READ
   write a project as code, parameters  -> New in 0.0.99 (CADaster Code)
   watch a lesson, record a video      -> New in 0.0.105 (a show)
   pictures of parts, an atlas          -> guides\pictures.md ; New in 0.0.96 (pictures)
+
+New in 0.0.142: rounding a corner of a sketch; menu lines start the tool in their way
+  ROUNDING A CORNER OF A SKETCH
+  In the set "direct": Modeling > Draw > Fillet. In the set "default": the small arrow of Sketch > Edit > Mirror, line "Round corner".
+  Type the radius in mm, press Enter, then click the corners: each click rounds one corner with that radius. Esc ends.
+  (A corner or its two lines picked first, then the button: Enter rounds it.) The arc is a true arc; the pulled body gets a
+  round wall. Refused: a radius that leaves nothing of the shorter side, a place where not two straight lines meet.
+  Command: roundcorner line 0 1 radius 2 (the two lines that meet).
+
+  MENU LINES THAT NAME A WAY
+  "Center and corner", "Two corners", the three ways of Circle, "Line", "Chain of lines" and "Three points" of Arc now start
+  the tool in that way.
 
 New in 0.0.141: Turned makes what its preview shows; Save as works with a tool panel open
   Pull > Turned with a region clicked in the window: Enter and OK make the body the preview shows.

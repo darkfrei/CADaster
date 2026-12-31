@@ -11,8 +11,8 @@ impl App {
     pub(crate) fn empty_place(&self) -> Result<[f64; 2], String> {
         let (w, h) = (self.size.0 as f64, self.size.1 as f64);
         let (left, top) = (self.tree_w(), self.bar_h());
-        // (a panel, the tabs of a drawing tool and of Mirror stand at the right edge)
-        let taken = self.right_taken() || (self.tool == crate::app::Tool::Mirror && self.mode == crate::app::Mode::Sketch);
+        // (a panel, the tabs of a drawing tool, of Mirror and of Fillet stand at the right edge)
+        let taken = self.right_taken() || (matches!(self.tool, crate::app::Tool::Mirror | crate::app::Tool::Round) && self.mode == crate::app::Mode::Sketch);
         let mut right = w - if taken { gn!(panel.width) + 20.0 } else { 0.0 };
         if let Some(code) = self.code_box() {
             right = right.min(code.0);

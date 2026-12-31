@@ -38,6 +38,8 @@ mod doc_helpers;
 pub(crate) use doc_helpers::{degrees_of, off_from, side_of, turned, HelperLine};
 #[path = "doc_mirror.rs"]
 mod doc_mirror;
+#[path = "doc_corner.rs"]
+mod doc_corner;
 #[path = "doc_image.rs"]
 mod doc_image;
 #[cfg(test)]
@@ -469,7 +471,10 @@ impl Step {
     /// the numbers of the lines that belong to a chain of points (they were drawn together:
     /// a line belongs to the chain that holds its first point)
     fn lines_of(&self, ids: &[usize]) -> Vec<usize> {
-        self.lines_there().filter(|&l| ids.contains(&self.lines[l][0])).collect()
+        let mut all: Vec<usize> = self.lines_there().filter(|&l| ids.contains(&self.lines[l][0])).collect();
+        // (in the order they run: the arc of a rounded corner has a later number than the line behind it)
+        all.sort_by_key(|&l| ids.iter().position(|&q| q == self.lines[l][0]));
+        all
     }
 
     /// auxiliary things are never part of an outline: a closed chain with one auxiliary line
@@ -2608,6 +2613,7 @@ impl Doc {
             "deface" => self.delete_words(args),
             "movepiece" => self.move_pieces(args),
             "mirrorpiece" => self.mirror_pieces(args),
+            "roundcorner" => self.round_corner(args),
             "delpiece" => self.delete_pieces(args),   "delsize" => self.delete_sizes(args),
             "touchline" => self.touch_line(args),
             "shiftface" => self.move_words(args),

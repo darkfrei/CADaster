@@ -555,6 +555,11 @@ pub(crate) const VERBS: &[Verb] = &[
         must("about", ONE_LINE, Old::As("about"), "the line they are mirrored about"),
         IN_SKETCH,
     ], NONE, &[], "adds mirror images of pieces; nothing ties them to the pieces", "sketch:mirror_pieces { lines = {1, 2}, about = {\"helper\", id = 1} }"),
+    verb!("sketch":"round_corner", "roundcorner", [], &[
+        must("lines", Wholes, Old::As("line"), "the two straight lines that meet in the corner"),
+        must("radius", Num, Old::As("radius"), "mm"),
+        IN_SKETCH,
+    ], NONE, &[], "rounds the corner of two lines with a true arc", "sketch:round_corner { lines = {0, 1}, radius = 2 }"),
     // (the lines or the circles must be said: `delete` alone is row:delete)
     verb!("sketch":"delete_lines", "delete", [], &[
         must("lines", Wholes, Old::As("line"), "their numbers, from 0"),

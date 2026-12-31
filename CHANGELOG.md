@@ -2,6 +2,30 @@
 
 All notable changes to CADaster, newest version first. Russian version: [CHANGELOG.ru.md](CHANGELOG.ru.md).
 
+## 0.0.142
+
+Rounding a corner of a sketch by buttons, and menu lines that start a tool in the way they name. Found by the lesson of the
+brick for printing: the corners of a sketch could not be rounded by buttons, so a body with leaning roofs kept sharp corners.
+
+### Added
+- **Round a corner of a sketch**: Modeling > Draw > Fillet (set "default": the small arrow of Sketch > Edit > Mirror, line
+  "Round corner"). Type the radius, Enter, then every click on a corner rounds it with that radius, until Esc. The arc is a true
+  arc of the outline; the pulled body gets a round wall. Command `roundcorner line <a> <b> radius <r>`. Refused in words: a
+  radius too large for the shorter side, lines that do not meet, an arc or curve, a third line in the corner.
+
+### Fixed
+- **Menu lines that name a way now choose it**: Rectangle "Two corners" and "Center and corner"; Circle "Center and radius",
+  "Two points (diameter)", "Three points"; "Line", "Chain of lines"; Arc "Three points". Before they only started the tool.
+
+### Changed
+- The lines of an outline are listed in the order they run, not by number; Mirror closes a half outline whatever the numbers.
+
+### Not covered
+- "Arc > Tangent" and "Arc (tabs at the right)" still do not choose their way; the button Arc still starts on Line.
+- Mirror by the origin lines of a sketch was reported as not working; it works (lessons 2.5 and 2.6 do it), and a test now
+  holds it. Where the report came from is not found.
+- Not checked in a real window; the preview arc under the mouse was not seen in a picture.
+
 ## 0.0.141
 
 Two faults found by lessons. Turned makes what its preview shows, and Save as works with a tool panel open.

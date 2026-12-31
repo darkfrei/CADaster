@@ -77,6 +77,9 @@ pub(crate) fn register(r: &mut Registry) {
     r.add(Action::new("helper.angle", "At angle", "helper.angle", 't',
         "click a line, then a point, then type the angle and press Enter")
         .lit(|a: &App| a.tool == Tool::Angle));
+    r.add(Action::new("sketch.round", "Round corner", "sketch.fillet", crate::corner_tool::ROUND_KEY,
+        "rounds corners of the sketch: type the radius, press Enter, then click the corners where two straight lines meet")
+        .lit(|a: &App| a.tool == Tool::Round));
     r.add(Action::new("sketch.mirror", "Mirror", "sketch.mirror", crate::mirror_tool::MIRROR_KEY,
         "copies of the picked lines, arcs, circles and helper lines, mirrored about a line: click the straight line or the helper line. With nothing picked: click the pieces first, then Enter. The copies are free, nothing ties them to the originals")
         .lit(|a: &App| a.tool == Tool::Mirror));
@@ -378,6 +381,8 @@ pub(crate) fn default_menu(run: &str, tab: &str, group: &str) -> Vec<crate::ribb
         "ui sketch.new" => vec![ui_line("New sketch", "tool.new_sketch"), ui_line("On a plane by numbers", "tool.plane")],
         "ui sketch.spline" => vec![ui_line("Spline through points", "sketch.spline"), way_line("Ellipse, parabola, conic", "tool.curves", "way.conic"), ui_line("Offset, outline of a stroke", "tool.offset"), ui_line("Text", "tool.text")],
         "ui tool.measure" => vec![ui_line("Measure", "tool.measure"), way_line("Distances, box, compare", "tool.distance", "way.distances")],
+        // (a button of its own pushed the tab Sketch out of a window of 1200)
+        "ui sketch.mirror" => vec![ui_line("Mirror", "sketch.mirror"), ui_line("Round corner", "sketch.round")],
         "ui helper.parallel" => vec![ui_line("Parallel to a line", "helper.parallel"), way_line("Level, upright, center lines", "tool.helper", "way.helper_level")],
         "ui file.open" => vec![ui_line("Open", "file.open"), ui_line("Code (.cdc)", "code.panel"), ui_line("Parameters", "tool.parameters"), ui_line("Run the code again", "code.again")],
         "ui tool.properties" => vec![ui_line("Properties", "tool.properties"), ui_line("Parameters", "tool.parameters")],

@@ -3,7 +3,7 @@
 // menu. A tool CADaster has is mapped to its action or command; the rest is `soon` with a tip
 // that says what it will do. The builders and the group Utilities are in ribbon_direct.rs.
 use crate::ribbon::{Entry, Size};
-use crate::ribbon_direct::{ic, line, list_row, main, more, run, soon, soon_line, ui, ui_as, ui_icon, ui_line, utilities, way_line, with_menu, ASSEMBLY, MIRROR_COPY};
+use crate::ribbon_direct::{ic, line, list_row, main, more, run, soon, soon_line, ui, ui_as, ui_icon, ui_line, tab_line, utilities, way_line, with_menu, ASSEMBLY, MIRROR_COPY};
 
 /// the three base sketches at the origin and, in the menu of the first, the other ways to make a sketch (a
 /// sketch is its plane: there are no planes without one). `others`: with that menu (the tab
@@ -57,8 +57,8 @@ pub(crate) fn modeling(o: &mut Vec<Entry>) {
     with_menu(
         o,
         vec![
-            ui_line("Line", "sketch.line"),
-            line("Chain of lines", "sketch.chain", "the line tool: lines that follow each other, each from the end of the last", "ui sketch.line"),
+            tab_line("Line", "sketch.line", "Line"),
+            Entry { icon: "sketch.chain".into(), ..tab_line("Chain of lines", "sketch.line", "Line") },
             way_line("Arc (tabs at the right)", "sketch.line", "way.arc_on"),
             ui_line("At angle", "sketch.line_angle"),
             ui_line("Touching, angle", "sketch.line_touch_angle"),
@@ -67,29 +67,28 @@ pub(crate) fn modeling(o: &mut Vec<Entry>) {
         ],
     );
     ui_as(o, t, g, "sketch.rect", "Rectangle", Large);
-    with_menu(o, vec![ui_line("Two corners", "sketch.rect"), way_line("Center and corner", "sketch.rect", "way.rect_center"), soon_line("Turned (3 points)", "way.rect_turned", "a rectangle at an angle, by three points")]);
+    with_menu(o, vec![tab_line("Two corners", "sketch.rect", "2 corners"), Entry { icon: "way.rect_center".into(), ..tab_line("Center and corner", "sketch.rect", "Center") }, soon_line("Turned (3 points)", "way.rect_turned", "a rectangle at an angle, by three points")]);
     ui_as(o, t, g, "sketch.circle", "Circle", Large);
     with_menu(
         o,
         vec![
-            ui_line("Center and radius", "sketch.circle"),
-            way_line("Two points (diameter)", "sketch.circle", "way.circle_2"),
-            way_line("Three points", "sketch.circle", "way.circle_3"),
+            tab_line("Center and radius", "sketch.circle", "Center"),
+            Entry { icon: "way.circle_2".into(), ..tab_line("Two points (diameter)", "sketch.circle", "2 points") },
+            Entry { icon: "way.circle_3".into(), ..tab_line("Three points", "sketch.circle", "3 points") },
             soon_line("Touching two lines", ic("draw.circle", "sketch.circle"), "a circle tangent to two lines"),
         ],
     );
     let arc = ic("draw.arc", "sketch.arc");
     run(o, t, g, "Arc", arc, "an arc of the sketch: the line tool, then the tab Arc or Arc 3 points at the right", "ui sketch.line", Row);
-    with_menu(o, vec![soon_line("Center, start, end", arc, "an arc by its center and two ends"), line("Three points", "way.arc3", "the line tool: the tab Arc 3 points at the right", "ui sketch.line"), line("Tangent", "way.arc_on", "the line tool: the tab Arc at the right goes on from the last piece without a corner", "ui sketch.line")]);
+    with_menu(o, vec![soon_line("Center, start, end", arc, "an arc by its center and two ends"), Entry { icon: "way.arc3".into(), ..tab_line("Three points", "sketch.line", "Arc 3 points") }, line("Tangent", "way.arc_on", "the line tool: the tab Arc at the right goes on from the last piece without a corner", "ui sketch.line")]);
     let spline = ic("draw.spline", "sketch.chain");
     ui_as(o, t, g, "sketch.spline", "Spline", Row);
     with_menu(o, vec![ui_line("Through points", "sketch.spline"), way_line("Ellipse, parabola, conic", "tool.curves", "way.conic"), ui_line("Text", "tool.text"), soon_line("By control points", spline, "a smooth curve pulled by control points")]);
     let project = ic("draw.project", "sketch.on_face");
     soon(o, t, g, "Project", project, "3D geometry laid onto the sketch as lines", Row);
     with_menu(o, vec![soon_line("Edges of a body", project, "edges of a body as lines of the sketch"), soon_line("Outline of a face", project, "the outline of a face as lines of the sketch"), soon_line("Outline of a body", project, "the outline of a whole body seen along the sketch normal")]);
-    let fillet = ic("draw.fillet", "sketch.fillet");
-    soon(o, t, g, "Fillet", fillet, "the corner of two sketch lines rounded", Row);
-    with_menu(o, vec![soon_line("Round a corner", fillet, "the corner of two lines rounded with a radius"), soon_line("Cut a corner straight", ic("draw.fillet", "sketch.chamfer_corner"), "the corner of two lines cut straight")]);
+    ui_as(o, t, g, "sketch.round", "Fillet", Row);
+    with_menu(o, vec![ui_line("Round a corner", "sketch.round"), soon_line("Cut a corner straight", ic("draw.fillet", "sketch.chamfer_corner"), "the corner of two lines cut straight")]);
     ui_as(o, t, g, "tool.offset", "Equidistance", Row);
     // (the picture of the list line of the set default)
     if let Some(e) = o.last_mut() {

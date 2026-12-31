@@ -374,7 +374,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
 
     // the shape that is being drawn, up to the mouse
     fn preview(&self, c: &mut Canvas) {
-        if self.mode != Mode::Sketch || matches!(self.tool, Tool::Select | Tool::Mirror) {
+        if self.mode != Mode::Sketch || matches!(self.tool, Tool::Select | Tool::Mirror | Tool::Round) {
             return;
         }
         if self.middle_held() {
@@ -913,6 +913,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
         let smooth = self.set.s("keys.smooth_end").to_string();
         let spline_hint = [format!("click the first point of the curve; {smooth} instead of the click on the end of a line: the curve goes on from it without a corner"), format!("next points; the first point: close, Enter: end it open, Backspace: one back; {smooth} on the end of a line: end smoothly in it")];
         let mirror_hint = self.mirror_says();
+        let round_hint = self.round_says();
         let line_hint = format!("{}; Enter: end it open, first point: close", self.line_step().hint);
         let hint = match (sketch, self.tool, self.sel) {
             (true, Tool::Line, _) if self.touch_way().is_some() => self.touch_says(),
@@ -928,6 +929,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
             (true, Tool::Angle, _) if !self.pending.is_empty() => "type the angle in degrees (counter-clockwise from the line) and press Enter",
             (true, Tool::Parallel, _) => "click the point the helper line goes through, or type its distance in mm and press Enter: it goes to the side of the mouse; a line takes its place; Esc lets the line go",
             (true, Tool::Mirror, _) => mirror_hint.as_str(),
+            (true, Tool::Round, _) => round_hint.as_str(),
             (true, Tool::Parallel | Tool::Square | Tool::Angle, _) => "click the point the helper line goes through; Esc ends",
             (true, Tool::Hex, _) => "click the center, then drag or click (the tabs at the right: across flats, across corners, side), or type the size and press Enter",
             (false, Tool::Move, _) if self.move_two() => "click the point to start from, then the point it arrives at   Ctrl + click: one piece more or less   Enter, middle click: done   Esc: one step back",
@@ -1307,6 +1309,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
         }
         self.draw_mode_paint(&mut c);
         self.mirror_paint(&mut c);
+        self.round_paint(&mut c);
         self.cline_paint(&mut c);
         self.tip(&mut c);
         self.pull_tip(&mut c);

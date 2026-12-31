@@ -83,6 +83,24 @@ pub(super) fn mirror_piece(args: &[String]) -> Result<Norm, String> {
     Ok(o.finish("mirrorpiece", pos))
 }
 
+const ROUNDCORNER: Form = Form { cmd: "roundcorner", example: "roundcorner line 0 1 radius 2   (the two straight lines that meet in the corner)", names: &[("line", 2), ("radius", 1)], repeat: NO, text: NO };
+
+/// the corner of two lines of the open sketch is rounded (doc_corner.rs)
+pub(super) fn round_corner(args: &[String]) -> Result<Norm, String> {
+    let f = &ROUNDCORNER;
+    let p = parse(f, args)?;
+    let mut o = Out::new();
+    let lines = p.get("line").ok_or_else(|| refuse(f, "say the two lines: line <a> <b>"))?;
+    if lines.iter().any(|w| w.parse::<usize>().is_err()) {
+        return Err(refuse(f, "line takes the numbers of the two lines"));
+    }
+    o.put("line", lines.clone());
+    let radius = p.one("radius").ok_or_else(|| refuse(f, "radius <mm> is missing"))?;
+    o.put("radius", vec![radius.to_string()]);
+    let pos = format!("roundcorner {}", said(&o));
+    Ok(o.finish("roundcorner", pos))
+}
+
 const LINE: Form = Form { cmd: "line", example: "line from 0 0 to 10 0   or   line from 0 0 to 10 0 aux   or, at an angle: line from 0 0 angle 30 length 40   line from 0 0 angle 30 onto line 3   or, touching: line touching circle 2 angle 30 length 40 near 50 20   line from 0 0 touching circle 2 near 20 5   line touching circle 2 circle 5 near 10 20 60 25   (an arc is numbered with the lines: touching line 4)", names: &[("from", 2), ("to", 2), ("aux", 0), ("center", 0), ("angle", 1), ("length", 1), ("onto", 2), ("parallel", 2), ("touching", REST), ("near", REST)], repeat: NO, text: &["onto", "parallel", "touching"] };
 
 /// one straight line (a chain of two points); `aux`: an auxiliary line. With an angle or something it touches: doc_touching.rs

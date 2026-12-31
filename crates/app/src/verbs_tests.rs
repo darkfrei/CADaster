@@ -112,6 +112,8 @@ const PAIRS: &[(&str, &str, &str)] = &[
     (DRAWN, "extrude height 5 shift 11.5 back 3", "body:extrude { height = 5, shift = 11.5, back = 3 }"),
     (DRAWN, "extrude height 7 each_side; make height 2 each_side", "body:extrude { height = 7, each_side = true } body:extrude_each { height = 2, each_side = true }"),
     (DRAWN, "extrude height 14 symmetric; make height 4 shift -20", "body:extrude { height = 14, symmetric = true } body:extrude_each { height = 4, shift = -20 }"),
+    // the corner of two lines rounded
+    (DRAWN, "roundcorner line 0 1 radius 4", "sketch:round_corner { lines = {0, 1}, radius = 4 }"),
     (DRAWN, "len line 0 length 60; dia circle 0 diameter 6; extrude height 5", "sketch:set_line { line = 0, length = 60 } sketch:set_circle { circle = 0, diameter = 6 } body:extrude { height = 5 }"),
     (DRAWN, "moveline line 0 by 5 5; movecircle circle 0 by 12 9; extrude height 5", "sketch:move_line { line = 0, by = {5, 5} } sketch:move_circle { circle = 0, by = {12, 9} } body:extrude { height = 5 }"),
     (DRAWN, "aux at 0 0 dir 1 1; aux at 0 0 dir 1 0; aux helper 0 turn 30 about 5 5; movepiece helper 1 by 0 5; delete line 1 helper 0; delete helper 1", "sketch:helper { at = {0, 0}, direction = {1, 1} } sketch:helper { at = {0, 0}, direction = {1, 0} } sketch:turn_helper { helper = 0, turn = 30, about = {5, 5} } sketch:move_pieces { helpers = {1}, by = {0, 5} } sketch:delete_lines { lines = {1}, helpers = {0} } sketch:delete_helpers { helpers = {1} }"),

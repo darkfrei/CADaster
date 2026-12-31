@@ -99,6 +99,12 @@ pub(crate) fn ui_line(label: &str, id: &str) -> Entry {
     line(label, a.map_or("cube", |a| a.icon), a.map_or("", |a| a.tip), &format!("ui {id}"))
 }
 
+/// a line of a corner menu that names a way of a drawing tool: the tool, and then its tab of that name at the right
+pub(crate) fn tab_line(label: &str, id: &str, tab: &str) -> Entry {
+    let e = ui_line(label, id);
+    Entry { run: format!("{}; click tab \"{tab}\"", e.run), ..e }
+}
+
 /// a line of a corner menu of a function that is not built yet
 pub(crate) fn soon_line(label: &str, icon: &str, what: &str) -> Entry {
     Entry { label: label.into(), icon: icon.into(), tip: format!("not built yet: {what}"), soon: true, size: Size::Row, ..Default::default() }

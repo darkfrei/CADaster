@@ -38,6 +38,7 @@ mod arrow_value;
 mod touching;
 mod line_twins;
 mod ctrl_keys;
+mod corner_tool;
 mod mirror_tool;
 mod move_points;
 mod pull_ways;

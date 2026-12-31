@@ -55,6 +55,8 @@ pub(crate) enum Tool {
     TurnLine,
     /// picked pieces of the sketch are mirrored about a clicked line (mirror_tool.rs)
     Mirror,
+    /// corners of the sketch are rounded (corner_tool.rs)
+    Round,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -142,6 +144,8 @@ pub struct App {
     pub(crate) turning: usize,
     /// the tool Mirror: the next click is the mirror line (else a piece)
     pub(crate) mirror_line: bool,
+    /// the tool Fillet of a sketch: the radius that was typed last
+    pub(crate) round_radius: Option<f64>,
     /// the line a helper line refers to: a point of it and its direction
     pub(crate) base: Option<crate::doc::HelperLine>,
     /// is the grid shown, does the mouse snap
@@ -338,6 +342,7 @@ impl App {
             aux_mode: false,
             turning: 0,
             mirror_line: false,
+            round_radius: None,
             base: None,
             grid: set.n("sketch.show_grid") != 0.0,
             snapping: set.n("sketch.snap") != 0.0,
@@ -1694,6 +1699,7 @@ impl App {
                 self.hover_sel = match self.mode == Mode::Sketch && self.tool == Tool::Select {
                     _ if !seen => Sel::None,
                     true => self.pick_piece(sx, sy),
+                    false if self.mode == Mode::Sketch && self.tool == Tool::Round => self.fillet_end_under(sx, sy).map_or(Sel::None, |(i, end)| Sel::End(i, end)),
                     false if self.mode == Mode::Sketch || self.tool == Tool::MeasureAngle => self.pick_sketch(sx, sy),
                     false => Sel::None,
                 };
@@ -2847,7 +2853,7 @@ impl App {
         if self.overlay_press(sx, sy, button) || self.code_press(sx, sy, button) {
             return;
         }
-        if button == "left" && (self.draw_mode_press(sx, sy) || self.mirror_press(sx, sy)) {
+        if button == "left" && (self.draw_mode_press(sx, sy) || self.mirror_press(sx, sy) || self.round_press(sx, sy)) {
             return;
         }
         if button == "left" && self.cline_press(sx, sy) {
@@ -2976,6 +2982,9 @@ impl App {
         }
         if self.tool == Tool::Mirror {
             return self.mirror_click(sx, sy);
+        }
+        if self.tool == Tool::Round {
+            return self.round_click(sx, sy);
         }
         let helper = matches!(self.tool, Tool::Parallel | Tool::Square | Tool::Angle);
         // (another line: parallel_ref.rs)
@@ -3260,7 +3269,7 @@ impl App {
         if crate::addons::sheet::unfold_play::key(self, c) {
             return;
         }
-        if self.draw_key(c) || self.spline_key(c) || self.mirror_key(c) {
+        if self.draw_key(c) || self.spline_key(c) || self.mirror_key(c) || self.round_key(c) {
             return;
         }
         let sketch = self.mode == Mode::Sketch;
@@ -3294,6 +3303,7 @@ impl App {
                 self.tool(Tool::Select);
             }
             crate::mirror_tool::MIRROR_KEY => self.mirror_start(),
+            crate::corner_tool::ROUND_KEY => self.round_start(),
             '\u{e020}' => self.aux_toggle(),
             '\u{e021}' => self.angle_tool(),
             'g' => self.grid = !self.grid,

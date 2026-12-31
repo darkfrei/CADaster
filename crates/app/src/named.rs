@@ -88,6 +88,7 @@ impl App {
             None => match self.ways() {
                 Some((title, ..)) => title.to_string(),
                 None if self.mirror_box().is_some() => String::from("Mirror"),
+                None if self.round_box().is_some() => String::from("Fillet"),
                 None => String::new(),
             },
         }

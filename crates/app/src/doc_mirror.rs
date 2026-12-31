@@ -79,7 +79,6 @@ impl Step {
     }
 
     // an open chain that begins and ends on the mirror line: with its image it is one closed outline. Its place in the list of the chains.
-    // (the sides of an outline are read in the order of their numbers: a chain whose numbers do not go up stays two)
     fn half_of_an_outline(&self, chain: &Closed, sides: &[usize], about: HelperLine) -> Option<usize> {
         let Closed::Open(ids) = chain else { return None };
         let on = |i: usize| {
@@ -88,7 +87,7 @@ impl Step {
         };
         let (a, b) = (*ids.first()?, *ids.last()?);
         let apart = |a: usize, b: usize| (self.sk.at(a).0 - self.sk.at(b).0).hypot(self.sk.at(a).1 - self.sk.at(b).1) > num!(length.same_point.model);
-        let whole = on(a) && on(b) && a != b && apart(a, b) && sides.windows(2).all(|w| w[0] < w[1]) && sides.iter().all(|&l| self.aux_lines[l] == 0) && !ids[1..ids.len() - 1].iter().any(|&i| on(i));
+        let whole = on(a) && on(b) && a != b && apart(a, b) && sides.iter().all(|&l| self.aux_lines[l] == 0) && !ids[1..ids.len() - 1].iter().any(|&i| on(i));
         self.closed.iter().position(|c| matches!(c, Closed::Open(o) if o == ids)).filter(|_| whole)
     }
 

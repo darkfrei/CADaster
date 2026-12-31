@@ -552,7 +552,7 @@ pub(crate) const VERBS: &[Verb] = &[
         may("lines", Wholes, Old::As("line"), "their numbers, from 0"),
         may("circles", Wholes, Old::As("circle"), "their numbers, from 0"),
         may("helpers", Wholes, Old::As("helper"), "endless helper lines"),
-        must("about", ONE_LINE, Old::As("about"), "the line they are mirrored about"),
+        must("about", Many(&ONE_LINE), Old::As("about"), "the line they are mirrored about; a list: several mirror lines at once"),
         IN_SKETCH,
     ], NONE, &[], "adds mirror images of pieces; nothing ties them to the pieces", "sketch:mirror_pieces { lines = {1, 2}, about = {\"helper\", id = 1} }"),
     verb!("sketch":"round_corner", "roundcorner", [], &[

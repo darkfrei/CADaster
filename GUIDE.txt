@@ -1,4 +1,4 @@
-CADaster 0.0.145   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.146   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
@@ -39,6 +39,16 @@ I WANT TO ...                          -> READ
   write a project as code, parameters  -> New in 0.0.99 (CADaster Code)
   watch a lesson, record a video      -> New in 0.0.105 (a show)
   pictures of parts, an atlas          -> guides\pictures.md ; New in 0.0.96 (pictures)
+
+New in 0.0.146: Mirror about several lines, and no doubles
+  Pick the pieces, then Mirror, then click the mirror line: as before, one click makes the copies.
+  For more than one mirror line press "Several lines" in the panel (or hold Ctrl for the first line),
+  click the lines one after the other (a second click lets one go), then Enter or OK.
+  Two lines square to each other give four places: a quarter of a symmetric drawing becomes the whole.
+  Lines at 180/n degrees (n up to 12) through one point give all their places. Parallel lines and lines
+  at other angles give the images by the first, by the second and by both, and the answer says so.
+  No doubles: a copy that would lie on a line, arc, circle or helper line that is there already is not
+  made. The answer says how many were made and how many were left out.
 
 New in 0.0.145: many circles of one size; Fillet and Chamfer by a face; Add and New part
   Many circles of one size

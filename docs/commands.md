@@ -1364,6 +1364,10 @@ Lines of a `.cadaster-part` file that are new: `sketch origin .. x_axis .. y_axi
 Keys: a letter with Ctrl held does nothing but: Ctrl with the key of Undo (takes back), Ctrl+C, Ctrl+V; Ctrl+Y and Ctrl+Shift with the key
 of Undo say "there is no redo yet".
 
+## Changed in 0.0.146 (Mirror about several lines)
+
+- `mirrorpiece ... about <line> about <line>`: `about` may be repeated; one line is written as before. A copy that would be a double is not made.
+
 ## Changed in 0.0.145 (circles in a row; fillet by a face)
 
 - No new command word: circles are recorded as `circle at <x> <y> radius <r>`, a fillet by a face as `fillet radius <r> chain on edge <a> edge <b> ...`.

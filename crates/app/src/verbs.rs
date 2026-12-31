@@ -1165,7 +1165,8 @@ impl Line {
                 return Ok(None);
             }
             let mut v = v.iter().map(|w| get(of, w)).collect::<Option<Vec<_>>>().ok_or(Unfit)?;
-            return Ok(Some(if v.len() == 1 && matches!(**of, Kind::Two(_)) { v.remove(0) } else { Node::list(v) }));
+            // (one mirror line is written as one, not as a list)
+            return Ok(Some(if v.len() == 1 && (matches!(**of, Kind::Two(_)) || x.name == "about") { v.remove(0) } else { Node::list(v) }));
         }
         match (&x.old, &x.kind) {
             (_, Kind::Choice(all)) => self.choice(all),
@@ -1368,7 +1369,7 @@ fn grouped(v: &'static Verb, t: &[String]) -> Option<(Vec<(&'static str, Node)>,
     let first = v.head.split_whitespace().next();
     let others: Vec<&str> = VERBS.iter().filter(|o| o.head.split_whitespace().next() == first).flat_map(words_of).filter(|w| !known.contains(w)).collect();
     // the first word of a value may be a name of the command too: `mirrorpiece line 1 about line 2`
-    let opens = |of: &str, w: &str| v.names.iter().any(|n| old_word(n) == Some(of) && matches!(&n.kind, Kind::Spelled(all) if all.iter().any(|s| s.forms.iter().any(|f| f.split(' ').next() == Some(w)))));
+    let opens = |of: &str, w: &str| v.names.iter().any(|n| old_word(n) == Some(of) && matches!(match &n.kind { Kind::Many(of) => *of, k => k }, Kind::Spelled(all) if all.iter().any(|s| s.forms.iter().any(|f| f.split(' ').next() == Some(w)))));
     while i < t.len() {
         let w = &t[i];
         i += 1;

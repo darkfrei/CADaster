@@ -2,6 +2,25 @@
 
 All notable changes to CADaster, newest version first. Russian version: [CHANGELOG.ru.md](CHANGELOG.ru.md).
 
+## 0.0.146 (2026-12-31)
+
+Mirror in a sketch about several lines at once, without doubles: a quarter of a symmetric drawing becomes the whole in one go.
+
+### Added
+- **Mirror about several lines**: press "Several lines" in the Mirror panel (or hold Ctrl for the first line), click the lines,
+  Enter or OK. Two lines square to each other give four places; lines at 180/n degrees through one point give all their places.
+  Four circles of one quarter and two lines make a field of nine.
+- **No doubles**: a copy that would lie on a line, arc, circle or helper line that is there already is not made, with one
+  mirror line too. The answer says how many were made and how many were left out.
+- The command repeats `about`: `mirrorpiece circle 0 1 2 3 about helper 0 about helper 1`.
+
+### Not covered
+- Parallel lines and lines at other angles give only the images by the first, by the second and by both; three or more lines
+  that would repeat for ever are refused.
+- One mirror line works as before, by one click. A second line cannot be a plain second click.
+- Checked by tests and a played lesson step (a plate with 9 holes); not in a real window. Curves mirrored about two lines have
+  no test of their own.
+
 ## 0.0.145 (2026-12-31)
 
 Many circles of one size by clicks, and a fillet or chamfer of all edges of a face by one click.

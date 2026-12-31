@@ -77,6 +77,7 @@ impl App {
         }
         if let Some((x, y, _)) = self.mirror_box() {
             all.extend(tabs(x, y + 27.0, &crate::mirror_tool::STEPS, Some(usize::from(self.mirror_line))));
+            all.extend(self.mirror_buttons().into_iter().map(|(bx, by, wide, word, on)| Named { on, ..Named::new(Kind::Button, word, (bx, by, wide, 20.0)) }));
         }
         all
     }

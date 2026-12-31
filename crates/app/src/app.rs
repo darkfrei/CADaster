@@ -142,8 +142,8 @@ pub struct App {
     pub(crate) aux_mode: bool,
     /// the helper line the tool TurnLine turns
     pub(crate) turning: usize,
-    /// the tool Mirror: the next click is the mirror line (else a piece)
-    pub(crate) mirror_line: bool,
+    pub(crate) mirror_line: bool, // the tool Mirror: the next click is the mirror line (else a piece)
+    pub(crate) mirror_several: Option<Vec<(bool, usize)>>, // and the lines taken, when several are wanted
     /// the tool Fillet of a sketch: the radius that was typed last
     pub(crate) round_radius: Option<f64>,
     /// the line a helper line refers to: a point of it and its direction
@@ -341,7 +341,7 @@ impl App {
             sel_more: vec![],
             aux_mode: false,
             turning: 0,
-            mirror_line: false,
+            mirror_line: false, mirror_several: None,
             round_radius: None,
             base: None,
             grid: set.n("sketch.show_grid") != 0.0,

@@ -63,7 +63,7 @@ pub(super) fn move_piece(args: &[String]) -> Result<Norm, String> {
     Ok(o.finish("movepiece", format!("movepiece {what} by {}", by.join(" "))))
 }
 
-const MIRRORPIECE: Form = Form { cmd: "mirrorpiece", example: "mirrorpiece line 1 2 circle 0 about line 4   or   mirrorpiece line 1 helper 2 about helper 1", names: &[("line", REST), ("circle", REST), ("helper", REST), ("about", 2)], repeat: NO, text: &["about"] };
+const MIRRORPIECE: Form = Form { cmd: "mirrorpiece", example: "mirrorpiece line 1 2 circle 0 about line 4   or   mirrorpiece line 1 helper 2 about helper 1", names: &[("line", REST), ("circle", REST), ("helper", REST), ("about", 2)], repeat: &["about"], text: &["about"] };
 
 /// mirror images of pieces of the open sketch (doc_mirror.rs)
 pub(super) fn mirror_piece(args: &[String]) -> Result<Norm, String> {
@@ -74,11 +74,20 @@ pub(super) fn mirror_piece(args: &[String]) -> Result<Norm, String> {
     if o.items.is_empty() {
         return Err(refuse(f, "say what is mirrored: line, circle or helper with numbers"));
     }
-    let about = p.get("about").ok_or_else(|| refuse(f, "about is missing: about line <n>, or about helper <n>"))?;
-    if !matches!(about[0].as_str(), "line" | "helper") || about[1].parse::<usize>().is_err() {
-        return Err(refuse(f, "about names one line: about line <n>, or about helper <n>"));
+    // (`about` once for each mirror line; a line that is named twice counts once)
+    let mut about: Vec<&Vec<String>> = vec![];
+    for (_, one) in p.items.iter().filter(|i| i.0 == "about") {
+        if !matches!(one[0].as_str(), "line" | "helper") || one[1].parse::<usize>().is_err() {
+            return Err(refuse(f, "about names one line: about line <n>, or about helper <n>"));
+        }
+        if !about.contains(&one) {
+            about.push(one);
+        }
     }
-    o.put("about", about.clone());
+    if about.is_empty() {
+        return Err(refuse(f, "about is missing: about line <n>, or about helper <n>"));
+    }
+    about.into_iter().for_each(|a| o.put("about", a.clone()));
     let pos = format!("mirrorpiece {}", said(&o));
     Ok(o.finish("mirrorpiece", pos))
 }

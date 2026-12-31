@@ -14,8 +14,9 @@
 //   work\       start.log: the last ten starts, step by step with their seconds
 //   work\       project.cadaster (the working project), project-old.cadaster; a project
 //               file that could not be read: project.cadaster.unreadable-1, -2 ... (keeping.rs)
+//   work\running\  the files of the programs that run (free_file.rs)
 //   projects\   saved projects (.cdf, .cdg, older .cadaster)      parts\  saved parts      examples\  the examples
-//   logs\       cadaster-log.txt and cadaster-log-old.txt
+//   logs\       cadaster-log.txt (this run), cadaster-log-1.txt ... -9.txt (the runs before)
 //   exports\    STEP and STL files the program writes without being given a path
 //   imports\    the copies of the STEP files that projects have opened (named by checksum)
 //   import-step\  put STEP files here: File > Open STEP lists them
@@ -156,17 +157,18 @@ pub fn project_broken(base: &Path) -> PathBuf {
     work(base).join("project-broken.cadaster")
 }
 
-pub fn log_file(base: &Path) -> PathBuf {
-    logs(base).join("cadaster-log.txt")
+/// the log of this run (0) or of the run so many before it (run_log.rs)
+pub fn log_file(base: &Path, run: usize) -> PathBuf {
+    logs(base).join(log_name(run))
+}
+
+pub fn log_name(run: usize) -> String {
+    if run == 0 { String::from("cadaster-log.txt") } else { format!("cadaster-log-{run}.txt") }
 }
 
 /// what every start of the window did and how long it took (start_log.rs)
 pub fn start_log(base: &Path) -> PathBuf {
     work(base).join("start.log")
-}
-
-pub fn log_old(base: &Path) -> PathBuf {
-    logs(base).join("cadaster-log-old.txt")
 }
 
 /// a file of the OLD layout (beside the program): only the migration and the readers of very
@@ -192,8 +194,8 @@ fn moves(base: &Path) -> Vec<(String, PathBuf)> {
         ("project.cadaster", project_file(base)),
         ("project-old.cadaster", work(base).join("project-old.cadaster")),
         ("project-broken.cadaster", project_broken(base)),
-        ("cadaster-log.txt", log_file(base)),
-        ("cadaster-log-old.txt", log_old(base)),
+        ("cadaster-log.txt", log_file(base, 0)),
+        ("cadaster-log-old.txt", log_file(base, 1)),
     ]
     .into_iter()
     .map(|(a, b)| (a.to_string(), b))

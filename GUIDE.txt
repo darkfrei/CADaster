@@ -1,4 +1,4 @@
-CADaster 0.0.151   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.152   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
@@ -39,6 +39,30 @@ I WANT TO ...                          -> READ
   write a project as code, parameters  -> New in 0.0.99 (CADaster Code)
   watch a lesson, record a video      -> New in 0.0.105 (a show)
   pictures of parts, an atlas          -> guides\pictures.md ; New in 0.0.96 (pictures)
+
+New in 0.0.152: the assistant sees the window and reads the log; lessons play with any mouse settings
+MCP: the window of the person
+  A language model that is connected to the open window needs nobody at the computer:
+    cad_window    a picture of the whole window as it is now, with its size, work area, screen, scale, ribbon set,
+                  version and what is open.   Example: { "region": [1300, 100, 500, 400], "scale": 2 }: the panel, larger
+    cad_show      plays a lesson.
+                  { "do": "start", "file": "shows/1_plate-with-four-holes.cdc" }   answers at once
+                  { "do": "status" }   "PLAYING at step 25, line 84 of 379" or "STOPPED at step 146, line ...: why",
+                                       with the last 10 steps
+                  { "do": "wait", "seconds": 50 }   answers when it has ended, or after 50 s (at most 100)
+                  pause, go, stop (stop is Esc: back to your project)
+    cad_key       one key, as you press it.   Example: { "key": "escape" }, { "key": "ctrl+s" }, { "key": "f4" }
+    cad_log       the end of the log.   Example: { "lines": 40 }; { "lines": 200, "run": 1 }: the run before
+  While a lesson plays or its last picture stands, cad_state, cad_measure and cad_view speak of the stage of the lesson,
+  and what would change something is refused with the state and what to do.
+  When a lesson stops: cad_show status, then cad_window, then cad_log. The same lines are in outputs\<lesson>-log.txt.
+  A new version while an assistant is connected: Windows locks the file of a running program. So a running CADaster
+  moves its own file into work\running and puts an equal copy in its place; cadaster.exe can be written over at any time.
+  The program that runs stays the old version until it is started anew (the assistant too: its server cadaster --mcp).
+  Old files in work\running are deleted at the next start. Setting app.free_file off: it is not done.
+Lessons and your settings
+  A lesson plays with the built-in ways of the mouse (mouse.frame and the four beside it), whatever yours are: its drag draws
+  a frame although yours needs Ctrl. After the lesson everything is as you have set it.
 
 New in 0.0.151: the picture stays whole when a panel opens
   Fit        A Fit that you did not touch afterwards stays good: when a panel opens or closes at the right, or the tree is
@@ -2848,7 +2872,7 @@ New in 0.0.8
           with it) or a circle. With snap on the way is rounded to the grid.
   Log:    cadaster-log.txt next to the program: every click, key, menu line
           and command with the answer of the program. The log of the run
-          before is kept as cadaster-log-old.txt.
+          before is kept as cadaster-log-1.txt (the run before) to cadaster-log-9.txt.
 
 Mouse
   left click           select: the part and the face under the mouse

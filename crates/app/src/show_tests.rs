@@ -47,7 +47,7 @@ fn the_lesson_plays_and_the_person_gets_the_program_back() {
     assert!(a.show.is_none() && jail().is_none());
     // the project of the lesson was saved into the folder outputs, and nothing else lies beside the script
     assert_eq!(names(&dir), ["lesson.cdc", "outputs"]);
-    assert_eq!(names(&dir.join("outputs")), ["plate-four-holes.cdf"]);
+    assert_eq!(names(&dir.join("outputs")), ["lesson-log.txt", "plate-four-holes.cdf"]);
     let saved = std::fs::read_to_string(dir.join("outputs/plate-four-holes.cdf")).unwrap();
     assert_eq!(saved.matches("Hole").count() >= 4, true, "{saved}");
     let _ = std::fs::remove_dir_all(&dir);
@@ -105,7 +105,9 @@ fn a_show_writes_only_into_outputs_and_the_folder_of_its_stage() {
     for f in [crate::places::projects(&home), crate::places::parts(&home), crate::places::exports(&home)] {
         assert_eq!(f, out);
     }
-    assert!(crate::places::work(&home).starts_with(&home) && !out.exists());
+    assert!(crate::places::work(&home).starts_with(&home));
+    // (the log of the lesson is the one thing the program puts there by itself: show_log.rs)
+    assert_eq!(names(&out), ["lesson-log.txt"]);
     assert_eq!(placed("a/b.txt").unwrap(), out.join("a/b.txt"));
     assert_eq!(placed(out.join("c.txt")).unwrap(), out.join("c.txt"));
     assert_eq!(placed(home.join("d.txt")).unwrap(), home.join("d.txt"));

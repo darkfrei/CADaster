@@ -64,8 +64,8 @@ pub(crate) fn uses_ui(text: &str) -> bool {
 
 /// what a show wants next
 pub(crate) enum Wants {
-    /// a command was run (on this line): the window shows it
-    Command { line: usize },
+    /// a command was run (on this line), and which: the window shows it
+    Command { line: usize, what: String },
     /// a call of `ui`: its name, its arguments, the line
     Call { name: String, a: Value, line: usize },
     Done,
@@ -254,14 +254,14 @@ impl Played {
                 let (a, b) = (out.next().unwrap_or(Value::Nil), out.next().unwrap_or(Value::Nil));
                 let line = number(out.next());
                 self.command(app, line, &space, &verb, a, b);
-                Wants::Command { line }
+                Wants::Command { line, what: format!("command {space}:{verb}") }
             }
             "run" => {
                 let path = word(out.next());
                 let env = out.next();
                 let line = number(out.next());
                 self.run_file(app, line, &path, env);
-                Wants::Command { line }
+                Wants::Command { line, what: format!("run {path}") }
             }
             "ui" => {
                 let name = word(out.next());

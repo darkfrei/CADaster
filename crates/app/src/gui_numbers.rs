@@ -76,6 +76,8 @@ table! {
         picture_look = 25, "ms", 1 .. 1000, "how often the window looks whether the fine picture is ready";
         drag_live = 120, "ms", 0 .. 10000, "a move slower than this is no longer followed live while dragging";
         glide_frame = 16, "ms", 1 .. 1000, "the time between two frames of a view that glides (view.zoom_seconds)";
+        log_window = 500, "ms", 0 .. 10000, "how long the window rests before its new size is written into the log";
+        mcp_look = 4000, "ms", 200 .. 50000, "a call of a language model that the window has not begun after this long is answered that it is busy";
         unfold_frame = 16, "ms", 1 .. 1000, "the time between two frames of the unfolding that plays";
         unfold_rest = 0.25, "part", 0 .. 10, "how long the played sheet rests when flat, as a part of one unfolding";
     }
@@ -148,6 +150,7 @@ table! {
         settings_pages = 170.0, "px", 120 .. 400, "the width of the list of pages of the settings window";
         ribbon_tabs = 112.0, "px", 60 .. 300, "the width of the list of tabs on the page Ribbon";
         ribbon_icons = 12, "count", 1 .. 40, "how many icons stand in a row on that page";
+        log_lines = 40, "lines", 1 .. 1000, "the end of the log that runlog says when no number is given";
     }
     ribbon "the bar of buttons" {
         names = 19.0, "px", 12 .. 40, "the height of the strip with the names of the groups";
@@ -174,6 +177,7 @@ table! {
         say_letter = 0.04, "s", 0 .. 1, "and so much longer for each letter";
         words_width = 420.0, "px", 160 .. 1600, "the widest box of the words";
         line_width = 560.0, "px", 200 .. 1600, "the box with the line of the show that runs";
+        steps_said = 10, "steps", 1 .. 500, "so many of the last steps are in the answer of lesson status";
     }
     look "how the window looks: plates that stand out, fields that lie in (colours: settings colors.*)" {
         plate_radius = 4, "px", 0 .. 16, "the round corners of buttons and fields";

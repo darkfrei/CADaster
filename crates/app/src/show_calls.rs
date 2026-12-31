@@ -548,19 +548,26 @@ fn one(show: &mut Show, app: &mut App, passed: f64) -> Result<bool, String> {
         Act::Down(button) => {
             let keys = if app.shift { "Shift + " } else if app.ctrl { "Ctrl + " } else { "" };
             flash(show, &format!("{keys}{button} button"), button.chars().next().unwrap_or('l'));
+            show.log.press(app, [cx, cy], &format!("{keys}{button} button"));
             app.press(cx, cy, button);
+            show.log.pressed(app);
             show.held = Some(button);
         }
         Act::Up(button) => {
+            show.log.up(app, [cx, cy], button);
             app.release(button);
             show.held = None;
         }
         Act::LetGo => match show.held.take() {
-            Some(button) => app.release(button),
+            Some(button) => {
+                show.log.up(app, [cx, cy], button);
+                app.release(button);
+            }
             None => return Err(String::from("ui:release: no button of the mouse is held (ui:hold)")),
         },
         Act::Double => {
             flash(show, "double click", 'l');
+            show.log.press(app, [cx, cy], "double click");
             app.double(cx, cy);
         }
         Act::Wheel(n) => {
@@ -582,6 +589,7 @@ fn one(show: &mut Show, app: &mut App, passed: f64) -> Result<bool, String> {
         }
         Act::Button(c) => {
             flash(show, "key of the button", 'k');
+            show.log.did(String::from("pressed by its key: the window is too narrow for the button"));
             app.button_key(c);
         }
         Act::Arrow(right, down) => {

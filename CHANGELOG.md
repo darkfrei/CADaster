@@ -2,6 +2,32 @@
 
 All notable changes to CADaster, newest version first. Russian version: [CHANGELOG.ru.md](CHANGELOG.ru.md).
 
+## 0.0.152 (2026-12-31)
+
+An assistant connected by MCP now sees the window, plays a lesson, presses a key and reads the log. And a lesson plays
+whatever your mouse settings are.
+
+### Fixed
+- **A lesson stopped for people whose frame needs Ctrl** (`mouse.frame = ctrl`): the lesson's plain drag drew no frame,
+  nothing was picked, Mirror made nothing, and the lesson stopped much later. While a lesson plays, the mouse works the
+  built-in way (`mouse.frame` and four settings beside it); your settings are as before when it ends, and the log names
+  those that differ.
+- MCP answered nothing while a lesson played or stood stopped. Now every tool answers at once in every state; what cannot
+  be done then says the state and what to do.
+- The log said "drawn by: processor" though a video card was used (it was written too early).
+
+### Added
+- MCP tools: `cad_window` (a picture of the whole window with its size, work area, screen scale), `cad_show` (start,
+  status with the last 10 steps, wait, pause, go, stop), `cad_key` (one key, as a person presses it), `cad_log` (the end
+  of the log). The commands `lesson ...` and `runlog ...` do the same.
+- **The log explains a lesson**: one line for every step: what was pressed or clicked, where (in the model and on the
+  screen), what lay under the mouse, the commands it made, the answer, the selection; and the stop with its message. The
+  window's size, work area and screen scale at the start and after a resize. A lesson also writes `outputs/<lesson>-log.txt`.
+- The last 10 runs are kept (cadaster-log.txt, cadaster-log-1.txt ... -9.txt).
+- **The program file is no longer locked while it runs** (Windows): a running CADaster moves its own file into
+  work\running and puts an equal copy in its place, so a new version can be written over cadaster.exe while the window or
+  an assistant's server runs. Setting `app.free_file off` switches it off. Not yet tried on Windows.
+
 ## 0.0.151 (2026-12-31)
 
 The picture stays whole: a view that Fit made moves aside when a panel opens over it.

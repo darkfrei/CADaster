@@ -694,3 +694,5 @@ The owner: "writing code must be easy". What every worker ran into is gathered i
 Still hard, and when it goes away: clicking by pixels (names come with the show work); the long shared files
 app.rs, project.rs, doc.rs, pairs.rs that every work edits (the clean-up, step 6 of docs/sequence.md, right after
 the owner's comments on 0.0.101); the 15 minutes of all tests (the split of the app into crates, after step 6).
+
+- `--run` is never a real window and never reads the settings folder. To check a lesson as a person sees it: a copy of the program with a settings folder beside it, started in a window on a virtual screen with the lesson file as its argument (no --run), then read outputs/<lesson>-log.txt.

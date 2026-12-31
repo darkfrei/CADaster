@@ -8,8 +8,10 @@
 // sees. Without a window the --mcp process works alone on project.cadaster.
 //
 // Few tools on purpose (see docs/research-mcp-llm-cad.md): one for commands, one for help,
-// state, measuring, a picture, undo, saving STEP.
+// state, measuring, a picture, undo, saving STEP. Those for the window itself (its picture, a show, a key, its
+// log) and the answers in every state of the window: mcp_window.rs.
 use crate::app::App;
+use crate::mcp_window::Asked;
 use std::io::{BufRead, Write};
 
 // ---- a small JSON reader (requests are small and trusted to be JSON) ----
@@ -403,6 +405,11 @@ pub(crate) fn unpng(b: &[u8]) -> Option<(usize, usize, Vec<u8>)> {
     Some((w, h, rgb))
 }
 
+/// a picture as the text an answer carries: PNG in base64
+pub(crate) fn picture_text(w: usize, h: usize, rgb: &[u8]) -> String {
+    base64(&png(w, h, rgb))
+}
+
 fn base64(data: &[u8]) -> String {
     const ABC: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::with_capacity(data.len() * 4 / 3 + 4);
@@ -426,11 +433,11 @@ pub struct Reply {
 }
 
 impl Reply {
-    fn ok(text: String) -> Reply {
+    pub(crate) fn ok(text: String) -> Reply {
         Reply { text, picture: None, failed: false }
     }
 
-    fn no(text: String) -> Reply {
+    pub(crate) fn no(text: String) -> Reply {
         Reply { text, picture: None, failed: true }
     }
 
@@ -438,7 +445,7 @@ impl Reply {
         format!("{{\"text\":{},\"failed\":{},\"picture\":{}}}", quote(&self.text), self.failed, self.picture.as_ref().map_or(String::from("null"), |p| quote(p)))
     }
 
-    fn from_line(line: &str) -> Option<Reply> {
+    pub(crate) fn from_line(line: &str) -> Option<Reply> {
         let j = parse(line).ok()?;
         Some(Reply { text: j.text("text")?.to_string(), picture: j.text("picture").map(str::to_string), failed: j.get("failed") == Some(&J::Bool(true)) })
     }
@@ -447,7 +454,7 @@ impl Reply {
 pub const TOOLS: &str = r#"[
 {"name":"cad_command","description":"Run CADaster commands, one per line, in order. Each line is one text command (the same the mouse sends). Stops at the first command that fails and says which and why; the commands before it stay done. Answers one line per command: the command, then what the program said (new names, volume in mm3, number of faces). Units: mm and degrees. Use cad_help for the commands.","inputSchema":{"type":"object","properties":{"commands":{"type":"string","description":"One command per line, for example: part name Plate\nrect from 0 0 to 60 40\nextrude height 10"}},"required":["commands"]}},
 {"name":"cad_code","description":"Runs a program in Lua that builds the project: loops, functions, numbers that are calculated, parameters, questions whose answers the code goes on with. The better way for everything of more than a few commands; read cad_help with topic code first. All or nothing: after an error the project is as before, and the answer says the line. The result of the last run is replaced by the next one; work of another kind in the open project stays, the result is added to it as one step. Answers what the code printed and what it made; for parameters declared with choose { ... } or number { ..., min, max } also the values they take: give no others.","inputSchema":{"type":"object","properties":{"code":{"type":"string","description":"For example: params.w = 60\nsketch:new { on = \"xy\" }\nsketch:rect { from = {0, 0}, to = {params.w, 40} }\nlocal plate = body:extrude { height = 6, name = \"Plate\" }\nprint(measure:volume { row = plate })"},"params":{"type":"object","description":"Other values for the parameters of the code, for example {\"w\": 80}. A value that is not in the list or outside the limits of its parameter is refused with what it may be"},"add":{"type":"boolean","description":"true: add the result to the open project in any case"}},"required":["code"]}},
-{"name":"cad_help","description":"The commands of CADaster with one example each; topic code: the language of cad_code on one page; a topic like body:extrude or body: that command or space with all names. Without a topic: the list of topics and the basic way of working. With a topic (sketch, extrude, fillet, chamfer, measure, tree, place, sheet, direct, holes, arrays, marks, files, standard, thread, bearings, profiles, pins): the commands of that topic.","inputSchema":{"type":"object","properties":{"topic":{"type":"string"}}}},
+{"name":"cad_help","description":"The commands of CADaster with one example each; topic code: the language of cad_code on one page; a topic like body:extrude or body: that command or space with all names. Without a topic: the list of topics and the basic way of working. With a topic (sketch, extrude, fillet, chamfer, measure, tree, place, sheet, direct, holes, arrays, marks, window, files, standard, thread, bearings, profiles, pins): the commands of that topic.","inputSchema":{"type":"object","properties":{"topic":{"type":"string"}}}},
 {"name":"cad_state","description":"The project as text: every row of the tree with its name and kind, for parts the volume, the number of faces and their history; which part is active, which rows are selected and which sketch is open.","inputSchema":{"type":"object","properties":{}}},
 {"name":"cad_measure","description":"Measures; nothing is changed. Without of: exact numbers of parts from the geometry kernel: volume (mm3), number of faces, and the box the part fills in space (min and max corner, mm), of one part or of all. With of: the words after the command measure. of angle ...: angle edge 8 (between the two faces of an edge: through the material and from outside), angle face 1 top face 1 side 0 (two flat faces), angle edge 8 edge 5 or edge 8 face 3 (lines and planes), angle face 3 of a cone alone (half and full angle) or two round faces (their axes), angle line 0 line 1 (lines of the open sketch), angle point 0 0 0 point 10 0 0 point 10 5 0 (the middle one is the vertex). of distance edge 8 face 3: from the middle of an edge (the center of a circle) square to a flat face. of edgefaces: a sheet part, every edge face with its angle to the main surface, and those that are not exactly 90. Behind each thing the row in quotes when it is not the active part: face 3 \"Plate.2\". cad_help measure tells more.","inputSchema":{"type":"object","properties":{"part":{"type":"string","description":"The name of a part for volume, faces and box; leave out for all parts"},"of":{"type":"string","description":"What to measure instead, for example: angle edge 8, or: distance edge 8 face 3, or: edgefaces"}}}},
 {"name":"cad_view","description":"A picture of the model as the program draws it (PNG). view: corner (from the front, right and above), front (straight at the plane of the open sketch) or current. Costs many tokens: use cad_state and cad_measure for checking numbers, the picture for checking shape.","inputSchema":{"type":"object","properties":{"view":{"type":"string","enum":["corner","front","current"]},"fit":{"type":"boolean","description":"show the whole active part (default true)"}}}},
@@ -464,7 +471,7 @@ One sketch is OPEN: drawing commands go into it (none is open: drawing starts a 
 One part is ACTIVE: the commands that change a part go to it. A PULL (extrude, make, revolve, helix, chamfer, sheet.plate, sheet.profile) turns the open sketch into a part or changes one: 1. a sketch made on a face of a part (sketch add|cut ...) changes THAT part; 2. else, when the active part is still empty (made with part), the body goes into it; 3. else a NEW part is made (a straight extrude: one for every separate outline). That part is the active one then. The sketch stays, shown; the part keeps a frozen copy: editing, moving or deleting the sketch later never changes the part.
 Typical: part name Plate / rect from 0 0 to 60 40 / circle at 30 20 radius 5 / extrude height 10 / sketch cut on 1 face top / circle at 10 10 radius 3 / extrude height 4 cut
 HOW A COMMAND IS WRITTEN: the first word is the operation, everything after it is NAME VALUE pairs in any order (name=value also works): extrude height 250 angle 5 is extrude angle 5 height 250. EVERY name is optional: what is left out takes the standard value for that case, and the answer says which (by default: ...). Only the points of a drawing have no default. Bare numbers (rect 0 0 10 10) are refused and the refusal shows the new form. Commands of an add-on carry its name: sheet.plate, fasteners.bolt; the bare name (sheet, fasteners, pins) lists them. Check with cad_state and cad_measure. A command that fails changes nothing and says why.
-Topics for cad_help: sketch, extrude, fillet, chamfer, measure, tree, place, sheet, direct, holes, arrays, marks, files; of the libraries of standard parts: standard, thread, bearings, profiles, pins; vases: vase; gears: gears.
+Topics for cad_help: sketch, extrude, fillet, chamfer, measure, tree, place, sheet, direct, holes, arrays, marks, window, files; of the libraries of standard parts: standard, thread, bearings, profiles, pins; vases: vase; gears: gears.
 
 # sketch
 rect from <x> <y> to <x> <y>           a rectangle (closed outline) by two opposite corners; or rect x <x> y <y> width <w> height <h>
@@ -627,6 +634,14 @@ fix [row <row>] on <part> mark <mark> [flip]   the row (a bolt) is put with its 
 join [row <part>] mark <mark> to <other> to_mark <mark>   the part is moved (not turned) so that its mark lies on the axis through the mark of the other part, and follows that part; along the axis it keeps its place. A second join of the same part is only checked. join [row <part>] off
 Typical: a mark 15 mm from the left edge in the sketch of one plate, a mark 15 mm from the right edge in the other, join them, fix the bolt on one mark: move either plate and the bolt and both holes stay right.
 
+# window
+The window of the person, for a model that is connected to it; nobody has to sit at the computer. Every tool answers at once in every state; what cannot be done now says so and why.
+cad_window   a picture of the whole window (ribbon, tree, panels, status line, the cursor of a show) and its numbers; region [x, y, width, height] and scale for a part of it
+cad_show do start file <lesson.cdc>   plays a show; do status: playing, paused, STOPPED at step N line L with the message, or finished, and the last 10 steps; do wait seconds 50; do pause, go; do stop: Esc, back to the project of the person
+cad_key key escape   one key as a person presses it: enter, tab, space, f4, a, ctrl+s
+cad_log lines 40 run 0   the end of the log: this run (0) or one of the nine before; a show has a line there for every step
+lesson start file \"<lesson.cdc>\" | lesson status | lesson stop | lesson pause | lesson go   the same as commands; runlog [lines <n>] [run <k>]   the end of a log
+
 # files
 picture file x.png [row A B] [size 1024] [view corner|front|back|left|right|top|bottom]   a picture of parts (white ground, grey): of the named rows (of an assembly or an array everything in it, instances too), else of the selected ones, else of all shown. Not of the window
 picture atlas file x.png [rows A B] [columns 12] [names on|off] [scale one|each] [size 430] [view corner]   many parts in a grid, all at one scale, the name under each; size: the height of one cell
@@ -672,7 +687,7 @@ fn help(app: &App, topic: &str) -> String {
     }
     out
 }
-fn state(app: &App) -> String {
+pub(crate) fn state(app: &App) -> String {
     let sel = app.selected_labels();
     let sel = if sel.is_empty() { String::from("nothing") } else { sel.iter().map(|l| format!("\"{l}\"")).collect::<Vec<_>>().join(", ") };
     let p = &app.project;
@@ -884,39 +899,39 @@ pub fn call(app: &mut App, name: &str, args: &J) -> Reply {
     }
 }
 // ---- the window listens, the --mcp process speaks MCP ----
-/// a tool call that came in from an --mcp process, and where its answer goes
-pub type Asked = (String, std::sync::mpsc::Sender<String>);
 /// the window side: takes tool calls on 127.0.0.1:port, one JSON line each, and hands them
-/// to the window (wake tells it to look)
-pub fn listen(port: u16, to_window: std::sync::mpsc::Sender<Asked>, wake: impl Fn() + Send + 'static) -> Result<(), String> {
+/// to the window (wake tells it to look). Every connection has a thread of its own: one that waits for the
+/// end of a show does not keep another from asking
+pub fn listen(port: u16, to_window: std::sync::mpsc::Sender<Asked>, wake: impl Fn() + Send + Sync + 'static) -> Result<(), String> {
     let server = std::net::TcpListener::bind(("127.0.0.1", port)).map_err(|e| format!("mcp: port {port} is taken ({e})"))?;
+    let patience = std::time::Duration::from_millis(gn!(time.mcp_look, u64));
+    let wake = std::sync::Arc::new(wake);
     std::thread::spawn(move || {
         for mut stream in server.incoming().flatten() {
-            let mut reader = std::io::BufReader::new(match stream.try_clone() {
-                Ok(s) => s,
-                Err(_) => continue,
+            let (to_window, wake) = (to_window.clone(), wake.clone());
+            // (no thread to be had: this caller is not heard, the next one may be)
+            let _ = std::thread::Builder::new().name(String::from("mcp")).spawn(move || {
+                let Ok(heard) = stream.try_clone() else { return };
+                let mut reader = std::io::BufReader::new(heard);
+                let mut line = String::new();
+                while reader.read_line(&mut line).is_ok_and(|n| n > 0) {
+                    let Some(reply) = crate::mcp_window::hand_over(line.trim(), &to_window, &*wake, patience) else { return };
+                    if stream.write_all(format!("{reply}\n").as_bytes()).is_err() {
+                        break;
+                    }
+                    line.clear();
+                }
             });
-            let mut line = String::new();
-            while reader.read_line(&mut line).is_ok_and(|n| n > 0) {
-                let (answer, here) = std::sync::mpsc::channel();
-                if to_window.send((line.trim().to_string(), answer)).is_err() {
-                    return;
-                }
-                wake();
-                let Ok(reply) = here.recv() else { return };
-                if stream.write_all(format!("{reply}\n").as_bytes()).is_err() {
-                    break;
-                }
-                line.clear();
-            }
         }
     });
     Ok(())
 }
+
 /// the window answers one tool call line
+#[cfg(test)]
 pub fn answer(app: &mut App, line: &str) -> String {
     match parse(line) {
-        Ok(j) => call(app, j.text("name").unwrap_or(""), j.get("arguments").unwrap_or(&J::Null)).line(),
+        Ok(j) => crate::mcp_window::answer(app, j.text("name").unwrap_or(""), j.get("arguments").unwrap_or(&J::Null)).line(),
         Err(e) => Reply::no(e).line(),
     }
 }
@@ -943,6 +958,11 @@ pub(crate) fn follow(app: &mut App, seen: &[u8]) -> Option<String> {
     }
     app.open_home(home).then(|| app.note.trim_start_matches("! ").to_string())
 }
+/// all tools as one list on one line: those for the model, then those for the window (mcp_window.rs)
+pub(crate) fn tools() -> String {
+    format!("{},{}", TOOLS.trim_end().trim_end_matches(']').trim_end(), crate::mcp_window::TOOLS).replace('\n', "")
+}
+
 /// speaks MCP on stdin and stdout until stdin ends
 /// (`trouble`: what went wrong when the working project was read; the first answer says it)
 pub fn serve(app: &mut App, port: u16, trouble: Option<String>) {
@@ -960,11 +980,11 @@ pub fn serve(app: &mut App, port: u16, trouble: Option<String>) {
                     "{{\"protocolVersion\":{},\"capabilities\":{{\"tools\":{{}}}},\"serverInfo\":{{\"name\":\"cadaster\",\"version\":{}}},\"instructions\":{}}}",
                     quote(version),
                     quote(env!("CARGO_PKG_VERSION")),
-                    quote("CADaster is a mechanical CAD. Call cad_help first: it explains the few text commands. Work in small steps with cad_command, check with cad_state and cad_measure, look with cad_view only when the shape matters.")
+                    quote("CADaster is a mechanical CAD. Call cad_help first: it explains the few text commands. Work in small steps with cad_command, check with cad_state and cad_measure, look with cad_view only when the shape matters. The window of the person: cad_window is a picture of all of it, cad_show plays a lesson and says where it is or why it stopped, cad_key presses a key, cad_log is the end of its log.")
                 ))
             }
             "ping" => Ok(String::from("{}")),
-            "tools/list" => Ok(format!("{{\"tools\":{}}}", TOOLS.replace('\n', ""))),
+            "tools/list" => Ok(format!("{{\"tools\":{}}}", tools())),
             "tools/call" => {
                 let params = msg.get("params").cloned().unwrap_or(J::Null);
                 let (name, args) = (params.text("name").unwrap_or("").to_string(), params.get("arguments").cloned().unwrap_or(J::Obj(vec![])));
@@ -973,7 +993,7 @@ pub fn serve(app: &mut App, port: u16, trouble: Option<String>) {
                     // a window that was open since then has worked on: its project is taken, not
                     // the older one this process still holds
                     trouble = trouble.take().or(follow(app, &seen));
-                    let mut reply = call(app, &name, &args);
+                    let mut reply = crate::mcp_window::answer_alone(app, &name, &args);
                     seen = on_disk(app);
                     if let Some(t) = trouble.take() {
                         reply.text = format!("CAREFUL: {t}\n{}", reply.text);

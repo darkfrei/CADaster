@@ -22,7 +22,7 @@ impl App {
         if let Some(jail) = crate::show::jail() {
             return jail;
         }
-        std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.to_path_buf())).unwrap_or_default()
+        crate::free_file::program().ok().and_then(|p| p.parent().map(|d| d.to_path_buf())).unwrap_or_default()
     }
 
     /// the lines of a script that are about the window itself: `size`, `theatre`, a command that names a thing (finder.rs),

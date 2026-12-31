@@ -95,9 +95,9 @@ impl App {
         p
     }
 
-    /// "line 2", "3 pieces"
-    pub(crate) fn pieces_words(&self) -> String {
-        let one = |t: &Sel| match *t {
+    /// "line 2", "the end of line 2", "circle 0"
+    pub(crate) fn piece_words(&self, t: &Sel) -> String {
+        match *t {
             Sel::Line(_) => self.sketch_doc().told(*t),
             Sel::Circle(i) => format!("circle {i}"),
             Sel::End(i, end) => format!("the {} of {}", if end { "end" } else { "start" }, self.sketch_doc().told(Sel::Line(i))),
@@ -105,10 +105,14 @@ impl App {
             Sel::Dia(i) => format!("the size of circle {i}"),
             Sel::Helper(i) => format!("helper line {i}"),
             Sel::None => String::new(),
-        };
+        }
+    }
+
+    /// "line 2", "3 pieces"
+    pub(crate) fn pieces_words(&self) -> String {
         match &self.selected_things()[..] {
             [] => String::from("nothing"),
-            [t] => one(t),
+            [t] => self.piece_words(t),
             all => format!("{} pieces", all.len()),
         }
     }

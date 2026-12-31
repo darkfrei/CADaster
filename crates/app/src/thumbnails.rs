@@ -45,7 +45,7 @@ fn log(app: &App, word: &str) {
 
 // where the module has to lie: beside the program
 fn beside() -> Result<std::path::PathBuf, String> {
-    let exe = std::env::current_exe().map_err(|e| format!("the place of the program is not known: {e}"))?;
+    let exe = crate::free_file::program().map_err(|e| format!("the place of the program is not known: {e}"))?;
     Ok(exe.with_file_name(DLL))
 }
 

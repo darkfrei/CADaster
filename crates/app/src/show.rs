@@ -7,6 +7,7 @@
 //!                 paints in between, nothing sleeps
 //!   the calls     show_calls.rs: what `ui:...` means, where a place is, what is done there
 //!   the picture   show_paint.rs: the cursor, the words, the line of the script
+//!   the log       show_log.rs: a line for every step
 //!   the stage     a second App in the place of the person's one; that one is kept whole and comes back. What it saves or
 //!                 exports goes into the folder `outputs` beside the script (`placed`) and stays there; what it needs to live
 //!                 is in a folder of its own in the system's temporary folder and goes with the show
@@ -27,6 +28,9 @@ pub(crate) fn already(app: &mut App, place: &crate::finder::Place) -> bool {
 }
 #[path = "show_paint.rs"]
 mod paint;
+#[path = "show_log.rs"]
+mod log;
+pub(crate) use log::ShowLog;
 pub(crate) use calls::Act;
 
 /// the steps of the clock without a screen, and the longest step in the window (a heavy command does not make the cursor jump)
@@ -133,6 +137,10 @@ pub(crate) struct Theatre {
     pub asked: Option<PathBuf>,
     /// the pixels of the screen the window stands on, when the system says them
     pub screen: Option<(u32, u32)>,
+    /// pixels of the screen for one of its units (100 % is 1), when the system says it
+    pub scale: Option<f64>,
+    /// the last show that was played, or could not begin (`lesson status`)
+    pub last: Option<Box<ShowLog>>,
     /// the window "What is new" while it is open (whats_new.rs)
     pub news: Option<crate::whats_new::News>,
 }
@@ -223,7 +231,31 @@ pub(crate) struct Show {
     /// the size the window of the person had, when the lesson changed it
     resized: Option<(usize, usize)>,
     last: Option<Instant>,
+    log: ShowLog,
     numbers: (Vec<f64>, Vec<(&'static str, f64)>),
+}
+
+/// what decides what a press, a drag and a held key of the mouse do. A lesson is written for the built-in hand (`mouse.frame = ctrl`:
+/// a plain drag of a lesson would draw no frame and nothing would say so), so on a stage these are the built-in ones. How the view is
+/// turned (view.mouse) stays the person's: ui:turn takes the right button by itself
+const HAND: [&str; 5] = ["mouse.frame", "mouse.frame_rule", "mouse.click_pixels", "mouse.edge_pixels", "mouse.no_snap_while_held"];
+
+// the built-in hand for a stage; what was another one, in words
+fn built_in_hand(set: &mut crate::settings::Settings) -> Vec<String> {
+    let mut other = vec![];
+    for (key, start, _) in crate::settings::Settings::all().filter(|s| HAND.contains(&s.0)) {
+        let now = set.s(key).to_string();
+        if now != start {
+            other.push(format!("{key} = {start}, not {now}"));
+            set.put_quiet(key, start);
+        }
+    }
+    other
+}
+
+/// the program of the person, also while a show plays
+pub(crate) fn person(app: &App) -> &App {
+    app.show.as_ref().map_or(app, |s| &s.kept)
 }
 
 /// is this file a show
@@ -359,7 +391,7 @@ pub(crate) fn start(app: &mut App, path: &Path) -> Result<(), String> {
     EXAMPLES.with(|e| *e.borrow_mut() = Some(old).filter(|d| d.is_dir()));
     let mut stage = App::new(app.set.same());
     stage.lib = app.lib.clone();
-    (stage.theatre.window, stage.theatre.screen) = (app.theatre.window, app.theatre.screen);
+    (stage.theatre.window, stage.theatre.screen, stage.theatre.scale) = (app.theatre.window, app.theatre.screen, app.theatre.scale);
     stage.painter = app.painter.clone();
     (stage.unfold.live, stage.unfold.card) = (app.unfold.live, app.unfold.card);
     crate::ribbon_sets::load_files(&mut stage);
@@ -369,6 +401,7 @@ pub(crate) fn start(app: &mut App, path: &Path) -> Result<(), String> {
     (stage.grid, stage.snapping) = (app.grid, true);
     // (a sketch that is made on a stage does not turn the view to itself: a lesson that wants that says so)
     stage.set.put_quiet("sketch.look_at_new", "off");
+    let other = built_in_hand(&mut stage.set);
     let size = need.unwrap_or(app.size);
     let resized = need.map(|_| app.size);
     let need = need.filter(|_| app.theatre.window).map(|n| (n, 0.0));
@@ -386,18 +419,22 @@ pub(crate) fn start(app: &mut App, path: &Path) -> Result<(), String> {
         (c.path, c.text) = (path, text.clone());
     }
     let cursor = [size.0 as f64 * 0.55, size.1 as f64 * 0.6];
+    let log = ShowLog::begin(app, &stage, &name, &other);
     let kept = std::mem::replace(app, stage);
     let scene = Scene { cursor, flash: None, pressed: None, words: None, seen: Seen::Line, line: 0, name, text, paused: false };
-    app.show = Some(Box::new(Show { kept: Box::new(kept), script, folder, scene, pace: 1.0, held: None, clock: 0.0, acts: VecDeque::new(), spent: 0.0, calling: false, over: false, live: false, stands: false, closing: false, step: 0, stopped: false, wanted: false, testing: false, need, resized, last: None, numbers }));
+    app.show = Some(Box::new(Show { kept: Box::new(kept), script, folder, scene, pace: 1.0, held: None, clock: 0.0, acts: VecDeque::new(), spent: 0.0, calling: false, over: false, live: false, stands: false, closing: false, step: 0, stopped: false, wanted: false, testing: false, need, resized, last: None, log, numbers }));
     app.moved(cursor[0], cursor[1]);
     Ok(())
 }
 
 /// the show is over or stopped: the person's program comes back as it was, and `said` stands in its status line
 pub(crate) fn stop(app: &mut App, said: &str) {
-    let Some(show) = app.show.take() else { return };
-    let Show { mut kept, folder, numbers, resized, .. } = *show;
+    let Some(mut show) = app.show.take() else { return };
+    let (n, line) = (show.step, show.scene.line);
+    show.log.ends(app, format!("was stopped at step {n}, line {line}"), false);
+    let Show { mut kept, folder, numbers, resized, log, .. } = *show;
     std::mem::swap(app, &mut kept);
+    let screen = (kept.theatre.screen, kept.theatre.scale);
     if let Some((w, h)) = resized.filter(|_| app.theatre.window) {
         app.theatre.size_asked = Some((w as u32, h as u32));
     }
@@ -409,6 +446,9 @@ pub(crate) fn stop(app: &mut App, said: &str) {
     crate::gui_numbers::put_back(&numbers.0);
     crate::numbers_file::put_back(&numbers.1);
     let _ = std::fs::remove_dir_all(&folder);
+    // (the window may stand on another screen by now; after the swap `kept` was the stage)
+    (app.theatre.screen, app.theatre.scale) = screen;
+    app.theatre.last = Some(Box::new(log));
     app.note = said.to_string();
 }
 
@@ -461,6 +501,39 @@ fn over_words(name: &str, seconds: f64) -> String {
     format!("the show {name} is over ({seconds:.0} s); your project is as it was")
 }
 
+/// `lesson status`: is a show playing, where it is, how it ended, its last steps
+pub(crate) fn status(app: &App) -> String {
+    let steps = |l: &ShowLog| match l.last(gn!(show.steps_said, usize)) {
+        s if s.is_empty() => String::new(),
+        s => format!("\nthe last steps:\n{s}"),
+    };
+    match (&app.show, &app.theatre.asked, &app.theatre.last) {
+        (Some(s), _, _) => {
+            let lines = s.scene.text.lines().count();
+            let how = match &s.log.end {
+                Some(e) => format!("{e}\nThe last picture stands; stop (Esc) goes back to your project"),
+                None if s.over => String::from("the script is over, its last words stand"),
+                None if s.need.is_some() => String::from("waits for the size of the window it was made for"),
+                None => format!("{} at step {}, line {} of {lines}, {:.1} s of show time", if s.scene.paused { "PAUSED" } else { "PLAYING" }, s.step, s.scene.line, s.clock),
+            };
+            format!("show {}: {how}{}", s.scene.name, steps(&s.log))
+        }
+        (_, Some(p), _) => format!("show {}: it begins{}", p.file_name().unwrap_or_default().to_string_lossy(), if app.building.is_some() { " when the project is built" } else { " now" }),
+        (_, _, Some(l)) => format!("no show is playing. The last one, {}: {}{}", l.name, l.end.as_deref().unwrap_or("it was stopped"), steps(l)),
+        _ => String::from("no show is playing, and none was played since the program started"),
+    }
+}
+
+/// a show plays (or is asked for) and has not come to its end
+pub(crate) fn plays(app: &App) -> bool {
+    app.theatre.asked.is_some() || app.show.as_ref().is_some_and(|s| s.log.end.is_none())
+}
+
+/// is it paused
+pub(crate) fn paused(app: &App) -> bool {
+    app.show.as_ref().is_some_and(|s| s.scene.paused)
+}
+
 /// Space
 pub(crate) fn pause(app: &mut App) {
     if let Some(s) = &mut app.show {
@@ -484,6 +557,13 @@ pub(crate) fn advance(app: &mut App, dt: f64) -> Option<Ended> {
     let end = show.advance(app, dt);
     let (seconds, commands, prints) = (show.clock, show.script.commands(), show.script.prints());
     let name = show.scene.name.clone();
+    if let Some(failed) = &end {
+        let how = match failed {
+            Some(why) => format!("STOPPED at step {}, line {}: {}", show.step, show.scene.line, why.strip_prefix(&show.stopped_at("")).unwrap_or(why)),
+            None => format!("finished: {} steps, {commands} commands, {seconds:.1} s of show time", show.step),
+        };
+        show.log.ends(app, how, failed.is_some());
+    }
     app.show = Some(show);
     let failed = end?;
     let said = match &failed {
@@ -556,6 +636,7 @@ impl Show {
                     return None;
                 }
                 if std::mem::take(&mut self.calling) {
+                    self.log.done(app, None);
                     if std::mem::take(&mut self.testing) {
                         return Some(Some(self.stopped_at("a refusal was wanted here (ui:expect_refusal) and none came")));
                     }
@@ -568,10 +649,13 @@ impl Show {
                     return None;
                 }
                 let was = app.view.clone();
+                self.log.before(app);
                 let wants = self.script.next(app);
                 app.glide_from(was, false);
                 match wants {
-                    Wants::Command { line } => {
+                    Wants::Command { line, what } => {
+                        self.log.step(self.step + 1, line, self.clock, &what);
+                        self.log.done(app, None);
                         app.show_short();
                         self.scene.line = line;
                         self.closing = false;
@@ -582,6 +666,7 @@ impl Show {
                         self.scene.line = line;
                         self.calling = true;
                         self.step += 1;
+                        self.log.step(self.step, line, self.clock, &log::call_words(&name, &a));
                         if !matches!(name.as_str(), "wait" | "pace" | "say" | "code" | "expect_refusal") {
                             self.testing = std::mem::take(&mut self.wanted);
                         }
@@ -591,7 +676,7 @@ impl Show {
                         match calls::acts(app, &name, &a) {
                             Ok(all) => self.acts = all,
                             Err(e) => {
-                                self.refused(e);
+                                self.refused(app, e);
                                 asked = false;
                             }
                         }
@@ -629,7 +714,7 @@ impl Show {
                 Ok(true) => continue,
                 Ok(false) => return None,
                 Err(e) => {
-                    self.refused(e);
+                    self.refused(app, e);
                     self.spent = 0.0;
                     return None;
                 }
@@ -642,6 +727,7 @@ impl Show {
 impl Show {
     // a line of the lesson's log
     fn skipped(&mut self, what: &str) {
+        self.log.did(String::from("skipped, it is so already"));
         let line = format!("step {}: {what}: skipped, it is so already", self.step);
         if self.live {
             println!("{line}");
@@ -654,7 +740,8 @@ impl Show {
     }
 
     // a call is refused: the script gets the words as an error at its line; a refusal that was wanted is swallowed
-    fn refused(&mut self, why: String) {
+    fn refused(&mut self, app: &App, why: String) {
+        self.log.done(app, Some(&why));
         self.acts.clear();
         self.calling = false;
         self.script.answer_call(if std::mem::take(&mut self.testing) { Ok(()) } else { Err(why) });
@@ -667,6 +754,7 @@ pub(crate) fn tick(app: &mut App, now: Instant) -> (bool, Option<Instant>) {
     if app.building.is_none() {
         if let Some(path) = app.theatre.asked.take() {
             if let Err(e) = start(app, &path) {
+                log::never_began(app, path.file_name().unwrap_or_default().to_string_lossy().into_owned(), &e);
                 app.note = format!("! {e}");
                 eprintln!("! {e}");
             }

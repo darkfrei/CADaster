@@ -300,7 +300,7 @@ pub struct App {
     pub(crate) replayed: usize,
     /// the day of the first start and, in tests, today (about.rs)
     pub(crate) clock: crate::about::Clock,
-    started: std::time::Instant,
+    pub(crate) started: std::time::Instant,
     /// the selected face: the node of its part and one of its triangles
     pub(crate) face: Option<(usize, usize)>,
     pub size: (usize, usize),

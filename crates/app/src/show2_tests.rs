@@ -92,7 +92,8 @@ fn a_lesson_plays_twice_and_outputs_holds_one_file_and_the_persons_folders_are_a
     let old = all_of(&lesson.join("9_2_box-show"));
     for _ in 0..2 {
         play_through(&mut a, &path, None).unwrap();
-        let outputs = all_of(&lesson.join("outputs"));
+        // (the log of the lesson lies beside what it saves: show_log.rs)
+        let outputs: Vec<_> = all_of(&lesson.join("outputs")).into_iter().filter(|f| !f.0.ends_with("9_2_box-log.txt")).collect();
         assert_eq!(outputs.iter().map(|f| f.0.clone()).collect::<Vec<_>>(), [lesson.join("outputs/box.cdf")]);
         assert!(String::from_utf8_lossy(&outputs[0].1).contains("rect"), "{:?}", outputs[0].0);
     }

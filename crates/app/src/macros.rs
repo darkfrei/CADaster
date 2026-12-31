@@ -55,6 +55,9 @@ pub(crate) fn interface_command(app: &mut App, cmd: &str) -> Option<bool> {
         "section" => Some(app.section_command(rest.trim())),
         // table <name> ...: the tables of the lists (tables.rs)
         "table" => Some(crate::tables::command(app, rest.trim())),
+        // a show: start, status, stop; the end of the log of a run (mcp_window.rs, run_log.rs)
+        "lesson" => Some(crate::mcp_window::lesson(app, rest.trim())),
+        "runlog" => Some(crate::run_log::command(app, rest.trim())),
         // the pictures of an add-on (the unfolding of the sheet add-on)
         _ => crate::addons::interface_command(app, word, rest.trim()),
     }

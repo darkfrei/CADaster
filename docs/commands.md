@@ -1364,6 +1364,16 @@ Lines of a `.cadaster-part` file that are new: `sketch origin .. x_axis .. y_axi
 Keys: a letter with Ctrl held does nothing but: Ctrl with the key of Undo (takes back), Ctrl+C, Ctrl+V; Ctrl+Y and Ctrl+Shift with the key
 of Undo say "there is no redo yet".
 
+## Changed in 0.0.152 (MCP sees the window; the log of a lesson)
+
+| command | what it does |
+|---|---|
+| `lesson start file "<lesson.cdc>"`, `lesson status`, `lesson pause`, `lesson go`, `lesson stop` | a show in the window: `script:lesson { what = "start", file = "..." }` |
+| `runlog [lines <n>] [run <k>]` | the end of the log: `script:runlog { lines = 20, run = 1 }` |
+
+New setting: `app.free_file` on/off. New numbers: `time.log_window`, `time.mcp_look`, `show.steps_said`, `window.log_lines`.
+New files of the program: `logs\cadaster-log-1.txt` ... `-9.txt`, `work\running\`, `<lesson folder>\outputs\<lesson>-log.txt`.
+
 ## Changed in 0.0.151 (the fitted view follows the free area)
 
 - New: `view sees at <x> <y>` / `view sees point <x> <y> <z>` (`view:sees { at = {x, y} }`, `{ point = {x, y, z} }`) - a question: would the point be seen; yes, or why not.

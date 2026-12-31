@@ -251,6 +251,10 @@ mod mends;
 mod clipboard;
 mod window_words;
 mod show;
+mod run_log;
+mod person_key;
+mod free_file;
+mod mcp_window;
 mod finder;
 mod fit;
 #[cfg(test)]
@@ -280,32 +284,13 @@ struct Win {
     gpu: Option<gpu::Gpu>,
     soft: Option<Soft>,
     /// tool calls of language models that came in over the local port (mcp.rs)
-    asked: Option<std::sync::mpsc::Receiver<mcp::Asked>>,
+    desk: Option<mcp_window::Desk>,
+    /// what the log said last about the window (run_log.rs)
+    told: run_log::Told,
     /// where other starts of the program hand their files over (one_window.rs)
     door: Option<one_window::Door>,
     /// the file given at the start, while the working project it goes to is still built
     later: Option<std::path::PathBuf>,
-}
-
-fn key_name(code: KeyCode) -> String {
-    let name = format!("{code:?}");
-    name.strip_prefix("Key").unwrap_or(&name).to_string()
-}
-
-// a key by its place on the keyboard, so the russian or german layout changes nothing.
-// digits, the dot, enter, backspace and escape are fixed; every other key is named as in
-// the settings file (L, Tab, Home, F5 ...) and looked up there
-fn fixed_key(code: KeyCode) -> Option<char> {
-    use KeyCode::*;
-    let keys = [
-        (Digit0, '0'), (Digit1, '1'), (Digit2, '2'), (Digit3, '3'), (Digit4, '4'), (Digit5, '5'), (Digit6, '6'), (Digit7, '7'),
-        (Digit8, '8'), (Digit9, '9'), (Numpad0, '0'), (Numpad1, '1'), (Numpad2, '2'), (Numpad3, '3'), (Numpad4, '4'),
-        (Numpad5, '5'), (Numpad6, '6'), (Numpad7, '7'), (Numpad8, '8'), (Numpad9, '9'), (Period, '.'), (Comma, '.'),
-        (NumpadDecimal, '.'), (NumpadComma, '.'), (Minus, '-'), (NumpadSubtract, '-'), (Enter, '\n'), (NumpadEnter, '\n'), (Backspace, '\x08'), (Escape, '\x1b'),
-        // F1: the help of the open tool panel (panel_head.rs)
-        (F1, crate::panel_head::HELP_KEY),
-    ];
-    keys.iter().find(|(k, _)| *k == code).map(|(_, c)| *c)
 }
 
 fn button_name(b: MouseButton) -> Option<&'static str> {
@@ -386,20 +371,20 @@ impl ApplicationHandler for Win {
             w.set_fullscreen(Some(winit::window::Fullscreen::Borderless(None)));
         }
         self.app.theatre.screen = w.current_monitor().map(|m| (m.size().width, m.size().height));
+        self.app.theatre.scale = Some(w.scale_factor());
         let forced_soft = std::env::var("CADASTER_SOFT").is_ok();
         self.gpu = if forced_soft { None } else { gpu::Gpu::new(w.clone(), self.app.set.n("gpu.wait_for_screen") != 0.0, self.app.set.n("gpu.smooth_edges") as u32) };
         match &self.gpu {
             Some(g) => self.app.painter = g.name.clone(),
             None => self.soft = softbuffer::Context::new(w.clone()).and_then(|c| softbuffer::Surface::new(&c, w.clone())).ok(),
         }
-        if start_log::on() {
-            let why = match () {
-                _ if self.gpu.is_some() => self.app.painter.clone(),
-                _ if forced_soft => String::from("the processor (CADASTER_SOFT)"),
-                _ => String::from("the processor (no video card can be used)"),
-            };
-            start_log::mark(start_log::Kind::Video, "painter chosen", &why);
-        }
+        let why = match () {
+            _ if self.gpu.is_some() => self.app.painter.clone(),
+            _ if forced_soft => String::from("the processor (CADASTER_SOFT)"),
+            _ => String::from("the processor (no video card can be used)"),
+        };
+        run_log::say(&self.app, &format!("the window is made, drawn by: {why}"));
+        start_log::mark(start_log::Kind::Video, "painter chosen", &why);
         self.window = Some(w);
         self.app.unfold.live = true;
         self.app.unfold.card = self.gpu.is_some();
@@ -437,8 +422,9 @@ impl ApplicationHandler for Win {
             self.redraw();
         }
         self.file_window();
-        self.asked();
+        let models = self.asked(std::time::Instant::now());
         self.handed();
+        let told = if self.window.is_some() { self.told.tick(&self.app, std::time::Instant::now()) } else { None };
         let (draw, next) = addons::sheet::unfold_play::wake(&mut self.app, std::time::Instant::now());
         if draw {
             self.redraw();
@@ -464,14 +450,14 @@ impl ApplicationHandler for Win {
         if ran {
             self.redraw();
         }
-        let next = next.into_iter().chain(look).chain(built).chain(proves).chain(unites).chain(looks).chain(copy).chain(code).chain(glides).chain(plays).min();
+        let next = next.into_iter().chain(look).chain(built).chain(proves).chain(unites).chain(looks).chain(copy).chain(code).chain(glides).chain(plays).chain(models).chain(told).min();
         el.set_control_flow(next.map_or(ControlFlow::Wait, ControlFlow::WaitUntil));
     }
 
     // woken by the listener of mcp.rs: a language model asks for something
     // or by the listener of one_window.rs: another start of the program hands a file over
+    // (the calls of a model are answered in about_to_wait, which follows)
     fn user_event(&mut self, _: &ActiveEventLoop, _: ()) {
-        self.asked();
         self.handed();
     }
 
@@ -486,7 +472,8 @@ impl ApplicationHandler for Win {
             WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed && !event.repeat => Some(matches!(event.physical_key, PhysicalKey::Code(ArrowDown | ArrowLeft | ArrowRight | ArrowUp))),
             _ => None,
         };
-        let was = was.and_then(|arrow| {
+        // (while a show plays its cursor is the only mouse: a real press does not end the way of its view either)
+        let was = was.filter(|_| self.app.show.is_none() || show::stands(&self.app)).and_then(|arrow| {
             if glide::finish(&mut self.app) {
                 self.redraw();
             }
@@ -501,25 +488,13 @@ impl ApplicationHandler for Win {
 }
 
 impl Win {
-    // what language models asked; not while a project is built: they wait until it is there
-    fn asked(&mut self) {
-        // (what comes from outside waits until a show is over)
-        if self.app.building.is_some() || self.app.show.is_some() {
-            return;
-        }
-        let Some(asked) = &self.asked else { return };
-        let mut any = false;
-        while let Ok((line, answer)) = asked.try_recv() {
-            let was = self.app.glide_ends();
-            let reply = mcp::answer(&mut self.app, &line);
-            self.app.glide_from(was, true);
-            self.app.record(&format!("mcp: {}", line.chars().take(160).collect::<String>()));
-            let _ = answer.send(reply);
-            any = true;
-        }
-        if any {
+    // what language models asked (mcp_window.rs): answered in every state of the window
+    fn asked(&mut self, now: std::time::Instant) -> Option<std::time::Instant> {
+        let (draw, next) = self.desk.as_mut()?.serve(&mut self.app, now);
+        if draw {
             self.redraw();
         }
+        next
     }
 
     // the files that other starts of the program were given open here, and the window comes to the front
@@ -562,7 +537,9 @@ impl Win {
         let Some(what) = self.app.file_window.take() else { return };
         let owner = self.window.as_ref().map_or(std::ptr::null_mut(), |w| filedialog::win::owner(w));
         let was = self.app.glide_ends();
+        let busy = mcp_window::busy("a file window of the system is open in the program: it waits for the person (cad_key does not reach it)");
         filedialog::ask(&mut self.app, what, &mut |a| filedialog::win::pick(owner, a));
+        drop(busy);
         self.app.glide_from(was, true);
         self.redraw();
     }
@@ -573,15 +550,17 @@ impl Win {
     // while a show plays the person has Space (pause) and Esc (stop); the mouse and the other keys do nothing. When its last
     // picture stands, the buttons that turn and move the view work too, and Esc, a file or the tab File brings the project back
     fn show_event(&mut self, el: &ActiveEventLoop, ev: &WindowEvent) -> bool {
+        // (the click that began the show may be let go over it: no button is down after that)
+        if let WindowEvent::MouseInput { state, .. } = ev {
+            self.held = *state == ElementState::Pressed;
+        }
         match ev {
             WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed && !event.repeat => {
-                match event.physical_key {
-                    PhysicalKey::Code(KeyCode::Escape) => show::close(&mut self.app),
-                    // (after the script's last line a key ends the pause at once)
-                    _ if show::skip_pause(&mut self.app) => {}
-                    PhysicalKey::Code(KeyCode::Space) => show::pause(&mut self.app),
-                    _ => {}
-                }
+                person_key::of_show(&mut self.app, match event.physical_key {
+                    PhysicalKey::Code(code) => code,
+                    // (a key without a place on the keyboard is one of the others)
+                    PhysicalKey::Unidentified(_) => KeyCode::Fn,
+                });
                 self.redraw();
                 true
             }
@@ -607,16 +586,9 @@ impl Win {
     // Ctrl+V and Ctrl+C (window_words.rs). true: used
     fn clipboard_key(&mut self, ev: &WindowEvent) -> bool {
         let WindowEvent::KeyboardInput { event, .. } = ev else { return false };
-        if !self.app.ctrl || event.state != ElementState::Pressed {
+        let PhysicalKey::Code(code) = event.physical_key else { return false };
+        if event.state != ElementState::Pressed || !person_key::clipboard(&mut self.app, code) {
             return false;
-        }
-        match event.physical_key {
-            PhysicalKey::Code(KeyCode::KeyV) => {
-                self.app.paste();
-                self.app.record("paste");
-            }
-            PhysicalKey::Code(KeyCode::KeyC) if self.app.copy_marked() => self.app.record("copy"),
-            _ => return false,
         }
         self.redraw();
         true
@@ -659,6 +631,7 @@ impl Win {
                 }
             }
             WindowEvent::RedrawRequested => self.paint(),
+            WindowEvent::ScaleFactorChanged { scale_factor, .. } => self.app.theatre.scale = Some(scale_factor),
             WindowEvent::Resized(s) => {
                 if let Some(g) = &mut self.gpu {
                     g.resize(s.width, s.height);
@@ -728,31 +701,14 @@ impl Win {
                 if !event.repeat && glide::finish(&mut self.app) {
                     self.redraw();
                 }
-                // (Ctrl+S saves also while something is typed)
-                if self.app.typing_name() && !(self.app.ctrl && event.physical_key == PhysicalKey::Code(KeyCode::KeyS)) {
-                    // a name is typed as text, in any layout
-                    match event.physical_key {
-                        PhysicalKey::Code(KeyCode::Enter | KeyCode::NumpadEnter) => self.app.key('\n'),
-                        PhysicalKey::Code(KeyCode::Escape) => self.app.key('\x1b'),
-                        PhysicalKey::Code(KeyCode::Backspace) => self.app.key('\x08'),
-                        // the command line: its history, the cursor, and the key that opened it
-                        PhysicalKey::Code(KeyCode::ArrowUp) if self.app.cline.open => self.app.key(command_line::UP),
-                        PhysicalKey::Code(KeyCode::ArrowDown) if self.app.cline.open => self.app.key(command_line::DOWN),
-                        PhysicalKey::Code(KeyCode::ArrowLeft) if self.app.cline.open => self.app.key(command_line::LEFT),
-                        PhysicalKey::Code(KeyCode::ArrowRight) if self.app.cline.open => self.app.key(command_line::RIGHT),
-                        PhysicalKey::Code(KeyCode::Delete) if self.app.cline.open => self.app.key('\x7f'),
-                        PhysicalKey::Code(code) if self.app.cline.open && self.app.set.action(&key_name(code)) == Some(command_line::KEY) => self.app.key(command_line::KEY),
-                        _ => {
-                            if let Some(t) = &event.text {
-                                self.app.typed_letters(t);
-                            }
-                        }
-                    }
+                let code = match event.physical_key {
+                    PhysicalKey::Code(code) => code,
+                    // (a key without a place on the keyboard still writes its letters into a name)
+                    PhysicalKey::Unidentified(_) if self.app.typing_name() => KeyCode::Fn,
+                    PhysicalKey::Unidentified(_) => return,
+                };
+                if person_key::down(&mut self.app, code, event.text.as_deref(), event.repeat) {
                     self.redraw();
-                } else if let PhysicalKey::Code(code) = event.physical_key {
-                    if self.app.window_key(&key_name(code), fixed_key(code), event.repeat) {
-                        self.redraw();
-                    }
                 }
             }
             _ => {}
@@ -994,7 +950,7 @@ fn main() {
         return;
     }
     // the settings file lies next to the program
-    let dir = std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.to_path_buf())).unwrap_or_default();
+    let dir = free_file::program().ok().and_then(|p| p.parent().map(|d| d.to_path_buf())).unwrap_or_default();
     // every start of the window is logged, step by step (start_log.rs)
     if !(a.len() > 1 && (a[1] == "--mcp" || (a.len() > 2 && a[1] == "--run"))) {
         start_log::begin(&dir, t0, &a);
@@ -1049,6 +1005,12 @@ fn main() {
         start_log::mark(Files, "icons and ribbon", "");
     }
     if a.len() > 1 && a[1] == "--mcp" {
+        // (its client keeps it running for hours: the program file must be free for a new version)
+        if free_file::wanted(&app.set) {
+            if let Err(e) = free_file::program().map_err(|e| e.to_string()).and_then(|p| free_file::free(&p)) {
+                eprintln!("the program file stays in use: {e}");
+            }
+        }
         // speaks MCP on stdin and stdout; an open window does the work when there is one,
         // else this process works on project.cadaster itself
         let home = places::project_file(&dir);
@@ -1095,14 +1057,12 @@ fn main() {
     }
     // from here on there is a window
     app.theatre.window = true;
-    // the log of this run; the one of the run before is kept as cadaster-log-old.txt
-    let log = places::log_file(&dir);
-    let _ = std::fs::rename(&log, places::log_old(&dir));
-    app.log = Some(log);
+    // the log of this run; those of the nine runs before are kept (run_log.rs)
+    app.log = Some(run_log::rotate(&dir));
     if std::env::var("CADASTER_UPDATED").is_ok() {
         app.note = format!("updated: this is CADaster {} now (the file before is cadaster-old, it is removed at the next start)", env!("CARGO_PKG_VERSION"));
     }
-    app.record(&format!("CADaster {} started, drawn by: {}", env!("CARGO_PKG_VERSION"), app.painter));
+    app.record(&format!("CADaster {} started", env!("CARGO_PKG_VERSION")));
     if !moved.is_empty() {
         app.record(&places::moved_note(&moved));
     }
@@ -1171,7 +1131,7 @@ fn main() {
         whats_new::at_start(&mut app, &dir, about::VERSION, whats_new::CHANGELOG);
     }
     let port = app.set.n("mcp.port") as u16;
-    let mut win = Win { app, last_click: None, held: false, window: None, title: None, gpu: None, soft: None, asked: None, door, later };
+    let mut win = Win { app, last_click: None, held: false, window: None, title: None, gpu: None, soft: None, desk: None, told: Default::default(), door, later };
     start_log::doing("starting the event loop of the system");
     let ev = EventLoop::new();
     if ev.is_err() && failed {
@@ -1190,16 +1150,28 @@ fn main() {
         // language models reach this window through the local port (see mcp.rs)
         if port > 0 {
             let (to_window, asked) = std::sync::mpsc::channel();
-            let proxy = el.create_proxy();
+            let proxy = std::sync::Mutex::new(el.create_proxy());
             match mcp::listen(port, to_window, move || {
-                let _ = proxy.send_event(());
+                let _ = proxy.lock().map(|p| p.send_event(()));
             }) {
-                Ok(()) => win.asked = Some(asked),
+                Ok(()) => win.desk = Some(mcp_window::Desk::new(asked)),
                 Err(e) => win.app.record(&e),
             }
         }
         start_log::mark(Window, "local ports", "");
+        // (beside the window: a start does not wait for the copy)
+        let freed = free_file::wanted(&win.app.set).then(|| {
+            let (log, since) = (win.app.log.clone(), win.app.started);
+            std::thread::spawn(move || {
+                let done = free_file::program().map_err(|e| e.to_string()).and_then(|p| free_file::free(&p));
+                if let (Err(e), Some(log)) = (done, log) {
+                    run_log::write(&log, since, &format!("the program file stays in use: {e}"));
+                }
+            })
+        });
         let _ = el.run_app(&mut win);
+        // (never ended between its two renames)
+        let _ = freed.map(std::thread::JoinHandle::join);
     }
     // (a show that still plays ends first: the project of the person is written, not its stage)
     show::stop(&mut win.app, "");

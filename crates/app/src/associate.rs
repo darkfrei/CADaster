@@ -39,7 +39,7 @@ pub(crate) fn is_on() -> bool {
 
 #[cfg(windows)]
 fn exe() -> Result<String, String> {
-    let path = std::env::current_exe().map_err(|e| format!("the place of the program is not known: {e}"))?;
+    let path = crate::free_file::program().map_err(|e| format!("the place of the program is not known: {e}"))?;
     path.to_str().map(String::from).ok_or_else(|| String::from("the path of the program is not valid text"))
 }
 

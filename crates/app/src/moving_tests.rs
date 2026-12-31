@@ -445,11 +445,11 @@ fn a_pull_proposes_adding_or_taking_away() {
     a.release("left");
     height(&mut a, 7.0);
     a.release("left");
-    // one click changes it, and that holds: also where there is no material
+    // one click changes it, and that holds: also where there is no material. Add is onto the part (New part: the box)
     button(&mut a, "add");
-    assert_eq!((a.pull().unwrap().op, a.pull().unwrap().h), (Op::New, 7.0), "{}", a.note);
+    assert_eq!((a.pull().unwrap().op, a.pull().unwrap().h), (Op::Add, 7.0), "{}", a.note);
     height(&mut a, 8.0);
-    assert_eq!(a.pull().unwrap().op, Op::New);
+    assert_eq!(a.pull().unwrap().op, Op::Add);
     a.release("left");
     button(&mut a, "cut");
     let p = a.pull().unwrap();
@@ -530,8 +530,11 @@ fn a_sketch_on_a_face_and_the_switches() {
     look(&mut a);
     go(&mut a, "key e; key 8; key tab");
     assert_eq!(a.pull().unwrap().op, Op::Cut);
+    // (Add is onto the part; a part of its own is the box New part)
     button(&mut a, "add");
-    assert_eq!(a.pull().unwrap().op, Op::New);
+    assert_eq!(a.pull().unwrap().op, Op::Add);
+    button(&mut a, "new");
+    assert_eq!(a.pull().unwrap().op, Op::New, "{}", a.note);
     button(&mut a, "new");
     assert_eq!(a.pull().unwrap().op, Op::Add, "{}", a.note);
     shot(&mut a, "pull-5-added-to-the-part");

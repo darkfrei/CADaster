@@ -914,10 +914,13 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
         let spline_hint = [format!("click the first point of the curve; {smooth} instead of the click on the end of a line: the curve goes on from it without a corner"), format!("next points; the first point: close, Enter: end it open, Backspace: one back; {smooth} on the end of a line: end smoothly in it")];
         let mirror_hint = self.mirror_says();
         let round_hint = self.round_says();
+        let circle_hint = self.circle_held().map_or(String::new(), |r| format!("click where the center goes: a circle {} at every click; another size: type it, Enter; Esc ends", self.circle_size_words(r)));
         let line_hint = format!("{}; Enter: end it open, first point: close", self.line_step().hint);
         let hint = match (sketch, self.tool, self.sel) {
             (true, Tool::Line, _) if self.touch_way().is_some() => self.touch_says(),
             (true, Tool::Line, _) if !self.pending.is_empty() => &line_hint,
+            (true, Tool::Circle, _) if !circle_hint.is_empty() => circle_hint.as_str(),
+            (true, Tool::Circle, _) if self.pending.is_empty() && self.way.circle == 0 => "click the center, or type the size and Enter: then every click sets a circle of it (size Tab X Tab Y: the center typed)",
             (true, Tool::Line | Tool::Rect | Tool::Circle, _) if self.pending.is_empty() => "click the first point, or type its X, Tab, its Y and Enter",
             (true, Tool::Spline, _) if self.pending.is_empty() => spline_hint[0].as_str(),
             (true, Tool::Spline, _) => spline_hint[1].as_str(),

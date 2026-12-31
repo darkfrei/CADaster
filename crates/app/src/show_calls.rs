@@ -405,9 +405,10 @@ fn there(app: &App, q: [f64; 3], x: f64, y: f64) -> Result<(), String> {
         if app.blend_arrow_held() {
             return Ok(());
         }
-        return match app.edges_near(x, y).is_empty() {
+        // (a face gives all its edges: blend_face.rs)
+        return match app.edges_near(x, y).is_empty() && app.pick_body_pub(x, y).is_none() {
             false => Ok(()),
-            true => Err(String::from("there is no edge at this point (name it: edge = <number>, part = \"name\")")),
+            true => Err(String::from("there is no edge at this point, and no face (name it: edge = <number>, part = \"name\")")),
         };
     }
     if app.hidden_point(&q) {

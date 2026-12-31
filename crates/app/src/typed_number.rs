@@ -49,6 +49,9 @@ impl App {
     pub(crate) fn number_words(&self) -> String {
         match (self.tool, self.sel) {
             (Tool::Angle, _) => String::from("angle in degrees"),
+            (Tool::Circle, _) if self.pending.is_empty() && self.way.circle == 0 => {
+                format!("{} (Enter: every click sets a circle of it; Tab: it is the X of the center)", if self.circle_across() { "diameter" } else { "radius" })
+            }
             (Tool::Line | Tool::Rect | Tool::Circle | Tool::Hex, _) => String::from("X of the first point (then Tab, its Y, Enter)"),
             (_, Sel::Circle(i) | Sel::Dia(i)) => format!("diameter of circle {i}"),
             _ => self.helper_typed_words().unwrap_or_default(),

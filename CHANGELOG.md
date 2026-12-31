@@ -2,6 +2,27 @@
 
 All notable changes to CADaster, newest version first. Russian version: [CHANGELOG.ru.md](CHANGELOG.ru.md).
 
+## 0.0.145 (2026-12-31)
+
+Many circles of one size by clicks, and a fillet or chamfer of all edges of a face by one click.
+
+### Added
+- **Circle, many in a row**: type the size, Enter; from then on every click sets a circle of that size at the caught point,
+  until Esc or another tool. The size hangs on the mouse.
+- **Fillet and Chamfer by a face**: with the panel open, a click on a face takes all its edges, the outline and the rims of what
+  stands on it or is sunk into it. A second face adds its edges; a click on a face whose edges are all in lets them go.
+
+### Changed
+- **In Pull, Add is lit only when the pull joins a part** (BREAKING for the eye: before it was lit for a pull that made a new
+  part too). One click on Add joins the pull to the active part and unticks New part.
+
+### Not covered
+- A size typed AFTER the center was clicked makes that one circle only, as before.
+- A second pull of a sketch still starts with New part ticked (Add is dark now, so the panel tells the truth).
+- A face whose edges meet in sharp corners that go inwards: the edges are taken, but Enter refuses and names the edge; take
+  those out with their crosses.
+- Not checked in a real window; a click on a curved face and a face picked before the tool are not built.
+
 ## 0.0.144 (2026-12-31)
 
 A sketch with rounded corners can be pulled with a lean as high as you like: a roof at 45 degrees in one pull.

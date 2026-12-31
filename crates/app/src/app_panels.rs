@@ -457,7 +457,8 @@ impl App {
             "add" | "cut" if p.how == How::Turn => (if what == "add" { "Add" } else { "Cut" }, p.op.word() == what, self.pull_onto().is_none() || p.screw[1] != 0.0),
             "through" => ("Through", self.pui.proposal.through.is_some(), !can && !tied),
             "new" => ("New part", p.op == Op::New, !can || tied),
-            "add" => ("Add", p.op != Op::Cut, false),
+            // (lit: the pull joins a part. A part of its own has the box New part ticked and Add dark; with nothing to join, Add as ever)
+            "add" => ("Add", p.op == Op::Add || (p.op == Op::New && !can), false),
             "cut" => ("Take away", p.op == Op::Cut, first && !can),
             _ => return None,
         })

@@ -3171,7 +3171,7 @@ impl App {
         self.pending.clear();
         self.sel = Sel::None;
         self.sel_more.clear();
-        self.typed.clear();
+        (self.typed, self.way.size) = (String::new(), None);
         self.pick_drop();
     }
 

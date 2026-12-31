@@ -403,13 +403,15 @@ impl App {
             _ => p.h,
         };
         self.pui.proposal.through = None;
-        let was = self.pui.proposal.held.take();
+        let was = (self.pui.proposal.held.take(), self.pui.proposal.join);
         self.pull_holds(op);
+        // (Add means: onto the part. A part of its own is the box New part)
+        self.pui.proposal.join |= op == Op::Add;
         if self.pull_try(Pull { h, op, ..p }) {
             return true;
         }
         let said = std::mem::take(&mut self.note);
-        self.pui.proposal.held = was;
+        (self.pui.proposal.held, self.pui.proposal.join) = was;
         self.pull_try(p);
         self.note = said;
         false
@@ -667,3 +669,7 @@ mod tests {
         assert!(ring.inside.iter().all(|p| ring.holds(*p)));
     }
 }
+
+#[cfg(test)]
+#[path = "pull_add_tests.rs"]
+mod add_tests;

@@ -1,4 +1,4 @@
-CADaster 0.0.144   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.145   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
@@ -39,6 +39,23 @@ I WANT TO ...                          -> READ
   write a project as code, parameters  -> New in 0.0.99 (CADaster Code)
   watch a lesson, record a video      -> New in 0.0.105 (a show)
   pictures of parts, an atlas          -> guides\pictures.md ; New in 0.0.96 (pictures)
+
+New in 0.0.145: many circles of one size; Fillet and Chamfer by a face; Add and New part
+  Many circles of one size
+    Circle, type the diameter (the radius, with sketch.circle_typed = radius), Enter. From then on every click sets a circle
+    of that size with its center at the click; crossings, ends and centers are caught as ever. The size hangs on the mouse.
+    Another number and Enter: another size. Esc (or another tool) ends it. A size typed AFTER the center was clicked makes
+    that one circle only, as before; so do two circles about one center.
+
+  Fillet and Chamfer by a face
+    With the panel open, a click on a face, away from every edge, takes all its edges: the outline and the rims of what
+    stands on it or is sunk into it. A second face adds its edges, a click on a face whose edges are all in lets them go.
+    Smooth edges are left out and counted in the line at the bottom. When the edges cannot be made together (sharp corners
+    that go inwards), Enter says which edge and why: take those out with the cross beside their names.
+
+  Add and New part
+    In Extrude, Add is lit only when the pull joins a part. When a pull makes a part of its own, the box New part is ticked
+    and Add is dark. One click on Add joins the pull to the active part (or the selected ones).
 
 New in 0.0.144: a leaning pull of an outline with round corners goes on above the corners
   What    Round the corners of a sketch (0.2 mm) and pull it with an angle of 45 as high as you like.

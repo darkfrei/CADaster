@@ -54,6 +54,8 @@ pub(crate) struct Filleting {
 
 #[path = "blend_arrow.rs"]
 mod arrow;
+#[path = "blend_face.rs"]
+mod face;
 
 /// the command of the preview, and the body it gives at every place of the part (none: it is refused)
 #[derive(Clone, Default)]
@@ -313,9 +315,9 @@ impl App {
         let count = on.len();
         panels::open(self, if chamfer { &CHAMFER } else { &PANEL }, Filleting { node, step, typed, rows, was, on, follow, open: false, scroll: 0, cut, shown: Shown::default(), picks, arrows: Default::default() });
         let size = if chamfer { "the size (Tab: the second number)" } else { "the radius" };
-        self.note = format!("{word}: click edges in the view to add them or take them out, type {size}; Enter makes it, Esc cancels");
+        self.note = format!("{word}: click edges or a face (all its edges) to add them or take them out, type {size}; Enter makes it, Esc cancels");
         if count > 0 {
-            self.note = format!("{word}: {count} {}; type {size}; a click adds or takes out an edge, Enter makes it, Esc cancels", if count == 1 { "edge" } else { "edges" });
+            self.note = format!("{word}: {count} {}; type {size}; a click on an edge or a face adds or takes out, Enter makes it, Esc cancels", if count == 1 { "edge" } else { "edges" });
         }
         if left_out > 0 {
             self.note = format!("! {left_out} of the selected edges cannot take a {word} (smooth, or on a screw face). {}", self.note);
@@ -647,7 +649,10 @@ impl App {
                 self.note = format!("{}{} (click again: {next})", self.note, if k > 0 { " (behind)" } else { "" });
             }
         } else if things.len() > 1 {
-            self.note = String::from("no edge in front here; click again: the edge behind the body");
+            self.note = String::from("no edge in front here; click again: the edge behind the body (a face is taken by a click away from every edge)");
+        } else {
+            // near no edge, seen or behind: the face under the mouse
+            self.blend_face(sx, sy);
         }
         self.taken();
     }

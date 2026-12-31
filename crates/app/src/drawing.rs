@@ -83,7 +83,9 @@ pub(crate) struct Way {
     /// the way of the tool Line (chain.rs, LINE_WAYS)
     pub(crate) line: usize,
     rect: usize,
-    circle: usize,
+    pub(crate) circle: usize,
+    /// the radius that was typed for the tool Circle (way Center) before any center: until the tool is left, every click sets a circle of it
+    pub(crate) size: Option<f64>,
     /// the way the size of a polygon is given (polygon.rs)
     pub(crate) hex: usize,
     /// the number of the point an arc ends in, its centre, does it turn left
@@ -306,6 +308,42 @@ impl App {
         true
     }
 
+    // the tool Circle from its center, with nothing begun (a Tab that asked for X and Y is something begun)
+    fn circle_free(&self) -> bool {
+        self.draw_stage() == Some((Tool::Circle, 0)) && self.way.circle == 0 && self.draw_now().is_none()
+    }
+
+    /// the radius every click sets a circle of now
+    pub(crate) fn circle_held(&self) -> Option<f64> {
+        self.way.size.filter(|_| self.circle_free())
+    }
+
+    /// is a typed size of a circle a diameter (setting sketch.circle_typed)
+    pub(crate) fn circle_across(&self) -> bool {
+        self.set.s("sketch.circle_typed") != "radius"
+    }
+
+    /// `Diameter 8`: the size that holds, as it was typed
+    pub(crate) fn circle_size_words(&self, r: f64) -> String {
+        if self.circle_across() { format!("Diameter {}", short(2.0 * r)) } else { format!("Radius {}", short(r)) }
+    }
+
+    // the number typed with nothing begun becomes the size that holds. false: it is none
+    fn circle_keep(&mut self) -> bool {
+        if !self.typed_reads() {
+            return false;
+        }
+        let text = std::mem::take(&mut self.typed);
+        let Some(v) = crate::typed_entry::number(&text).filter(|v| *v > 0.0) else {
+            self.note = format!("! the size of a circle is in mm above 0, not {text}");
+            return false;
+        };
+        let r = clean(if self.circle_across() { v / 2.0 } else { v });
+        self.way.size = Some(r);
+        self.note = format!("Circle: {}; every click sets one, its center there. Esc ends", self.circle_size_words(r));
+        true
+    }
+
     /// a key while something is drawn. true: used
     pub(crate) fn draw_key(&mut self, c: char) -> bool {
         let Some(stage) = self.draw_stage() else { return false };
@@ -315,6 +353,10 @@ impl App {
         // (Undo and Backspace are for what was made before: nothing is drawn yet; Enter alone has nothing to take)
         if self.tool == Tool::Parallel && self.typed.is_empty() && self.draw_now().is_none_or(|d| d.typed.is_empty()) && !matches!(c, '0'..='9' | '.') {
             return c == '\t';
+        }
+        if c == '\n' && !self.typed.is_empty() && self.circle_free() {
+            self.circle_keep();
+            return true;
         }
         let fields = self.draw_fields();
         if fields.is_empty() {
@@ -387,6 +429,12 @@ impl App {
             return self.parallel_take(p);
         }
         let Some(first) = self.draw_first() else {
+            // (a size that holds: the center that was typed gets its circle at once)
+            if let Some(r) = self.way.size.filter(|_| tool == Tool::Circle && self.way.circle == 0) {
+                self.draw = Drawing::default();
+                self.drawn_run(&format!("circle at {} {} radius {r}", p[0], p[1]));
+                return;
+            }
             self.pending.push(p);
             self.note = format!("the first point stands at {} {}", short(p[0]), short(p[1]));
             return;
@@ -446,6 +494,14 @@ impl App {
         if self.pending.is_empty() {
             (self.way.arcs, self.way.held) = (vec![], vec![]);
         }
+        // (another number typed and not confirmed: the click takes it)
+        if self.circle_held().is_some() && !self.typed.is_empty() && !self.circle_keep() {
+            return true;
+        }
+        if let Some(r) = self.circle_held() {
+            self.drawn_run(&format!("circle at {} {} radius {r}", p[0], p[1]));
+            return true;
+        }
         let other = match self.tool {
             // (every click of a chain: what it makes is said by the way that is on)
             Tool::Line => 1,
@@ -465,6 +521,13 @@ impl App {
     pub(crate) fn draw_paint(&self, c: &mut Canvas, m: [f64; 2], at: [f64; 3]) {
         let fields = self.draw_fields();
         if fields.is_empty() {
+            // the size that holds hangs on the mouse
+            if let Some(r) = self.circle_held() {
+                let color = self.col("preview");
+                self.chain(c, &self.ring(m, r), color, false);
+                let (x, y) = (at[0] as isize + 14, at[1] as isize + 16);
+                c.text(x, y, &self.circle_size_words(r), color);
+            }
             return;
         }
         let half = if self.way.rect == 1 { 2.0 } else { 1.0 };
@@ -663,3 +726,7 @@ impl App {
         self.run(&format!("mark name {name} at {} {}", p[0], p[1]));
     }
 }
+
+#[cfg(test)]
+#[path = "circle_size_tests.rs"]
+mod size_tests;

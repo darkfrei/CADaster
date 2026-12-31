@@ -67,7 +67,7 @@ fn action_on(app: &mut App, id: &str) -> bool {
     };
     if let Some(tool) = tool {
         // (a press of the tool that is on begins it anew and lets go what is picked: only with nothing of either)
-        return app.mode == Mode::Sketch && app.tool == tool && app.hands_empty() && app.sel == crate::app::Sel::None && app.sel_more.is_empty() && crate::panels::now(app).is_none();
+        return app.mode == Mode::Sketch && app.tool == tool && app.hands_empty() && app.way.size.is_none() && app.sel == crate::app::Sel::None && app.sel_more.is_empty() && crate::panels::now(app).is_none();
     }
     let opens = id.starts_with("tool.") || id.ends_with(".panel") || ["sketch.extrude", "sketch.revolve", "model.extrude", "model.revolve", "model.chamfer", "model.fillet", "model.conecut", "model.hole", "sheet.sheet", "sheet.box"].contains(&id);
     let lit = crate::ribbon::registry().action(id).and_then(|a| a.lit).is_some_and(|f| f(app));

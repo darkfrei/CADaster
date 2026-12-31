@@ -484,16 +484,19 @@ fn crossing_outlines_give_three_regions_each_alone() {
     let alone = |v: Vec<f64>, area: f64| v.len() == 1 && (v[0] - area).abs() < 1e-9;
     assert_eq!(a.doc().taken_region_ids().len(), 3);
     for (p, area) in [([10.0, 10.0], 1200.0), ([30.0, 30.0], 400.0), ([50.0, 50.0], 1200.0)] {
-        // a click leaves out the one under the mouse, the next one takes it again
+        // Ctrl + click leaves out the one under the mouse, the next one takes it again
+        a.ctrl = true;
         at(&mut a, p[0], p[1]);
         assert!(alone(left_out(&a), area), "{p:?} {:?}", left_out(&a));
         at(&mut a, p[0], p[1]);
+        a.ctrl = false;
         assert!(left_out(&a).is_empty(), "{p:?}");
     }
     // under the arrow too: a click on it without a drag is meant for the region
     let q = a.view.at(&a.pull_arrow().unwrap().0, a.size.0, a.size.1);
     a.script(&format!("click {} {}", q[0], q[1])).unwrap();
-    assert!(alone(left_out(&a), 400.0), "{:?}", left_out(&a));
+    let taken: Vec<f64> = a.doc().taken_region_ids().iter().map(|i| a.doc().cell_area(i)).collect();
+    assert!(alone(taken.clone(), 400.0), "{taken:?}");
 }
 
 #[test]

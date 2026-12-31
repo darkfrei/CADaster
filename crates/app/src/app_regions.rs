@@ -1,6 +1,7 @@
 // choosing regions with the mouse while a tool that takes them is open (extrude, make, sheet.plate).
-//   A CLICK takes the region under the mouse too (the innermost one the point lies in) or leaves it out: its tick in the panel. Revolve
-//   turns ONE outline: there a click takes it alone, with Ctrl too.
+//   A CLICK takes the region under the mouse ALONE (the innermost one the point lies in). Ctrl (or Shift) + click adds it or leaves it out.
+//   A DOUBLE CLICK takes all regions inside the smallest closed outline round the mouse, alone; with Ctrl it adds them. The same in every
+//   panel that takes regions: Pull, Turned (Revolve), Sheet plate.
 //   BEFORE any click the regions the rule of the command takes are shown as taken: every outline, one in it a hole. Where outlines cross
 //   each other the pull begins with all that lies in any of them (doc_overlap.rs): a slot of a rectangle and two circles is one slot. The
 //   command that is written carries `regions ...` only when the choice differs from that rule (Doc::region_words).
@@ -68,8 +69,10 @@ impl App {
         self.project.doc_mut().set_region_hover(id) || other
     }
 
-    /// a click on a region takes it or drops it (Revolve: takes it alone, with Ctrl too); true: the click was used
+    /// a click on a region takes it alone; with Ctrl or Shift it adds or drops it; true: the click was used
     pub(crate) fn region_press(&mut self, sx: f64, sy: f64) -> bool {
+        // (with Select in an open sketch the press leaves the sketch for the bodies and frames; on a region the release comes back: region_back)
+        self.pui.region_down = self.mode == Mode::Sketch && self.region_under(sx, sy).is_some();
         if !self.region_tool() || self.in_panel(sx, sy) {
             return false;
         }
@@ -77,10 +80,40 @@ impl App {
             return true;
         }
         let Some(id) = self.on_sketch(sx, sy).and_then(|q| self.doc().region_at(q)) else { return false };
-        match self.ctrl || self.shift || self.pull().is_some_and(|p| p.how != How::Turn) {
+        match self.ctrl || self.shift {
             true => self.take_cell(&id),
             false => self.take_all(vec![], vec![id]),
         }
+        true
+    }
+
+    /// the click that began on a region of the open sketch is over: the sketch stays open. true: it was such a click, region_click gets it
+    pub(crate) fn region_back(&mut self) -> bool {
+        let back = std::mem::take(&mut self.pui.region_down);
+        if back {
+            self.mode = Mode::Sketch;
+        }
+        back
+    }
+
+    /// a double click inside a region while a tool that takes regions is open: the whole outline round the mouse, alone; with Ctrl or Shift
+    /// beside what is taken. true: used
+    pub(crate) fn region_double(&mut self, sx: f64, sy: f64) -> bool {
+        if !self.region_tool() || self.in_panel(sx, sy) || crate::panels::over(self, sx, sy) || self.pui.run.is_some() || self.line_under(sx, sy).is_some() || self.tie_at(sx, sy).is_some() {
+            return false;
+        }
+        let Some(mut ids) = self.on_sketch(sx, sy).map(|q| self.doc().outline_region_ids(q)).filter(|v| !v.is_empty()) else { return false };
+        let mut whole = vec![];
+        if self.ctrl || self.shift {
+            whole = self.doc().whole_picks();
+            let had = match whole.is_empty() {
+                true => self.doc().taken_region_ids(),
+                false => self.doc().chosen_cells().unwrap_or_default(),
+            };
+            let new: Vec<String> = ids.into_iter().filter(|i| !had.contains(i)).collect();
+            ids = had.into_iter().chain(new).collect();
+        }
+        self.take_all(whole, ids);
         true
     }
 
@@ -106,7 +139,9 @@ impl App {
         }
         let q = self.on_sketch(sx, sy)?;
         let depth = self.px(q)[2];
-        self.doc().region_at(q).filter(|id| !id.starts_with(crate::regions::REST) && !self.covered(sx, sy, depth))
+        // (a sketch a part was made of already: a body in front keeps the click for its face, also in the see-through view of a sketch)
+        let used = self.project.sketch_used(self.project.open) && self.body_before(sx, sy, depth);
+        self.doc().region_at(q).filter(|id| !id.starts_with(crate::regions::REST) && !used && !self.covered(sx, sy, depth))
     }
 
     /// lights this region (None: none); true: that changed
@@ -290,7 +325,7 @@ impl App {
         });
         let list = if list.is_empty() { String::from("none") } else { list.join(", ") };
         self.note = match check {
-            Ok(()) if !self.note.starts_with('!') => format!("regions taken: {list} (a click adds or drops one, a click on a line takes its outline); {}", self.note),
+            Ok(()) if !self.note.starts_with('!') => format!("regions taken: {list} (click: one alone; Ctrl + click: add or drop; double click: the outline; a line: its outline); {}", self.note),
             Ok(()) => format!("regions taken: {list}; {}", self.note),
             Err(e) => format!("! regions taken: {list}: {e}"),
         };
@@ -870,13 +905,12 @@ mod tests {
         let q = a.px(a.doc().region_inside("2"));
         a.script(&format!("move {} {}", q[0], q[1])).unwrap();
         assert_eq!(a.doc().region_hover().as_deref(), Some("2"));
-        // a click takes the disc too, another one on the ring leaves that out; with Ctrl the same
+        // a click takes the disc alone, another one the ring alone; with Ctrl one is added or left out
         click_region(&mut a, "2");
-        let mut t = a.doc().taken_region_ids();
-        t.sort();
-        assert_eq!(t, vec!["1", "2"]);
-        click_region(&mut a, "1");
         assert_eq!(a.doc().taken_region_ids(), vec!["2"]);
+        click_region(&mut a, "1");
+        assert_eq!(a.doc().taken_region_ids(), vec!["1"]);
+        click_region(&mut a, "2");
         a.ctrl = true;
         click_region(&mut a, "1");
         click_region(&mut a, "1");
@@ -890,8 +924,7 @@ mod tests {
         assert!(near(vol(&a), 1000.0 * PI));
         // a choice equal to the old rule writes no regions word; Esc forgets a choice
         let mut a = app("rect from 0 0 to 100 60; circle at 50 30 radius 10; key e");
-        click_region(&mut a, "2");
-        click_region(&mut a, "2");
+        click_region(&mut a, "1");
         a.pull_set(10.0, crate::doc::Op::New);
         a.pull_end(true);
         assert_eq!(a.project.last_step(), "make height 10");
@@ -1251,3 +1284,7 @@ mod tests {
         println!("{:?}", a.project.recipe());
     }
 }
+
+#[cfg(test)]
+#[path = "region_mouse_tests.rs"]
+mod mouse_tests;

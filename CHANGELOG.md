@@ -2,6 +2,23 @@
 
 All notable changes to CADaster, newest version first. Russian version: [CHANGELOG.ru.md](CHANGELOG.ru.md).
 
+## 0.0.150 (2026-12-31)
+
+Regions of a sketch are chosen in the picture: a click inside takes this region alone.
+
+### Changed
+- **A click inside a region takes that region alone** in Pull, Turned and Sheet plate; Ctrl (or Shift) + click adds or drops
+  it; a double click takes the whole outline round the mouse (holes inside it are filled); Ctrl + double click adds it.
+  Before, a click inside only added or dropped one region of the many that were taken. Clicks on lines and the list in the
+  panel work as before. The region under the mouse is lit before the click.
+- In a lesson `ui:click{ at = ... }` (also with `ctrl`, `double`) works while such a panel is open.
+- In an open sketch a click inside a region picks the region also where it lies on a face; a double click there no longer
+  starts a new sketch on that face.
+
+### Fixed
+- In a sketch that a part was already made of, a click inside a region picked nothing: the sketch closed and Pull took every
+  region. Now the region is picked and the sketch stays open.
+
 ## 0.0.149 (2026-12-31)
 
 Fit shows the work large: what is drawn in a sketch, or the part, fills 8 tenths of the free part of the window.

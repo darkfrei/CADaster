@@ -222,8 +222,13 @@ impl App {
     /// a point of a sketch line on the screen (with its depth) lies behind a body: it is not
     /// seen, so a click does not take it. The bodies are those of the picture, cut by the section
     pub(crate) fn covered(&self, sx: f64, sy: f64, depth: f64) -> bool {
+        !self.through() && self.body_before(sx, sy, depth)
+    }
+
+    /// a body lies before this point of the screen with its depth, however the sketch is shown
+    pub(crate) fn body_before(&self, sx: f64, sy: f64, depth: f64) -> bool {
         // a pixel or two beside the line the face may be nearer by its slope
-        !self.through() && self.pick_front(sx, sy).is_some_and(|b| b.0 > depth + 0.05 * self.view.scale(self.size.0, self.size.1) + 0.5)
+        self.pick_front(sx, sy).is_some_and(|b| b.0 > depth + 0.05 * self.view.scale(self.size.0, self.size.1) + 0.5)
     }
 
     /// this point of the screen lies in the half the section takes away

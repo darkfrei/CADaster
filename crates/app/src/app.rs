@@ -1850,7 +1850,7 @@ impl App {
         if self.tool == Tool::TurnLine && self.far {
             return self.helper_turn_take();
         }
-        let Some((sx, sy)) = click.filter(|_| self.mode == Mode::Model) else { return };
+        let Some((sx, sy)) = click.filter(|_| self.region_back() || self.mode == Mode::Model) else { return };
         if self.tool == Tool::MeasureAngle {
             return self.angle_click(sx, sy);
         }
@@ -1985,7 +1985,7 @@ impl App {
             return;
         }
         // (a fast second click on a panel is a click of its own too)
-        if self.piece_double(sx, sy) {
+        if self.region_double(sx, sy) || self.piece_double(sx, sy) {
             return;
         }
         // (nor is the second click on an edge, or while a selection or the edges of a tool are collected)

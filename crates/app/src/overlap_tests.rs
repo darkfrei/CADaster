@@ -73,6 +73,12 @@ fn a_click_on_a_region_takes_it_or_leaves_it_out() {
     let q = a.px([13.0, 20.0]);
     let click = format!("click {} {}", q[0], q[1]);
     a.script(&click).unwrap();
+    near(area(&a), PI * 98.0);
+    a.script(&click).unwrap();
+    near(area(&a), PI * 98.0);
+    let click = format!("ctrl on; {click}; ctrl off");
+    a.script("key esc; key e").unwrap();
+    a.script(&click).unwrap();
     near(area(&a), FULL - PI * 98.0);
     a.script(&click).unwrap();
     near(area(&a), FULL);

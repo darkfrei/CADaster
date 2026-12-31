@@ -567,6 +567,19 @@ impl Doc {
         self.step().regions.hover.clone()
     }
 
+    /// the regions of the smallest closed outline that holds this point of the sketch (no outline does: the region alone)
+    pub(crate) fn outline_region_ids(&self, q: [f64; 2]) -> Vec<String> {
+        let s = self.step();
+        let (arr, ids) = (&s.regions.ids.arr, &s.regions.ids.ids);
+        let Some(at) = arr.region_at(q) else { return vec![] };
+        let inside = arr.regions[at].inside;
+        let best = s.plain_outlines().into_iter().filter(|o| holds(o, inside)).min_by(|a, b| crate::model::area(a).abs().total_cmp(&crate::model::area(b).abs()));
+        match best {
+            None => vec![ids[at].clone()],
+            Some(o) => (0..arr.regions.len()).filter(|&i| holds(&o, arr.regions[i].inside)).map(|i| ids[i].clone()).collect(),
+        }
+    }
+
     /// the walks of a region (outer first), for drawing
     pub fn region_walks(&self, id: &str) -> Vec<Vec<Piece>> {
         let s = self.step();

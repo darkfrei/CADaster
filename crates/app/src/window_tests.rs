@@ -898,6 +898,8 @@ fn a_full_file_from_the_menu_of_save_as() {
 #[test]
 fn a_ribbon_button_keeps_its_answer_and_the_picked_face() {
     let mut a = plate();
+    // (out of the sketch the typed lines left open: in an open sketch a click inside a region picks the region)
+    go(&mut a, "key tab");
     click(&mut a, [40.0, 25.0, 8.0]);
     assert!(a.face.is_some() && a.mode == Mode::Model);
     button(&mut a, "Model", "Section");

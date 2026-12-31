@@ -215,8 +215,15 @@ pub(crate) fn seek(app: &mut App, place: &Place, may: bool) -> Result<Seek, Stri
             found([(60.0 + rows[k].depth as f64 * 16.0).min(app.tree_w() - 12.0), y + row_h / 2.0], Some(lit))
         }
         Place::Sketch(u, v) => {
+            // (a panel that takes regions works on the open sketch too: its points are clicked there, unless a body hides them)
             if app.mode != Mode::Sketch {
-                return Err(format!("the point ({u}, {v}) of the sketch: no sketch is open"));
+                if !(app.region_tool() && app.project.sketch_open()) {
+                    return Err(format!("the point ({u}, {v}) of the sketch: no sketch is open"));
+                }
+                let q = app.sketch_frame().at(*u, *v, 0.0);
+                if app.hidden_point(&q) {
+                    return Err(hidden(&q.map(|c| (c * 1000.0).round() / 1000.0 + 0.0)));
+                }
             }
             let p = app.px([*u, *v]);
             in_view(app, [p[0], p[1]], "point of the sketch")?;

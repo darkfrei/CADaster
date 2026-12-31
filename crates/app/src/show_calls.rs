@@ -31,6 +31,8 @@ pub(crate) enum Act {
     Wheel(f64),
     Letter(char),
     Key(char, String),
+    /// a button of the program is pressed (its key): not a letter of a field
+    Button(char),
     Arrow(f64, f64),
     Say(Words),
     Pace(f64),
@@ -56,7 +58,7 @@ pub(crate) enum Act {
 impl Act {
     /// a press or a key: what it does to the view glides (glide.rs)
     pub(super) fn presses(&self) -> bool {
-        matches!(self, Act::Up(_) | Act::LetGo | Act::Double | Act::Letter(_) | Act::Key(..))
+        matches!(self, Act::Up(_) | Act::LetGo | Act::Double | Act::Letter(_) | Act::Key(..) | Act::Button(_))
     }
 }
 
@@ -424,7 +426,12 @@ fn there(app: &App, q: [f64; 3], x: f64, y: f64) -> Result<(), String> {
 /// the first act gets `passed` seconds. Ok(true): it is done and the next may come at once. A press or a key that the program
 /// answers with a refusal is a step that did not do what it says
 pub(super) fn step(show: &mut Show, app: &mut App, passed: f64) -> Result<bool, String> {
-    let presses = matches!(show.acts.front(), Some(Act::Up(_) | Act::LetGo | Act::Double | Act::Key(..) | Act::Letter(_)));
+    let [cx, cy] = show.scene.cursor;
+    // (OK of a panel and the lines of a list act when the mouse goes DOWN, not when it is let go)
+    let presses = match show.acts.front() {
+        Some(Act::Down(_)) => crate::panels::acts_on_press(app, cx, cy),
+        a => matches!(a, Some(Act::Up(_) | Act::LetGo | Act::Double | Act::Key(..) | Act::Button(_) | Act::Letter(_))),
+    };
     let was = presses.then(|| std::mem::take(&mut app.note));
     let done = one(show, app, passed);
     if let Some(was) = was {
@@ -485,7 +492,7 @@ fn one(show: &mut Show, app: &mut App, passed: f64) -> Result<bool, String> {
                 }
                 Seek::Here(f) => {
                     if let (Some(key), Some(_)) = (f.key, then) {
-                        let pressed = [Act::Wait(gn!(show.before_press)), Act::Key(key, String::from("of the button")), Act::Wait(gn!(show.after_press))];
+                        let pressed = [Act::Wait(gn!(show.before_press)), Act::Button(key), Act::Wait(gn!(show.after_press))];
                         for a in f.lit.map(Act::Lit).into_iter().chain(pressed).collect::<Vec<_>>().into_iter().rev() {
                             show.acts.push_front(a);
                         }
@@ -571,6 +578,10 @@ fn one(show: &mut Show, app: &mut App, passed: f64) -> Result<bool, String> {
         Act::Key(c, name) => {
             flash(show, &format!("key {name}"), 'k');
             app.key(c);
+        }
+        Act::Button(c) => {
+            flash(show, "key of the button", 'k');
+            app.button_key(c);
         }
         Act::Arrow(right, down) => {
             flash(show, "arrow key", 'k');

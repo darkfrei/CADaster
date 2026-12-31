@@ -440,6 +440,15 @@ impl App {
         }
     }
 
+    /// a button was pressed (ribbon, `ui <id>`, a lesson): its key, which never goes into a field as a letter.
+    /// A button of files leaves the form where it is (saving.rs)
+    pub(crate) fn button_key(&mut self, c: char) {
+        if !crate::saving::is_file_key(c) {
+            self.form_yield(c);
+        }
+        self.key(c);
+    }
+
     // what is typed goes into the marked field
     fn form_confirm(&mut self) -> bool {
         let Some(f) = self.filling() else { return true };

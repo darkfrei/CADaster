@@ -1,4 +1,4 @@
-CADaster 0.0.140   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.141   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
@@ -39,6 +39,13 @@ I WANT TO ...                          -> READ
   write a project as code, parameters  -> New in 0.0.99 (CADaster Code)
   watch a lesson, record a video      -> New in 0.0.105 (a show)
   pictures of parts, an atlas          -> guides\pictures.md ; New in 0.0.96 (pictures)
+
+New in 0.0.141: Turned makes what its preview shows; Save as works with a tool panel open
+  Pull > Turned with a region clicked in the window: Enter and OK make the body the preview shows.
+  With a tool panel open, Save as and Save part ask for the name and the panel stays open under the question. Open, Insert
+  and the exports close the panel first, as its Cancel does. The panel Chain closes after OK, like Array, Hole and Fillet.
+  A click that leaves the field of a name before Enter saves nothing, and a notice says so.
+  A lesson stops on a refused OK.
 
 New in 0.0.140: "Center"; a lesson does not press what is already on
   The program writes the American spelling: Center, center, centered. What was written the old way still works: the command

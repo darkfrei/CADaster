@@ -16,6 +16,36 @@ use std::path::{Path, PathBuf};
 /// the action of the button Save
 pub(crate) const KEY: char = '\u{e03e}';
 
+/// is this the key of a button that opens a question, a list or a window of files
+pub(crate) fn is_file_key(c: char) -> bool {
+    use crate::menus::{SAVE_FULL_KEY, STL_ALL_KEY};
+    matches!(c, '[' | ']' | '{' | '}' | 's' | '$' | '\u{e038}' | '\u{e0c4}' | '\u{e0ca}' | SAVE_FULL_KEY | STL_ALL_KEY)
+}
+
+/// such a key while a tool panel is open. true: the panel must not take it. Save as and Save part leave the panel
+/// open under their question; what reads a file or writes bodies closes it first, as its Cancel does (a preview is
+/// no part of a file)
+pub(crate) fn file_key(app: &mut App, c: char) -> bool {
+    if !is_file_key(c) {
+        return false;
+    }
+    if !matches!(c, ']' | '{' | crate::menus::SAVE_FULL_KEY) {
+        crate::panels::leave(app);
+    }
+    true
+}
+
+/// a list is open when a key comes. true: the key is used up by closing it (Esc; and any key of a list of files
+/// over a tool panel, so that Enter there does not accept the panel behind it)
+pub(crate) fn list_takes(app: &App, kind: &str, c: char) -> bool {
+    c == '\x1b' || !crate::panels::none_open(app) && matches!(kind, "open" | "insert" | "step_open" | "stl_open" | "stl_part")
+}
+
+/// the field of a name was left with nothing: what it says
+pub(crate) fn not_named(what: &str) -> String {
+    String::from(if matches!(what, "save" | "save_full" | "part" | "step") { "nothing saved (cancelled)" } else { "cancelled" })
+}
+
 /// said behind the answer when a file was there before
 pub(crate) const REPLACED: &str = "; replaced the file that was there";
 
@@ -146,6 +176,8 @@ impl App {
     pub(crate) fn save_by_key(&mut self) {
         if !self.swin.open || self.saving.kept.file.is_some() {
             self.save_project();
+        } else {
+            self.note = String::from("! nothing saved: the project has no file yet; close the settings window, then Save");
         }
         self.record("key Ctrl+S");
     }
@@ -228,6 +260,7 @@ impl App {
 
     fn asked_again(&mut self, what: &'static str, name: String) {
         self.saving.fresh = !name.is_empty();
+        self.notice.clear();
         let (thing, folder) = match what {
             "part" => ("active part (the lines of its history)", "parts"),
             "step" => ("STEP file", "exports"),
@@ -275,6 +308,19 @@ impl App {
         }
         self.saving.step = row;
         self.ask_name("step");
+    }
+
+    /// the field of a name when a button of the mouse goes down: it is taken out (the middle button puts it back and
+    /// confirms). A Save that is left so says that it saved nothing
+    pub(crate) fn name_left(&mut self, button: &str) -> Option<(&'static str, String)> {
+        let asking = self.asking.take();
+        if let Some((what @ ("save" | "save_full" | "part" | "step"), _)) = &asking {
+            if button != "middle" {
+                // (the click has words of its own for the status line: this stands in the middle of the view)
+                self.notice = String::from("nothing saved: the name was not confirmed with Enter");
+            }
+        }
+        asking
     }
 
     /// a typed name arrived
@@ -331,6 +377,10 @@ impl App {
 
     fn write_named(&mut self, what: &'static str, name: &str) {
         let files = self.files_of(what, name);
+        // (a full file and a STEP file hold bodies: not those of a panel that only shows what it would do)
+        if what == "step" || crate::fullfile::ends(&files[0].to_string_lossy(), &[".cdg"]) {
+            crate::panels::leave_bodies(self);
+        }
         if what == "step" {
             self.write_step(&files);
             self.say_short(&files[0]);
@@ -506,3 +556,6 @@ pub(crate) fn adopt_note(app: &mut App, note: &Path, text: &str) {
 #[cfg(test)]
 #[path = "saving_tests.rs"]
 mod tests;
+#[cfg(test)]
+#[path = "keys_of_files_tests.rs"]
+mod keys_tests;

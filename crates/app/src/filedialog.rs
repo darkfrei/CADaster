@@ -156,6 +156,9 @@ impl App {
         let ends = |list: &[&str]| list.iter().any(|e| name.to_lowercase().ends_with(e));
         match what {
             What::SaveProject => {
+                if ends(&[".cdg"]) {
+                    crate::panels::leave_bodies(self);
+                }
                 let there = crate::export_said::there(&path.to_string_lossy());
                 self.write_native("save", path);
                 if !self.note.starts_with('!') {

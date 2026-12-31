@@ -213,9 +213,18 @@ fn head(app: &App, sx: f64, sy: f64) -> Option<&'static str> {
     hit.map(|b| b.4).filter(|_| over(app, sx, sy))
 }
 
+/// does a button of the mouse that goes down here carry something out: OK of the panel, a line of an open list or menu
+pub(crate) fn acts_on_press(app: &App, sx: f64, sy: f64) -> bool {
+    head(app, sx, sy) == Some("ok") || app.popup.is_some() || app.menu.is_some()
+}
+
 /// a key. true: used
 pub(crate) fn key(app: &mut App, c: char) -> bool {
     app.pui.entry.refused = false;
+    // the buttons of files are for the program, whatever panel is open
+    if crate::saving::file_key(app, c) {
+        return false;
+    }
     let open = now(app);
     // the button of another panel
     if let Some(n) = PANELS.iter().copied().find(|p| (p.opens)(app, c)).filter(|n| open.is_none_or(|p| !p.is(n))) {

@@ -5,7 +5,7 @@ Russian version: [README.ru.md](README.ru.md).
 Two generators of toy bricks for a toy brick system of pitch 16 mm: plates, tiles and bricks. They differ in the
 underside, the side that grips the studs of the brick below.
 
-**Nothing here has been printed yet: print the gauge first.** Every size is a proposal, checked by geometry only.
+**Printed by the owner (told on 2026-12-31): all three flat parts (tiles) and the parts with studs; they work very well.** Not told yet: the tall bricks, and which form and which `overlap` he printed. On another printer and another plastic print the gauge first: every size was worked out by geometry.
 
 ## The two forms
 

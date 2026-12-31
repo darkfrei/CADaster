@@ -333,7 +333,7 @@ impl App {
             Some(b) if b.why.is_some() => self.note = format!("{}: {}", b.label, b.why.unwrap_or_default()),
             Some(b) => {
                 self.ribbon_pop = false;
-                self.key(b.key);
+                self.button_key(b.key);
             }
             None => {}
         }

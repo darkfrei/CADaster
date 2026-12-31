@@ -2,6 +2,31 @@
 
 All notable changes to CADaster, newest version first. Russian version: [CHANGELOG.ru.md](CHANGELOG.ru.md).
 
+## 0.0.141
+
+Two faults found by lessons. Turned makes what its preview shows, and Save as works with a tool panel open.
+
+### Fixed
+- **Pull > Turned with a region clicked in the window**: the preview was right, but Enter refused and OK made nothing. The
+  command left out the clicked region when it equalled the default one; then it took the drawn lines instead. The same rule
+  is repaired for the other pulls.
+- **Save as with a tool panel open saved nothing and said nothing**: the button was delivered as its key, and the panel took
+  it (Pull, and every form panel with a text field, Chain among them). Now Save as and Save part ask for the name with the
+  panel left open under the question; Open, Insert and the exports close the panel first.
+- **A lesson did not stop on a refused OK**: the player looked for a refusal only after a key or a mouse release, and OK acts
+  when the button goes down.
+- The panel Chain closes after OK, like Array, Hole and Fillet.
+- Leaving the field of a file name without Enter now says that nothing was saved.
+
+### Changed
+- The example of the toy bricks says what the owner printed: all three flat parts and the parts with studs, and they work
+  very well.
+
+### Not covered
+- With two outlines and nothing clicked yet, Turned shows no preview and Enter still refuses with "choose one with regions".
+- With the Pull panel open, buttons that are not for files (Undo, for example) still do nothing and say nothing.
+- Not checked in a real window, nor with the Windows file dialog.
+
 ## 0.0.140
 
 "Center", and a lesson that does not press what is already on. The owner: "write center correctly", "use a plain x, not the

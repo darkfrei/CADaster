@@ -372,6 +372,18 @@ impl Step {
         sorted_ids(&idx.iter().map(|&i| self.regions.ids.ids[i].clone()).collect::<Vec<_>>()).join(", ")
     }
 
+    /// are these regions together just the drawn outlines? Not so when an outline inside another one shares a
+    /// side with it (the two make ONE notched outline, the lines alone are two): a command has to name them then
+    fn lines_give(&self, idx: &[usize]) -> bool {
+        let areas = |v: Vec<Outline>| {
+            let mut a: Vec<String> = v.iter().map(|o| short(crate::model::area(o))).collect();
+            a.sort();
+            a
+        };
+        let of = self.regions.ids.arr.union(idx).iter().flat_map(|(o, h)| std::iter::once(o).chain(h).map(|w| outline_of(w)).collect::<Vec<_>>()).collect();
+        areas(of) == areas(self.plain_outlines())
+    }
+
     /// refuses a choice the tool cannot make, in plain words
     fn check_take(&self, take: &[[f64; 2]], first: bool, word: &str) -> Result<(), String> {
         let islands = self.region_islands(take)?;
@@ -499,7 +511,8 @@ impl Doc {
     }
 
     /// the choice made in the window, as words for the command: "" when there is none or it
-    /// is the same as the old rule; else `regions at x y ...`
+    /// is what a command without the word takes (the old rule, and the drawn lines give the same outlines);
+    /// else `regions at x y ...`
     pub fn region_words(&self) -> String {
         let s = self.step();
         if s.regions.chosen.is_none() && s.regions.take.is_none() {
@@ -511,7 +524,7 @@ impl Doc {
         let (mut a, mut b) = (self.taken_now(), s.default_regions());
         a.sort();
         b.sort();
-        if a == b {
+        if a == b && s.lines_give(&b) {
             return String::new();
         }
         format!(" regions {}", at_words(&a.iter().map(|&i| s.regions.ids.arr.regions[i].inside).collect::<Vec<_>>()))

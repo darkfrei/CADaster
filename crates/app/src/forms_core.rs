@@ -48,7 +48,7 @@ const SIDE: Kind = Pick(&[("as drawn", ""), ("turned over", "over on")]);
 
 pub(crate) static TOOLS: [FormTool; 30] = [
     FormTool {
-        id: crate::forms::chain_panel::TOOL, title: "Chain", icon: "model.pattern_ring", key: '\u{e0f2}', help: "array", addon: "", stays: true,
+        id: crate::forms::chain_panel::TOOL, title: "Chain", icon: "model.pattern_ring", key: '\u{e0f2}', help: "array", addon: "", stays: false,
         tip: "a chain of links along the lines and arcs of a sketch, hinge to hinge; first each link says its two hinge points (tab Hinges)",
         modes: &[
             FormMode { name: "Lay", line: "array", about: "click the link, then the line of the sketch. By turns: a second link; Adapter: the last one, for an odd count. Count empty: all that fit", fields: &[f("row", "First link", Row(false)), f("chain", "Line (sketch)", Path), f("near", "Near", Raw("")), f("other", "By turns", Spare), f("adapter", "Adapter", Spare), f("count", "Count", Num("")), f("start", "Start mm", Num("")), f("", "Walk", WALK), f("", "Links", SIDE)], go: Some(crate::forms::chain_panel::lay), ..PLAIN },

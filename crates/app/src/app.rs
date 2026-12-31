@@ -2474,7 +2474,7 @@ impl App {
                 return;
             }
             self.pick_in_view();
-            self.note = String::from("! revolve turns ONE outline: click it in the sketch, or tick it in the list of the panel");
+            self.note = String::from("revolve turns ONE outline: click it in the sketch, or tick it in the list of the panel");
             return;
         }
         self.mode = Mode::Model;
@@ -2860,7 +2860,7 @@ impl App {
         }
         self.middle = (button == "middle" && self.menu.is_none()).then_some((sx, sy));
         self.far = false;
-        let (naming, asking) = (self.naming.take(), self.asking.take());
+        let (naming, asking) = (self.naming.take(), self.name_left(button));
         if button == "middle" && (naming.is_some() || asking.is_some()) {
             (self.naming, self.asking) = (naming, asking);
             return;
@@ -3211,7 +3211,7 @@ impl App {
         if crate::ribbon::run_key(self, c) {
             return;
         }
-        if self.popup.take().is_some() && c == '\x1b' {
+        if self.popup.take().is_some_and(|p| crate::saving::list_takes(self, p.kind, c)) {
             return;
         }
         if let Some((what, typed)) = self.asking.take() {
@@ -3224,7 +3224,7 @@ impl App {
                     self.note = format!("name: {typed}_   (Enter saves, Esc cancels)");
                     self.asking = Some((what, typed));
                 }
-                '\n' | '\x1b' => self.note = String::from("cancelled"),
+                '\n' | '\x1b' => self.note = crate::saving::not_named(what),
                 _ => self.asking = Some((what, typed)),
             }
             return;

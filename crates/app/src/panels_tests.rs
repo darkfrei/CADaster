@@ -290,3 +290,45 @@ fn whatever_draws_the_header_of_a_panel_is_registered() {
     names.dedup();
     assert_eq!(names.len(), PANELS.len());
 }
+
+// (fix2) the button Save as with every tool panel open and at work: the typed name goes to the question, the file is written
+// and the panel under it got none of it. Before 0.0.141 a form with a text field took the button's key as a letter, and the
+// pull panel swallowed it: nothing was saved and nothing was said
+#[test]
+fn the_buttons_of_files_work_with_every_panel_open() {
+    let mut bad = vec![];
+    for (n, id) in ids().into_iter().enumerate() {
+        let s = (0..SCENES.len()).find(|s| {
+            let mut a = at(*s);
+            ui(&mut a, id);
+            shown(&a).is_some()
+        }).unwrap();
+        let open = || {
+            let mut a = at(s);
+            ui(&mut a, id);
+            work(&mut a);
+            a.popup = None;
+            a
+        };
+        let mut a = open();
+        let name = format!("fix2-{}-{n}", std::process::id());
+        let file = crate::places::named(&a.folder(), "projects").join(format!("{name}.cdf"));
+        a.button_key(']');
+        a.text(&name);
+        a.key('\n');
+        if !file.is_file() {
+            bad.push(format!("{id}: Save as wrote nothing: {}", a.note));
+        }
+        let _ = std::fs::remove_file(&file);
+        // the others ask (a name, a list) or say why not; none does nothing
+        for c in ['[', '{', '}', 's', crate::menus::SAVE_FULL_KEY] {
+            let mut a = open();
+            a.note.clear();
+            a.button_key(c);
+            if a.asking.is_none() && a.popup.is_none() && a.note.is_empty() {
+                bad.push(format!("{id}: the button {:?} did nothing and said nothing", c));
+            }
+        }
+    }
+    assert!(bad.is_empty(), "{bad:#?}");
+}

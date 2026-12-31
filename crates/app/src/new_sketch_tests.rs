@@ -166,6 +166,8 @@ fn by_a_point_and_a_direction() {
 #[test]
 fn through_three_points() {
     let mut a = app(BLOCK);
+    // (Fit fills 0.8 of the work area: this test clicks beside or round the body, so it asks for less)
+    a.script("set view.fit_fill 0.5; view fit").unwrap();
     way(&mut a, 3);
     for (k, p) in [[0.0, 0.0, 20.0], [50.0, 0.0, 20.0], [0.0, 40.0, 20.0]].into_iter().enumerate() {
         assert_eq!(a.project.recipe().len(), 2, "{k}: {}", a.note);
@@ -178,7 +180,7 @@ fn through_three_points() {
     assert!(through([0.0; 3], [1.0, 0.0, 0.0], [2.0, 0.0, 0.0]).is_err_and(|e| e.contains("one line")));
     assert!(through([0.0; 3], [0.0; 3], [2.0, 0.0, 0.0]).is_err_and(|e| e.contains("first one")));
     // typed, and the ends of a sketch line and the origin as points
-    let mut a = app("sketch xz; line from 10 0 to 30 25; key v");
+    let mut a = app("set view.fit_fill 0.5; sketch xz; line from 10 0 to 30 25; key v");
     a.mode = Mode::Model;
     way(&mut a, 3);
     click(&mut a, [10.0, 0.0, 0.0]);

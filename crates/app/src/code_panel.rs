@@ -50,28 +50,9 @@ pub(crate) fn shown(s: &str, most: usize) -> String {
 }
 
 impl App {
-    /// the middle of all bodies that are shown, and how far they reach from there. None: nothing is shown
-    pub(crate) fn shown_reach(&self) -> Option<([f64; 3], f64)> {
-        let (mut lo, mut hi) = ([f64::MAX; 3], [f64::MIN; 3]);
-        for i in (0..self.project.nodes.len()).filter(|&i| self.project.visible(i) && !self.project.is_sketch(i)) {
-            for q in self.part_of(i).iter().flat_map(|p| p.points.iter()) {
-                (0..3).for_each(|k| (lo[k], hi[k]) = (lo[k].min(q[k]), hi[k].max(q[k])));
-            }
-        }
-        (lo[0] <= hi[0]).then(|| ([0, 1, 2].map(|k| (lo[k] + hi[k]) / 2.0), (0..3).map(|k| (hi[k] - lo[k]).powi(2)).sum::<f64>().sqrt() / 2.0))
-    }
-
     /// all that is shown, in the room the panel leaves free
     pub(crate) fn code_look(&mut self) {
-        let Some((middle, reach)) = self.shown_reach() else { return };
-        let (w, h) = self.size;
-        let from = self.tree_w();
-        let right = self.code_box().map(|b| b.0).or_else(|| crate::panels::shown(self).then(|| crate::panels::corner(self).0));
-        let free = right.unwrap_or(w as f64) - from;
-        // (the reach is fitted into the smaller side of the window)
-        let part = self.set.n("view.fit_part_of_window") * (free / w.min(h) as f64).min(1.0);
-        self.view.fit(middle, reach, part, self.limits());
-        self.view.pan(from + free / 2.0 - w as f64 / 2.0 - self.view.shift[0], 0.0, w, h);
+        self.fit_shown();
     }
 
     /// where the panel lies; None: it is closed

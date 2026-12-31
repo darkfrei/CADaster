@@ -223,7 +223,8 @@ file:save { file = "got.cdf" }
 "#;
     std::fs::write(&path, lesson).unwrap();
     let mut a = App::new(Settings::defaults());
-    a.script("size 1600 1000; ribbon set direct").unwrap();
+    // (Fit fills 0.8 of the work area: this test clicks beside or round the body, so it asks for less)
+    a.script("size 1600 1000; ribbon set direct; set view.fit_fill 0.5").unwrap();
     crate::show::play_through(&mut a, &path, None).unwrap();
     let mut b = App::new(Settings::defaults());
     b.script(&format!("open file \"{}\"", dir.join("outputs/got.cdf").display())).unwrap();

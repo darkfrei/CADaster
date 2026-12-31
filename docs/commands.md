@@ -1364,6 +1364,11 @@ Lines of a `.cadaster-part` file that are new: `sketch origin .. x_axis .. y_axi
 Keys: a letter with Ctrl held does nothing but: Ctrl with the key of Undo (takes back), Ctrl+C, Ctrl+V; Ctrl+Y and Ctrl+Shift with the key
 of Undo say "there is no redo yet".
 
+## Changed in 0.0.149 (Fit fills the free view)
+
+- `view fit`, `view fit all`: the box of what is seen goes into the middle of the work area and fills `view.fit_fill` (0.8) of it in the tighter direction; in a sketch that is worked on: what is drawn in it.
+- New: `view area` (`view.area`, `view:area {}`) - a question: the work area in pixels and, after a Fit, share_width and share_height of the fitted box.
+
 ## Changed in 0.0.148 (exact surfaces of a mesh)
 
 - New: `mesh.surfaces [row <mesh> | file "<path>"] [scale <factor>] [within <mm>] [bend <deg>]` - a question: which planes, cylinders, cones, spheres and tori the triangles lie on; a mesh that is shown gets the colours. `mesh.surfaces off` takes them away and stops a search that still runs. In Lua: `mesh:surfaces { row = "Boat.1", within = 0.01 }`.

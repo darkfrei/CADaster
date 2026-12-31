@@ -1,4 +1,4 @@
-CADaster 0.0.148   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.149   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
@@ -39,6 +39,14 @@ I WANT TO ...                          -> READ
   write a project as code, parameters  -> New in 0.0.99 (CADaster Code)
   watch a lesson, record a video      -> New in 0.0.105 (a show)
   pictures of parts, an atlas          -> guides\pictures.md ; New in 0.0.96 (pictures)
+
+New in 0.0.149: Fit fills the free part of the window
+  Fit        Fit shows what you work on large: 8 tenths of the free part of the window, in its middle. Free is what
+             the tree, the ribbon, the two status lines, the hints and a panel at the right leave. In a sketch: what is
+             drawn in it. Otherwise: the active part (view fit all: all bodies shown). The view is not turned.
+             Fit does not look at what is selected. A panel opened AFTER Fit may cover part of the body: press Fit again.
+             Setting view.fit_fill (0.1 to 1). An empty sketch is shown smaller, with room to draw.
+  Asked      view area   says the free part in pixels and how much of it the last Fit's box fills.
 
 New in 0.0.148: which exact surfaces a mesh is made of (planes, cylinders, cones, spheres, rings)
   A printed model comes as triangles. The program can say which planes, cylinders, cones, spheres and tori (rings) these

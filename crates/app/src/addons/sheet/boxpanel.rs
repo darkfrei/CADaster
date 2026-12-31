@@ -357,7 +357,8 @@ mod tests {
     fn boxwrap_window_flow_gives_one_command() {
         let mut a = App::new(Settings::defaults());
         // a block turned in space: the faces are found by how it was made
-        a.script("size 1000 700; rect from 0 0 to 2000 400; extrude height 250; turn row Part.1 axis x angle 30; turn row Part.1 axis z angle 20").unwrap();
+        // (Fit fills 0.8 of the work area: this test clicks beside or round the body, so it asks for less)
+        a.script("size 1000 700; set view.fit_fill 0.5; rect from 0 0 to 2000 400; extrude height 250; turn row Part.1 axis x angle 30; turn row Part.1 axis z angle 20").unwrap();
         // seen from slantwise above, so that three faces show
         a.view.turn = crate::project::mul(&crate::project::around(0, -60.0), &crate::project::around(2, -30.0));
         a.key('x');

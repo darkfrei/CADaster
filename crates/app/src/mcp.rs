@@ -819,7 +819,10 @@ pub fn call(app: &mut App, name: &str, args: &J) -> Reply {
                 "front" => app.key('f'),
                 _ => {}
             }
+            // (the picture shows the whole active part, also while a sketch is the open one: `view fit` there would show the sketch)
+            let mode = app.mode;
             if args.get("fit") != Some(&J::Bool(false)) {
+                app.mode = crate::app::Mode::Model;
                 app.key('x');
             }
             // a picture of a fixed, moderate size, whatever the window is
@@ -828,6 +831,7 @@ pub fn call(app: &mut App, name: &str, args: &J) -> Reply {
             if args.get("fit") != Some(&J::Bool(false)) {
                 app.key('x');
             }
+            app.mode = mode;
             app.screen_now(&app.view, app.size);
             let c = app.frame();
             app.size = size;

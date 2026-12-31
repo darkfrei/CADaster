@@ -88,5 +88,8 @@ fn store(app: &mut App, key: &str, start: &str, value: &str) -> Result<String, S
         app.project.fillet_tolerance = app.set.fillet_tolerance();
     }
     let late = ["window.", "gpu.", "mcp."].iter().any(|p| key.starts_with(p)) || ["model.default_height_mm", "model.up_axis", "sketch.show_grid", "sketch.snap"].contains(&key);
+    if key == "view.fit_part_of_window" {
+        return Ok(String::from("Fit of what is drawn does not read it any more: view.fit_fill took its place; only an empty sketch plane is still shown by it"));
+    }
     Ok(String::from(if late { "taken at the next start" } else { "" }))
 }

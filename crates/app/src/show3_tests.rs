@@ -98,7 +98,8 @@ fn a_step_that_does_not_do_what_it_says_stops_the_lesson() {
         ("ui:expect_refusal()\nui:wait(0.1)\nui:press(\"View | Viewing | Fit\")", "a refusal was wanted here"),
         ("ui:expect_refusal(function() end)", "it takes nothing"),
     ] {
-        let got = played(&dir, &format!("{BLOCK}{step}"), 1920, 1080);
+        // (Fit fills 0.8 of the work area: this test clicks beside or round the body, so it asks for less)
+        let got = played(&dir, &format!("setting:set {{ name = \"view.fit_fill\", value = 0.5 }}\n{BLOCK}{step}"), 1920, 1080);
         match want {
             "" => continue,
             _ => assert!(got.as_ref().is_err_and(|e| e.contains("the lesson stopped at step") && e.contains(want)), "{step}: {got:?}"),

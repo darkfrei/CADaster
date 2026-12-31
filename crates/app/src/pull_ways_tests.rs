@@ -218,7 +218,8 @@ fn the_shift_is_typed_dragged_and_taken_from_a_face() {
     assert_eq!(a.sketch_frame().o, [0.0; 3]);
 
     // a click on a flat face while the field is the marked one
-    let mut a = app("ui sketch.xy; rect from 0 0 to 40 30; extrude height 18; ui sketch.xy; rect from 60 0 to 80 20; view corner; view fit; key e; key 4; key tab");
+    // (`view fit` in an open sketch shows that sketch: the click is on the body, so all bodies are asked for)
+    let mut a = app("ui sketch.xy; rect from 0 0 to 40 30; extrude height 18; ui sketch.xy; rect from 60 0 to 80 20; view corner; view fit all; key e; key 4; key tab");
     field(&mut a, "shift");
     let q = a.view.at(&[20.0, 15.0, 18.0], a.size.0, a.size.1);
     a.script(&format!("click {} {}", q[0], q[1])).unwrap();

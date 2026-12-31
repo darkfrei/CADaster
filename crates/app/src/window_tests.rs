@@ -471,6 +471,8 @@ fn a_cut_right_through_from_the_panel_extrude() {
     // typed: exactly as deep as the plate, then deeper than it
     for depth in ["8", "20"] {
         let mut a = plate();
+        // (Fit fills 0.8 of the work area: this test clicks beside or round the body, so it asks for less)
+        go(&mut a, "set view.fit_fill 0.5; view fit");
         click(&mut a, [40.0, 25.0, 8.0]);
         let q = seen(&a, [40.0, 25.0, 8.0]);
         go(&mut a, &format!("rclick {} {}", q[0], q[1]));
@@ -1039,6 +1041,8 @@ fn a_sketch_on_the_side_of_a_block_cuts_and_adds() {
 #[test]
 fn model_1_a_plate_with_holes_and_fillets() {
     let mut a = app();
+    // (Fit fills 0.8 of the work area: this test clicks beside or round the body, so it asks for less)
+    go(&mut a, "set view.fit_fill 0.5");
     button(&mut a, "Sketch", "XY");
     button(&mut a, "Sketch", "Rectangle");
     at(&mut a, 0.0, 0.0);

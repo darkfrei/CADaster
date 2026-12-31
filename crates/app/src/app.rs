@@ -232,6 +232,7 @@ pub struct App {
     /// the view was fitted to the window once (an empty project is fitted when the window
     /// first gets its size)
     pub(crate) fitted: bool,
+    pub(crate) fitting: crate::fit::State,
     /// a list to choose from is open (files, materials, thicknesses, where a new sketch goes)
     pub(crate) popup: Option<Popup>,
     /// the lines of the corner menu of a ribbon button that is open (the list "ribbon_menu")
@@ -395,6 +396,7 @@ impl App {
             tree_scroll: (0.0, 0.0),
             tree_open: Default::default(),
             fitted: false,
+            fitting: Default::default(),
             popup: None,
             ribbon_menu: vec![],
             show: None,
@@ -707,27 +709,13 @@ impl App {
     /// the window has this size now
     pub fn sized(&mut self, w: usize, h: usize) {
         let (tree, bar) = (self.tree_w(), self.bar_h());
+        // (in a real window a view that Fit made and nobody moved is fitted again when the window gets another size)
+        let again = self.theatre.window && self.fit_stands() && self.size != (w, h);
         self.size = (w, h);
         self.keep_view(bar, tree);
-        if !self.fitted {
+        if !self.fitted || again {
             self.fit();
         }
-    }
-
-    pub(crate) fn fit(&mut self) {
-        self.fitted = true;
-        let (middle, reach) = match &self.part_doc().part {
-            Some(p) => self.step_reach().unwrap_or((p.middle, p.reach)),
-            None if self.mesh_reach().is_some() && self.sketch_doc().nothing_drawn() => self.mesh_reach().unwrap_or(([0.0; 3], 1.0)),
-            None => {
-                // no body yet: the shown piece of the sketch plane fills the window
-                let [below, above, margin, part] = self.plane_numbers();
-                let b = self.sketch_doc().plane_box(below, above, margin, part);
-                let f = self.sketch_frame();
-                (f.at((b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0, 0.0), (b[2] - b[0]).hypot(b[3] - b[1]) / 2.0)
-            }
-        };
-        self.view.fit(middle, reach, self.set.n("view.fit_part_of_window"), self.limits());
     }
 
     pub(crate) fn plane_half(&self) -> f64 {

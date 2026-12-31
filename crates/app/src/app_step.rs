@@ -111,9 +111,9 @@ impl App {
         self.note = note;
     }
 
-    /// the middle and the reach of the STEP file the active part came from: everything that is
+    /// the points of the STEP file the active part came from: everything that is
     /// shown under the topmost assembly above it; None: the active part was not read
-    pub(super) fn step_reach(&self) -> Option<([f64; 3], f64)> {
+    pub(crate) fn step_points(&self) -> Option<Vec<[f64; 3]>> {
         self.part_doc().read.as_ref()?;
         let mut top = self.project.part;
         while let Some(p) = self.project.nodes[top].parent {
@@ -128,17 +128,9 @@ impl App {
                 None => return false,
             }
         };
-        let (mut lo, mut hi) = ([f64::MAX; 3], [f64::MIN; 3]);
-        for i in (0..self.project.nodes.len()).filter(|i| *i == self.project.part || (inside(*i) && self.project.visible(*i))) {
-            for p in self.part_of(i).map_or(&[][..], |p| &p.points) {
-                for k in 0..3 {
-                    lo[k] = lo[k].min(p[k]);
-                    hi[k] = hi[k].max(p[k]);
-                }
-            }
-        }
-        let half = [0, 1, 2].map(|k| (hi[k] - lo[k]) / 2.0);
-        (lo[0] <= hi[0]).then(|| ([0, 1, 2].map(|k| lo[k] + half[k]), half.iter().map(|h| h * h).sum::<f64>().sqrt()))
+        let shown = (0..self.project.nodes.len()).filter(|i| *i == self.project.part || (inside(*i) && self.project.visible(*i)));
+        let points: Vec<[f64; 3]> = shown.filter_map(|i| self.part_of(i)).flat_map(|p| p.points.iter().copied()).collect();
+        (!points.is_empty()).then_some(points)
     }
 
     /// what lies under the mouse when it is a part that was read: the face or edge with its number

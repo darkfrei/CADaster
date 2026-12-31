@@ -187,6 +187,15 @@ impl App {
                 let long = [behind(said, "length "), behind(said, "around "), behind(said, "line ")].into_iter().find_map(|v| v.first().copied());
                 Some(Answer::Named(long.map(|l| ("length", Answer::Num(l))).into_iter().chain([("text", Answer::Text(said.to_string()))]).collect()))
             }
+            ("view", "area") => {
+                let four = |b: [f64; 4]| list(&[b[0], b[1], b[2] - b[0], b[3] - b[1]]);
+                let a = self.work_area();
+                let mut v = vec![("x", Answer::Num(a[0])), ("y", Answer::Num(a[1])), ("width", Answer::Num(a[2] - a[0])), ("height", Answer::Num(a[3] - a[1]))];
+                if let (Some(b), Some(s)) = (self.fit_box(), self.fit_shares()) {
+                    v.extend([("box", four(b)), ("share_width", Answer::Num(s[0])), ("share_height", Answer::Num(s[1]))]);
+                }
+                Some(Answer::Named(v))
+            }
             ("body", "edges") => Some(Answer::List(said.lines().filter_map(edge).collect())),
             _ => None,
         }

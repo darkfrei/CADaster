@@ -313,9 +313,7 @@ impl App {
             self.view.middle = f.o;
             return;
         }
-        let [below, above, margin, part] = self.plane_numbers();
-        let b = self.sketch_doc().plane_box(below, above, margin, part);
-        self.view.fit(f.at((b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0, 0.0), (b[2] - b[0]).hypot(b[3] - b[1]) / 2.0, self.set.n("view.fit_part_of_window"), self.limits());
+        self.fit_plane(f);
     }
 
     /// a click filled the field `k` of the panel: was it the last pick of the way, the sketch is made

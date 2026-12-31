@@ -142,6 +142,7 @@ table! {
         tree_least = 80.0, "px", 40 .. 240, "the narrowest the tree can be dragged";
         command_line = 22.0, "px", 18 .. 60, "the height of the command line";
         hints = 46.0, "px", 44 .. 100, "the height of the strip with the hints under the view";
+        status_lines = 66.0, "px", 0 .. 200, "the room of the status lines over the view; Fit keeps it free";
         command_kept = 200, "count", 1 .. 100000, "how many typed commands are kept for the arrow keys";
         command_longest = 2000, "count", 80 .. 100000, "the most letters a typed command takes";
         settings_pages = 170.0, "px", 120 .. 400, "the width of the list of pages of the settings window";

@@ -345,24 +345,9 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
         if sketch {
             self.parallel_base_paint(c);
         }
-        if !sketch || !self.shows(crate::mends::SHOW_SIZES) {
-            return;
-        }
         let tone = |set: bool| if set { self.col("size_set") } else { self.col("text_dim") };
-        for i in self.sketch_doc().lines_there() {
-            let (a, b) = self.sketch_doc().line(i);
-            if self.sketch_doc().curve_kind(i).is_some() || self.hidden_aux(Sel::Line(i)) {
-                continue;
-            }
-            let size = self.sketch_doc().arc_radius(i).map_or_else(|| short(dist(a, b)), |r| format!("R{}", short(r)));
-            self.label(c, self.sketch_doc().line_middle(i), &size, if self.is_selected(Sel::Size(i)) { self.col("selected") } else { tone(self.sketch_doc().line_sized(i)) });
-        }
-        for i in self.sketch_doc().circles_there() {
-            if self.hidden_aux(Sel::Circle(i)) {
-                continue;
-            }
-            let (o, r) = self.sketch_doc().circle(i);
-            self.label(c, o, &format!("D{}", short(r * 2.0)), if self.is_selected(Sel::Dia(i)) { self.col("selected") } else { tone(self.sketch_doc().circle_sized(i)) });
+        for (what, at, text, set) in self.size_labels() {
+            self.label(c, at, &text, if self.is_selected(what) { self.col("selected") } else { tone(set) });
         }
     }
 

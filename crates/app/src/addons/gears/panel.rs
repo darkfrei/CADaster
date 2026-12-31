@@ -127,9 +127,8 @@ pub(crate) fn open(app: &mut App, row: Option<usize>) {
     refresh(app);
     // nothing is there yet: the new gear fills the window
     let empty = !app.project.nodes.iter().any(|n| matches!(&n.kind, Kind::Part(d) if d.part.is_some()));
-    if let Some((m, r)) = app.gearing().and_then(|o| o.picture.first()).filter(|_| empty).map(|p| (p.middle, p.reach)) {
-        let limits = (app.set.n("view.zoom_min"), app.set.n("view.zoom_max"));
-        app.view.fit(m, r, app.set.n("view.fit_part_of_window"), limits);
+    if let Some(points) = app.gearing().and_then(|o| o.picture.first()).filter(|_| empty).map(|p| p.points.clone()) {
+        app.fit_to(points.into_iter().map(|p| (p, 0.0, 0.0)).collect());
     }
 }
 

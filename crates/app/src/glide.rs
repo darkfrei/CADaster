@@ -60,6 +60,11 @@ pub(crate) fn runs(app: &App) -> bool {
     app.glide.run.as_ref().is_some_and(|r| same(&app.view, &r.shown))
 }
 
+/// the view as it will be: the goal of one that is on its way
+pub(crate) fn goal(app: &App) -> &crate::view::View {
+    app.glide.run.as_ref().filter(|r| same(&app.view, &r.shown)).map_or(&app.view, |r| &r.goal)
+}
+
 /// the view is at its goal at once. true: it was on its way, a new picture is needed
 pub(crate) fn finish(app: &mut App) -> bool {
     match app.glide.run.take() {

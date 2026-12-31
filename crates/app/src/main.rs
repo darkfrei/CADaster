@@ -251,6 +251,9 @@ mod clipboard;
 mod window_words;
 mod show;
 mod finder;
+mod fit;
+#[cfg(test)]
+mod fit_tests;
 
 use app::App;
 use std::num::NonZeroU32;

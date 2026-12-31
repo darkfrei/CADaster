@@ -2,6 +2,22 @@
 
 All notable changes to CADaster, newest version first. Russian version: [CHANGELOG.ru.md](CHANGELOG.ru.md).
 
+## 0.0.149 (2026-12-31)
+
+Fit shows the work large: what is drawn in a sketch, or the part, fills 8 tenths of the free part of the window.
+
+### Changed
+- **Fit fills the free view**: Fit (the button, the key, `view fit`, `view fit all`, after a file is opened) puts what is to
+  be seen into the middle of the work area: the window without the tree, the ribbon, the status lines, the hints and a panel
+  at the right. It fills 0.8 of it in the tighter direction (setting `view.fit_fill`, 0.1 to 1). The view is not turned.
+  Before, a sketch took about a fifth of the width. Lessons and click scripts that count pixels after Fit see another zoom.
+- **In a sketch Fit shows what is drawn in it**, not the frame of its plane and not the body beside it. An empty sketch is
+  shown as before, with room to draw.
+- A view that Fit made and nobody moved is fitted again when the window gets another size.
+
+### Added
+- `view area`: the work area in pixels and how much of its width and height the last Fit fills.
+
 ## 0.0.148 (2026-12-31)
 
 The program says which exact surfaces a mesh is made of: planes, cylinders, cones, spheres and rings, each with its numbers.

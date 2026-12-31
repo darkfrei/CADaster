@@ -25,6 +25,7 @@ pub(crate) fn interface_command(app: &mut App, cmd: &str) -> Option<bool> {
         "macro" => Some(run_macro(app, rest.trim(), 0)),
         "ribbon" => Some(crate::ribbon_sets::command(app, rest.trim())),
         "view" => Some(app.view_command(rest.trim())),
+        "view.area" => Some(app.view_command("area")),
         // param reset [name]: the values of the code count again (params_form.rs)
         "param" if rest.split_whitespace().next() == Some("reset") => Some(app.param_reset(rest.trim().trim_start_matches("reset"))),
         // the project as a file of its own, and back (fullfile.rs)

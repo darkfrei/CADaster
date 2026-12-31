@@ -457,7 +457,7 @@ impl App {
             lines.iter().for_each(|w| self.chain(c, w, color, true));
             circles.iter().for_each(|(o, r)| self.chain(c, &self.ring(*o, *r), color, true));
             for (p, d) in pieces.helpers.iter().filter_map(|&n| self.sketch_doc().helper(n)) {
-                self.dash_chain(c, &self.helper_run(&([p[0] + by[0], p[1] + by[1]], d)), color, false, true);
+                self.dash_chain(c, &self.ghost_run(&([p[0] + by[0], p[1] + by[1]], d)), color, false, true);
             }
             if self.carry.is_some() {
                 let said = format!("{} {}  {word}", short(by[0]), short(by[1]));

@@ -1,4 +1,4 @@
-CADaster 0.0.152   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.153   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
@@ -39,6 +39,12 @@ I WANT TO ...                          -> READ
   write a project as code, parameters  -> New in 0.0.99 (CADaster Code)
   watch a lesson, record a video      -> New in 0.0.105 (a show)
   pictures of parts, an atlas          -> guides\pictures.md ; New in 0.0.96 (pictures)
+
+New in 0.0.153: the ground of the view is a gradient; helper lines end at the frame of the sketch
+- The view: the ground is darker towards the bottom. Its colours: Settings > Look (or `set colors.ground_top #rrggbb`); one plain
+  colour: `set look.ground_gradient off`.
+- Sketch: the thin frame shows where the sketch is. Helper lines are drawn up to it and no further; you can still click and snap
+  on them outside it, and draw there: the frame grows with what you draw.
 
 New in 0.0.152: the assistant sees the window and reads the log; lessons play with any mouse settings
 MCP: the window of the person

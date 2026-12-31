@@ -80,6 +80,7 @@ mod lean_tests;
 #[cfg(test)]
 mod lean_on_tests;
 mod backdrop;
+mod sketch_border;
 mod behind;
 mod building;
 mod home_copy;

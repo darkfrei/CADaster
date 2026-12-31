@@ -628,6 +628,10 @@ impl App {
         let big = size * 2;
         let mut look = self.look_for_sheet();
         look.gradient = None;
+        // (the preview keeps its one colour: the ground of the view is for the window)
+        if self.set.s("view.background") == "theme" {
+            look.back = self.col("background");
+        }
         let mut c = crate::view::Canvas::new(big, big, look);
         self.screen_now(&view, (big, big));
         for i in shown {

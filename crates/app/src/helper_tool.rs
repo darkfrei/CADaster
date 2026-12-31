@@ -280,7 +280,7 @@ impl App {
         c.rect(q[0] - 3.0, q[1] - 3.0, 6.0, 6.0, self.col("preview"));
         if let Some((by, word)) = by {
             let new = turned(l, by, at);
-            self.dash_chain(c, &self.helper_run(&new), self.col("preview"), false, true);
+            self.dash_chain(c, &self.ghost_run(&new), self.col("preview"), false, true);
             let said = format!("{} deg, turned by {}  {word}", short(degrees_of(new.1)), short(by));
             c.text(self.mouse.0 as isize + 14, self.mouse.1 as isize - 24, said.trim_end(), self.col("hover_edge"));
         }

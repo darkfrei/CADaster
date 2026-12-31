@@ -5,7 +5,7 @@
 // is never touched. Text must stay readable: after the tint a pair (text, its background) that
 // falls under a contrast ratio of 4.5 gets its lightness moved until it reaches it.
 //
-// DERIVED by hue and strength (TINTED): colors.background (the start of view.background),
+// DERIVED by hue and strength (TINTED): colors.background (the start of view.background), ground_top, ground_middle, ground_bottom,
 //   panel, tab_strip, button, text, text_dim, text_hidden, text_box, icon, grid, ribbon, captions,
 //   tree, strip, frame, chosen.
 // DERIVED by the accent (only when view.accent is not its starting value): colors.active_mark
@@ -23,9 +23,10 @@ pub const ACCENT0: u32 = 0xffb020;
 /// the saturation a colour has at strength 100 (at least; a colour that was more saturated keeps its own)
 const SAT_MAX: f64 = 0.55;
 
-pub const TINTED: [&str; 16] = [
+pub const TINTED: [&str; 19] = [
     "colors.background", "colors.panel", "colors.tab_strip", "colors.button", "colors.text", "colors.text_dim", "colors.text_hidden", "colors.text_box", "colors.icon", "colors.grid",
     "colors.ribbon", "colors.captions", "colors.tree", "colors.strip", "colors.frame", "colors.chosen",
+    "colors.ground_top", "colors.ground_middle", "colors.ground_bottom",
 ];
 pub const ACCENTED: [&str; 4] = ["colors.active_mark", "colors.highlight", "colors.hover_face", "colors.draft"];
 

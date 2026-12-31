@@ -43,6 +43,11 @@ pub fn check(key: &str, typed: &str) -> Option<Result<String, String>> {
         "view.tint_strength" => number(key, typed, 0.0, 100.0),
         "view.background_middle" => number(key, typed, 0.0, 100.0),
         "view.background_angle" => number(key, typed, 0.0, 360.0),
+        "look.ground_gradient" => match typed.trim() {
+            v @ ("on" | "off") => Ok(v.to_string()),
+            _ => Err(String::from("look.ground_gradient: on or off")),
+        },
+        "look.ground_middle_at" => number(key, typed, 0.0, 1.0),
         "view.lines" => match typed.trim() {
             t if t.eq_ignore_ascii_case("theme") => Ok(String::from("theme")),
             t => parse_hex(t).map(hex).ok_or_else(|| format!("view.lines: theme, or a color like #000000, not \"{t}\"")),
@@ -274,12 +279,21 @@ mod tests {
         let b = a.set.backdrop();
         assert_eq!((b.colors.len(), b.angle, b.middle), (3, 90.0, 0.3));
         a.script("set view.background theme").unwrap();
+        assert_eq!(a.set.backdrop().colors.len(), 3);
+        a.script("set look.ground_gradient off").unwrap();
         assert_eq!(a.set.backdrop().colors, vec![0x0e1118]);
+        assert!(a.script("set look.ground_gradient maybe").is_err());
+        assert!(a.script("set look.ground_middle_at 2").is_err());
     }
 
     #[test]
     fn the_background_follows_the_theme_until_it_is_set() {
         let mut s = Settings::defaults();
+        assert_eq!(s.backdrop().colors, vec![0x1e293b, 0x13222c, 0x0b1117]);
+        s.put_quiet("view.theme", "light");
+        assert_eq!(s.backdrop().colors, vec![0xe1e8f2, 0xf4f6f9, 0xe3e7ed]);
+        s.put_quiet("view.theme", "dark");
+        s.put_quiet("look.ground_gradient", "off");
         assert_eq!(s.backdrop().single(), Some(0x0e1118));
         s.put_quiet("view.theme", "light");
         assert_eq!(s.backdrop().single(), Some(0xe9edf2));

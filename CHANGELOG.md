@@ -2,6 +2,19 @@
 
 All notable changes to CADaster, newest version first. Russian version: [CHANGELOG.ru.md](CHANGELOG.ru.md).
 
+## 0.0.153 (2026-12-31)
+
+The ground of the view runs from dark slate blue to nearly black, and helper lines end at the frame of the sketch.
+
+### Changed
+- **The ground of the 3D view is a vertical gradient**: `colors.ground_top` #1e293b, `colors.ground_middle` #13222c,
+  `colors.ground_bottom` #0b1117 (the light theme has three light ones); the middle at half the height
+  (`look.ground_middle_at`). `look.ground_gradient off`: one colour, `colors.background`, as before. Pictures written by
+  `picture` keep their white ground. If you had set `colors.background` yourself, you see the gradient until you switch it off.
+- **Helper lines and the dashed axes of a sketch are drawn only inside the frame of the sketch.** They are still endless:
+  clicks, snapping, crossings and drawing outside the frame work as before. The frame is the drawing plus the margin; a
+  level or upright helper line stretches it, a line at an angle is only cut. The frame does not get smaller while a tool is in use.
+
 ## 0.0.152 (2026-12-31)
 
 An assistant connected by MCP now sees the window, plays a lesson, presses a key and reads the log. And a lesson plays

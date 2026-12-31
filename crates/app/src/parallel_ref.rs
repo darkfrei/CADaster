@@ -106,6 +106,11 @@ impl App {
     fn line_lit(&self, c: &mut Canvas, l: HelperLine, color: u32) {
         match self.drawn_as(l).filter(|_| self.way.edge.is_none()) {
             Some(i) => self.chain(c, &self.sketch_doc().line_points(i), color, true),
+            // (an edge of a body may lie outside the frame of the sketch: it is lit as far as the window goes)
+            None if self.way.edge.is_some() => {
+                let far = 2.0 * (self.size.0 + self.size.1) as f64 / self.view.scale(self.size.0, self.size.1).max(num!(guard.division.window));
+                self.dash_chain(c, &[-far, far].map(|t| [l.0[0] + l.1[0] * t, l.0[1] + l.1[1] * t]), color, false, true)
+            }
             None => self.dash_chain(c, &self.helper_run(&l), color, false, true),
         }
     }

@@ -246,7 +246,12 @@ const DEFAULTS: &[(&str, &str, &str)] = &[
     ("view.background", "theme", "the background of the 3D view: theme (the color of the theme), one color #1c2028, two colors #101418 #2a3340 (top to bottom) or three (top, middle, bottom)"),
     ("view.background_middle", "50", "percent from the top where the middle color of three sits"),
     ("view.background_angle", "0", "direction of the gradient in degrees: 0 top to bottom, 90 left to right"),
-    ("colors.background", "#0e1118", ""),
+    ("colors.background", "#0e1118", "the ground of the 3D view when it is one color (look.ground_gradient off)"),
+    ("colors.ground_top", "#1e293b", "the ground of the 3D view at its top, below the ribbon (look.ground_gradient on)"),
+    ("colors.ground_middle", "#13222c", "... at look.ground_middle_at, where the plane of a new sketch lies"),
+    ("colors.ground_bottom", "#0b1117", "... at its bottom, above the status lines"),
+    ("look.ground_gradient", "on", "on: the ground of the 3D view runs through colors.ground_top, ground_middle and ground_bottom; off: the one color colors.background. A background set by view.background wins over both"),
+    ("look.ground_middle_at", "0.5", "the place of the middle color, 0 (top of the view) to 1 (bottom)"),
     ("colors.panel", "#2d313c", "the ground of panels, menus, lists and windows"),
     ("colors.tab_strip", "#252932", "the strip the tabs stand in"),
     ("colors.button", "#3a414f", "a button; how it stands out: numbers.gui.look.*"),
@@ -445,6 +450,9 @@ pub(crate) fn renamed(key: &str) -> &str {
 /// the colors of the light theme
 const LIGHT: &[(&str, &str)] = &[
     ("colors.background", "#e9edf2"),
+    ("colors.ground_top", "#e1e8f2"),
+    ("colors.ground_middle", "#f4f6f9"),
+    ("colors.ground_bottom", "#e3e7ed"),
     ("colors.panel", "#eceff3"),
     ("colors.tab_strip", "#d3d9e1"),
     ("colors.button", "#e3e8ee"),
@@ -942,11 +950,14 @@ fn write_file(dir: &std::path::Path, name: &str, text: String) -> std::io::Resul
 
     /// the background of the 3D view: the setting, or the color of the theme
     pub fn backdrop(&self) -> crate::backdrop::Backdrop {
-        let colors = match crate::backdrop::parse(self.s("view.background")) {
-            Ok(Some(c)) => c,
-            _ => vec![self.color("colors.background")],
-        };
-        crate::backdrop::Backdrop { colors, middle: self.n("view.background_middle").clamp(0.0, 100.0) / 100.0, angle: self.n("view.background_angle").rem_euclid(360.0) }
+        let set = crate::backdrop::parse(self.s("view.background")).ok().flatten();
+        // the ground of the theme: a gradient through three colors (its rows: App::ground)
+        if set.is_none() && self.s("look.ground_gradient") != "off" {
+            let colors = ["top", "middle", "bottom"].map(|n| self.color(&format!("colors.ground_{n}"))).to_vec();
+            return crate::backdrop::Backdrop { colors, middle: self.n("look.ground_middle_at").clamp(0.0, 1.0), angle: 0.0, rows: Some([0.0; 2]) };
+        }
+        let colors = set.unwrap_or_else(|| vec![self.color("colors.background")]);
+        crate::backdrop::Backdrop { colors, middle: self.n("view.background_middle").clamp(0.0, 100.0) / 100.0, angle: self.n("view.background_angle").rem_euclid(360.0), rows: None }
     }
 
     pub fn part_color(&self, n: usize) -> u32 {

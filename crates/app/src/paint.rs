@@ -87,7 +87,7 @@ impl App {
 
     fn look(&self) -> Look {
         let n = |k: &str| self.set.n(k);
-        let back = self.set.backdrop();
+        let back = self.ground();
         Look {
             back: back.first(),
             gradient: (back.single().is_none()).then_some(back),
@@ -351,12 +351,6 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
         }
     }
 
-    // a helper line as two points: it runs out of the window at every zoom
-    pub(crate) fn helper_run(&self, (p, d): &([f64; 2], [f64; 2])) -> [[f64; 2]; 2] {
-        let far = (self.plane_half() * 3.0).max(2.0 * (self.size.0 + self.size.1) as f64 / self.view.scale(self.size.0, self.size.1).max(num!(guard.division.window)));
-        [[p[0] - d[0] * far, p[1] - d[1] * far], [p[0] + d[0] * far, p[1] + d[1] * far]]
-    }
-
     // the shape that is being drawn, up to the mouse
     fn preview(&self, c: &mut Canvas) {
         if self.mode != Mode::Sketch || matches!(self.tool, Tool::Select | Tool::Mirror | Tool::Round) {
@@ -414,9 +408,8 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
         // (a typed angle shows when it is confirmed)
         let degrees = crate::typed_entry::number(&self.typed).filter(|_| self.acts_each_key()).unwrap_or(0.0);
         if let Some(d) = self.helper_direction(degrees) {
-            let far = self.plane_half() * 3.0;
             let p = self.pending.first().copied().unwrap_or(m);
-            self.chain(c, &[[p[0] - d[0] * far, p[1] - d[1] * far], [p[0] + d[0] * far, p[1] + d[1] * far]], pre, false);
+            self.chain(c, &self.ghost_run(&(p, d)), pre, false);
             // (the distance of a parallel, typed or as the mouse stands)
             return self.draw_paint(c, m, [self.mouse.0, self.mouse.1, 0.0]);
         }
@@ -1245,7 +1238,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
         match open {
             Some(i) if self.project.visible(i) && self.open_sketch_seen() => {
                 let d = self.sketch_doc();
-                self.plane(&mut c, &self.sketch_frame(), d.plane_box(below, above, margin, part), &format!("{} on {}", d.name, d.plane_name()), true)
+                self.plane(&mut c, &self.sketch_frame(), self.shown_border(), &format!("{} on {}", d.name, d.plane_name()), true)
             }
             None if sketch => self.plane(&mut c, &crate::model::WORLD, [-below, -below, above, above], "XY", true),
             _ => {}

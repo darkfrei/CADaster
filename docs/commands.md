@@ -1364,6 +1364,10 @@ Lines of a `.cadaster-part` file that are new: `sketch origin .. x_axis .. y_axi
 Keys: a letter with Ctrl held does nothing but: Ctrl with the key of Undo (takes back), Ctrl+C, Ctrl+V; Ctrl+Y and Ctrl+Shift with the key
 of Undo say "there is no redo yet".
 
+## Changed in 0.0.153 (gradient ground; helper lines end at the frame)
+
+- No command changed. New settings: `colors.ground_top`, `colors.ground_middle`, `colors.ground_bottom`, `look.ground_gradient on|off`, `look.ground_middle_at 0..1`.
+
 ## Changed in 0.0.152 (MCP sees the window; the log of a lesson)
 
 | command | what it does |

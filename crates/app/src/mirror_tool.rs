@@ -206,7 +206,7 @@ impl App {
             let color = self.col("preview");
             lines.iter().for_each(|w| self.chain(c, w, color, true));
             circles.iter().for_each(|(o, r)| self.chain(c, &self.ring(*o, *r), color, true));
-            helpers.iter().for_each(|l| self.dash_chain(c, &self.helper_run(l), color, false, true));
+            helpers.iter().for_each(|l| self.dash_chain(c, &self.ghost_run(l), color, false, true));
         }
         self.window_box(c, (x, y, panels::WIDE - 2.0, tall - 2.0), 23.0);
         c.letters_bold(x as isize + 10, y as isize + 4, "Mirror", self.col("text"));

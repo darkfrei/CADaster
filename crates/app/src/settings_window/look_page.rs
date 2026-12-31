@@ -20,8 +20,11 @@ enum Field {
     Color(usize),
     Middle,
     Angle,
+    Ground(usize),
     PresetName,
 }
+
+const GROUND: [&str; 3] = ["colors.ground_top", "colors.ground_middle", "colors.ground_bottom"];
 
 impl Field {
     fn key(self) -> &'static str {
@@ -33,6 +36,7 @@ impl Field {
             Field::Color(_) => "view.background",
             Field::Middle => "view.background_middle",
             Field::Angle => "view.background_angle",
+            Field::Ground(i) => GROUND[i.min(2)],
             Field::PresetName => "",
         }
     }
@@ -52,6 +56,7 @@ impl Field {
 enum Btn {
     Theme(bool),
     Seams(bool),
+    Ground(bool),
     Minus(Field),
     Plus(Field),
     Box(Field),
@@ -79,6 +84,11 @@ struct Layout {
 
 fn kind_of(app: &App) -> usize {
     colors_of(app).len().clamp(1, 3)
+}
+
+/// the ground of the view is the gradient of the theme
+fn themed_ground(app: &App) -> bool {
+    app.set.s("view.background") == "theme" && app.set.s("look.ground_gradient") != "off"
 }
 
 /// the colors of the background now (the color of the theme when the setting says theme)
@@ -148,6 +158,7 @@ fn layout(app: &App, g: &Geo) -> Layout {
         }
         cy += pitch;
         let names = match kind {
+            1 if themed_ground(app) => vec![],
             1 => vec!["Color"],
             2 => vec!["Top", "Bottom"],
             _ => vec!["Top", "Middle", "Bottom"],
@@ -168,6 +179,20 @@ fn layout(app: &App, g: &Geo) -> Layout {
             num(l, Field::Angle, wx(cx), cy);
         }
         cy += pitch;
+        // the ground of the theme: only while the background follows the theme
+        if app.set.s("view.background") == "theme" {
+            l.labels.push((String::from("Theme ground"), cx, cy, false));
+            l.widgets.push((Btn::Ground(false), (wx(cx), cy, 96.0, g.row - 2.0)));
+            l.widgets.push((Btn::Ground(true), (wx(cx) + 98.0, cy, 80.0, g.row - 2.0)));
+            cy += pitch;
+            if app.set.s("look.ground_gradient") != "off" {
+                for (i, n) in ["Top color", "Middle color", "Bottom color"].into_iter().enumerate() {
+                    l.labels.push((String::from(n), cx, cy, false));
+                    l.widgets.push((Btn::Box(Field::Ground(i)), (wx(cx), cy, 76.0, g.row - 2.0)));
+                    cy += pitch;
+                }
+            }
+        }
         let pw = (avail / if two { 2.0 } else { 1.0 } - 12.0).clamp(120.0, 300.0);
         l.preview = (cx, cy + 2.0, pw, 44.0);
         cy + 44.0 + pitch * 2.0
@@ -194,6 +219,7 @@ fn shown(app: &App, f: Field) -> String {
         Field::Accent => app.set.s("view.accent").to_string(),
         Field::Lines => app.set.s("view.lines").to_string(),
         Field::Color(i) => colors_of(app).get(i).map(|c| hex(*c)).unwrap_or_default(),
+        Field::Ground(_) => hex(app.set.color(f.key())),
         Field::PresetName => String::new(),
     }
 }
@@ -293,6 +319,11 @@ fn commit(app: &mut App, f: Field, typed: &str) -> Result<String, String> {
             }
             put_colors(app, &list).map(|_| format!("view.background = {}", backdrop::text_of(&list)))
         }
+        Field::Ground(_) => {
+            let c = parse_hex(typed).map(hex).ok_or_else(|| format!("\"{}\" is not a color like #1c2028", typed.trim()))?;
+            app.store_setting(f.key(), &c)?;
+            Ok(format!("{} = {c}", f.key()))
+        }
         Field::PresetName => {
             let name = typed.trim();
             if name.is_empty() || name.len() > 40 || !name.chars().all(|c| (' '..='~').contains(&c)) || name.contains('"') {
@@ -376,6 +407,10 @@ pub(super) fn press(app: &mut App, sx: f64, sy: f64) {
             app.hover_edge = None;
             app.store_setting("view.seams", v).map(|_| format!("view.seams = {v}"))
         }
+        Btn::Ground(on) => {
+            let v = if on { "on" } else { "off" };
+            app.store_setting("look.ground_gradient", v).map(|_| format!("look.ground_gradient = {v}"))
+        }
         Btn::Minus(f) => nudge(app, f, false),
         Btn::Plus(f) => nudge(app, f, true),
         Btn::Box(f) => {
@@ -432,7 +467,8 @@ pub(super) fn paint(app: &App, c: &mut Canvas, g: &Geo) {
         let lit = match b {
             Btn::Theme(l) => *l == theme_light,
             Btn::Seams(on) => *on == app.seams_on(),
-            Btn::Kind(n) => *n == kind,
+            Btn::Kind(n) => *n == kind && !themed_ground(app),
+            Btn::Ground(on) => *on == (app.set.s("look.ground_gradient") != "off"),
             _ => false,
         };
         let label = match b {
@@ -442,6 +478,7 @@ pub(super) fn paint(app: &App, c: &mut Canvas, g: &Geo) {
             Btn::Plus(_) => String::from("+"),
             Btn::AccentList => String::from("List"),
             Btn::Kind(n) => String::from(["One color", "Two", "Three"][n - 1]),
+            Btn::Ground(on) => String::from(if *on { "Gradient" } else { "One color" }),
             Btn::Presets => String::from("Presets..."),
             Btn::SaveAs => String::from("Save as preset..."),
             Btn::HueSwatch(i) => {
@@ -456,7 +493,7 @@ pub(super) fn paint(app: &App, c: &mut Canvas, g: &Geo) {
                 };
                 app.field(c, *r, &value, editing, text);
                 // the swatch of a color box
-                if let (Field::Accent | Field::Lines | Field::Color(_), Some(rgb)) = (f, parse_hex(&shown(app, *f))) {
+                if let (Field::Accent | Field::Lines | Field::Color(_) | Field::Ground(_), Some(rgb)) = (f, parse_hex(&shown(app, *f))) {
                     super::swatch(app, c, (r.0 + r.2 + 6.0, r.1 + 1.0, 15.0, r.3 - 2.0), rgb);
                 }
                 continue;
@@ -473,7 +510,8 @@ pub(super) fn paint(app: &App, c: &mut Canvas, g: &Geo) {
     // the picture of the gradient
     let (px, py, pw, ph) = lay.preview;
     c.rect(px - 1.0, py - 1.0, pw + 2.0, ph + 2.0, crate::icons_paint::mix(strip, 0, app.relief().line()));
-    let b = app.set.backdrop();
+    // (the small picture is a whole one, not the rows of the view)
+    let b = crate::backdrop::Backdrop { rows: None, ..app.set.backdrop() };
     match b.single() {
         Some(flat) => c.rect(px, py, pw, ph, flat),
         None => {

@@ -28,6 +28,8 @@ pub(crate) struct State {
     log: usize,
     /// a button of the mouse is down: nothing is fitted under the hand
     pub(crate) held: bool,
+    /// the frame of the open sketch as it was last shown (sketch_border.rs)
+    pub(crate) border: crate::sketch_border::Held,
 }
 
 fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
@@ -180,7 +182,7 @@ impl App {
     fn fit_kept(&mut self, things: Vec<Item>) {
         let made = Some((self.view.turn, self.view.zoom, self.view.middle));
         let (asked, log) = (things.clone(), self.project.recipe().len());
-        self.fitting = State { things, made, area: self.work_area(), size: self.size, all: false, plane: false, asked, log, held: self.fitting.held };
+        self.fitting = State { things, made, area: self.work_area(), size: self.size, all: false, plane: false, asked, log, held: self.fitting.held, border: self.fitting.border.clone() };
     }
 
     /// the view is still the one the last Fit made (or is on its way to it)

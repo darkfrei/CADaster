@@ -181,6 +181,7 @@ pub(crate) fn rows() -> Vec<Entry> {
     ui(o, t, "Export", "file.save_picture", Row);
     ui(o, t, "Look", "look.theme", Row);
     ui(o, t, "Look", "look.settings", Row);
+    ui(o, t, "Help", "help.whats_new", Row);
     // Modeling, Structure: the tabs of the pictures
     crate::ribbon_direct_tabs::modeling(o);
     crate::ribbon_direct_tabs::structure(o);

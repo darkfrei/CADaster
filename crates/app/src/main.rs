@@ -239,6 +239,7 @@ mod curves;
 mod curve_tool;
 mod view;
 mod view_places;
+mod whats_new;
 mod named;
 mod finder_places;
 mod glide;
@@ -1152,6 +1153,10 @@ fn main() {
         let text = places::moved_note(&moved);
         app.building_says(&text);
         app.note = if app.note.is_empty() { text } else { format!("{} | {text}", app.note) };
+    }
+    // what is new in this version, once (whats_new.rs). Not for --open (scripts, lessons) and not over a lesson that is to come
+    if !(a.len() > 1 && a[1] == "--open") && !later.as_deref().is_some_and(show::is_show) {
+        whats_new::at_start(&mut app, &dir, about::VERSION, whats_new::CHANGELOG);
     }
     let port = app.set.n("mcp.port") as u16;
     let mut win = Win { app, last_click: None, held: false, window: None, title: None, gpu: None, soft: None, asked: None, door, later };

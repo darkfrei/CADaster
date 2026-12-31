@@ -1951,7 +1951,7 @@ impl App {
     /// part in the tree it makes that part the active one
     pub fn double(&mut self, sx: f64, sy: f64) {
         crate::glide::finish(self);
-        if crate::building::busy(self) {
+        if self.news_press(sx, sy, "left") || crate::building::busy(self) {
             return;
         }
         if self.swin.open {
@@ -2015,7 +2015,7 @@ impl App {
     /// letters for a name (ascii only: the built-in font has no other letters yet)
     pub fn text(&mut self, s: &str) {
         crate::glide::finish(self);
-        if crate::building::busy(self) {
+        if self.theatre.news.is_some() || crate::building::busy(self) {
             return;
         }
         self.tip_off = self.tip_spot();
@@ -2822,7 +2822,7 @@ impl App {
     /// a button went down (left, middle or right)
     pub(crate) fn press_inner(&mut self, sx: f64, sy: f64, button: &str) {
         crate::glide::finish(self);
-        if crate::building::blocks(self, sx, sy, button) {
+        if self.news_press(sx, sy, button) || crate::building::blocks(self, sx, sy, button) {
             return;
         }
         self.mouse = (sx, sy);
@@ -3050,7 +3050,7 @@ impl App {
             }
             return crate::settings_window::wheel(self, notches);
         }
-        if self.popup.is_none() && self.code_wheel(notches) {
+        if self.news_wheel(notches) || self.popup.is_none() && self.code_wheel(notches) {
             return;
         }
         if self.popup_wheel(notches) || self.menu_wheel(notches) {
@@ -3179,7 +3179,7 @@ impl App {
     /// '\x1b' escape
     pub(crate) fn key_inner(&mut self, c: char) {
         crate::glide::finish(self);
-        if crate::building::key(self, c) {
+        if self.news_key(c) || crate::building::key(self, c) {
             return;
         }
         self.tip_off = self.tip_spot();

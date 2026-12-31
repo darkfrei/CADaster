@@ -133,6 +133,8 @@ pub(crate) struct Theatre {
     pub asked: Option<PathBuf>,
     /// the pixels of the screen the window stands on, when the system says them
     pub screen: Option<(u32, u32)>,
+    /// the window "What is new" while it is open (whats_new.rs)
+    pub news: Option<crate::whats_new::News>,
 }
 
 /// how much of the script is seen while it plays
@@ -330,6 +332,8 @@ pub(crate) fn start(app: &mut App, path: &Path) -> Result<(), String> {
     if crate::building::busy(app) {
         return Err(app.note.trim_start_matches("! ").to_string());
     }
+    // (a lesson must not be covered)
+    app.theatre.news = None;
     let path = std::path::absolute(path).map_err(|e| e.to_string())?;
     let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let text = std::fs::read_to_string(&path).map_err(|e| format!("{name}: {e}"))?;

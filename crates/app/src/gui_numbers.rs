@@ -132,6 +132,11 @@ table! {
         table_editor_width = 340.0, "px", 300 .. 900, "the width of the form of a row of a table";
         table_list_width = 372.0, "px", 300 .. 900, "the least width of the list of a table";
         fillets_said = 200, "count", 1 .. 100000, "how many edges a list of edges says when no number is asked for";
+        news_width = 680.0, "px", 320 .. 1400, "the width of the window What is new";
+        news_row = 18.0, "px", 16 .. 40, "the height of a line of its text";
+        news_head = 128.0, "px", 120 .. 240, "the height of its head: the sign, the name, the version";
+        news_foot = 52.0, "px", 48 .. 120, "the height of its foot, where OK stands";
+        news_sign = 96.0, "px", 32 .. 112, "the side of the sign of the program in it";
     }
     window "the parts of the window" {
         tree_least = 80.0, "px", 40 .. 240, "the narrowest the tree can be dragged";

@@ -308,6 +308,7 @@ impl App {
         }
         self.editor_paint(c);
         self.replace_paint(c);
+        self.news_paint(c);
     }
 }
 

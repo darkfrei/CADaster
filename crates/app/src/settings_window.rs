@@ -429,6 +429,7 @@ pub(crate) fn check_value(key: &str, default: &str, typed: &str) -> Result<Strin
             Ok(n) if key.ends_with("_edge_brightness") && !(0.0..=1.0).contains(&n) => Err(format!("{key}: a part, 0 to 1")),
             Ok(n) if matches!(key, "view.zoom_seconds" | "view.glide_seconds") && !(0.0..=10.0).contains(&n) => Err(format!("{key}: seconds, 0 to 10 (0: at once)")),
             Ok(n) if key == "show.text_scale" && !(0.5..=4.0).contains(&n) => Err(String::from("show.text_scale: times the size of the program's text, 0.5 to 4")),
+            Ok(n) if key == "start.whats_new" && n != 0.0 && n != 1.0 => Err(format!("{key}: 1 (at the first start of a new version) or 0 (never)")),
             Ok(n) if key == "show.end_seconds" && !(0.0..=600.0).contains(&n) => Err(String::from("show.end_seconds: seconds, 0 to 600")),
             Ok(n) if key == "sheet.unfold_seconds" && !(0.1..=10.0).contains(&n) => Err(format!("{key}: seconds, 0.1 to 10")),
             Ok(n) if matches!(key, "sheet.edge_lighten" | "sheet.slanted_start") && !(0.0..=1.0).contains(&n) => Err(format!("{key}: a part, 0 to 1")),

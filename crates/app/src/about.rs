@@ -108,7 +108,7 @@ fn written_by(text: &str) -> (Option<&str>, Option<&str>) {
     (version, fork)
 }
 
-fn parts(v: &str) -> Vec<u64> {
+pub(crate) fn parts(v: &str) -> Vec<u64> {
     v.split('.').map(|p| p.parse().unwrap_or(0)).collect()
 }
 

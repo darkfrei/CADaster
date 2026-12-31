@@ -2,7 +2,26 @@
 
 All notable changes to CADaster, newest version first. Russian version: [CHANGELOG.ru.md](CHANGELOG.ru.md).
 
-## 0.0.142
+## 0.0.143 (2026-12-31)
+
+A window "What is new": at the first start of a new version the program says what was added, changed and fixed.
+
+### Added
+- **The window "What is new"**: the sign of the program, the version and its date, and the heads of what the version added,
+  changed and fixed; the versions that were skipped too, newest first, at most ten, in a list that scrolls. OK, Enter, Esc or a
+  click beside it closes it; the second start of the same version shows nothing.
+- **File > Help > What is new** shows it at any time.
+- Setting `start.whats_new` (1; 0 = never at the start).
+
+### Changed
+- The heads of the versions in this file carry their dates.
+
+### Not covered
+- The words are those of this file, written for the people who build the program; older sections quote the owner.
+- There is no button that opens the whole list of changes.
+- Not shown with `--run`, `--mcp`, `--open`, nor over a lesson. Checked in a real window on Linux; not on Windows by hand.
+
+## 0.0.142 (2026-12-31)
 
 Rounding a corner of a sketch by buttons, and menu lines that start a tool in the way they name. Found by the lesson of the
 brick for printing: the corners of a sketch could not be rounded by buttons, so a body with leaning roofs kept sharp corners.
@@ -26,7 +45,7 @@ brick for printing: the corners of a sketch could not be rounded by buttons, so 
   holds it. Where the report came from is not found.
 - Not checked in a real window; the preview arc under the mouse was not seen in a picture.
 
-## 0.0.141
+## 0.0.141 (2026-12-31)
 
 Two faults found by lessons. Turned makes what its preview shows, and Save as works with a tool panel open.
 
@@ -51,7 +70,7 @@ Two faults found by lessons. Turned makes what its preview shows, and Save as wo
 - With the Pull panel open, buttons that are not for files (Undo, for example) still do nothing and say nothing.
 - Not checked in a real window, nor with the Windows file dialog.
 
-## 0.0.140
+## 0.0.140 (2026-12-30)
 
 "Center", and a lesson that does not press what is already on. The owner: "write center correctly", "use a plain x, not the
 special sign", and, watching a lesson: "it changes the view too often, though the view it switches to is the one that is on;
@@ -74,7 +93,7 @@ the same with the button Center: it is on, and it tries to switch it on".
   the code, not fixed here).
 - Lessons 2_1, 2_5, 2_6, 2_8 were played before and after (same parts); the others not. Not checked in a real window.
 
-## 0.0.139
+## 0.0.139 (2026-12-30)
 
 Helper line > Parallel takes the line that was clicked last. Found while a lesson was remade the owner's way (distances laid
 from the centre lines both ways, circles on the crossings): the first clicked line stayed the reference until the tool was
@@ -94,7 +113,7 @@ left, and a click on another line silently added one more parallel of the first.
 ### Not covered
 - Checked by tests, a played lesson step and screenshots; not with a real mouse in a real window, and not on Windows by hand.
 
-## 0.0.138
+## 0.0.138 (2026-12-30)
 
 Pull to a thing; a new part is active, not selected; no grid in a sketch. The owner, after watching a lesson: "you pull by
 16 mm, and it was enough to click any of the three: the lower face, the lower edge, the lower vertex: all three, without Shift,
@@ -121,7 +140,7 @@ selected: these are different things", and "the grid is not needed in sketches".
   that is askew take nothing and say why.
 - Checked in a real window on Linux only; not on Windows by hand.
 
-## 0.0.137
+## 0.0.137 (2026-12-30)
 
 A chain of links along a sketch. The owner: "laying the links out in the assembly along a sketch: placing them by hand is boring.
 Add an array of links along a sketch, with the turning counted", "both ways: rope and chain; the rope later, now only the chain",
@@ -148,7 +167,7 @@ and: "look how a bicycle chain is made: the links are outer, then inner, by turn
 - Checked with the parts of lessons 2.8 and 2.10: 18 links round two sprockets, no overlap between any two bodies, 0.2 mm
   between neighbours.
 
-## 0.0.136
+## 0.0.136 (2026-12-30)
 
 The scissors cut one chamfer or fillet out of a chain (the second part of the work on `delete face`).
 
@@ -167,7 +186,7 @@ The scissors cut one chamfer or fillet out of a chain (the second part of the wo
   is left hanging); 103 were not looked at one by one.
 - A refusal takes longer, because more is searched: at most 5.2 s in the sample (0.3 s before).
 
-## 0.0.135
+## 0.0.135 (2026-12-30)
 
 The menu "More ..." of a right click is a context menu. The owner, with a picture: "it does not look like a context menu (not all the
 tools, only those that fit the context), it has no pictures, it does not fit on the screen."
@@ -187,7 +206,7 @@ tools, only those that fit the context), it has no pictures, it does not fit on 
 - Activate, Rename, Export, History and Make own borrow pictures of other tools.
 - A lesson cannot name the lines of these menus yet. Tried in a real window at 1600 x 1000; 800 x 600 and the wheel by tests only.
 
-## 0.0.134
+## 0.0.134 (2026-12-30)
 
 Fillet and Chamfer: the size by an arrow, and a typed number that waits (what 0.0.130 and 0.0.133 left to each other).
 
@@ -210,7 +229,7 @@ Fillet and Chamfer: the size by an arrow, and a typed number that waits (what 0.
 - Not tried: the arrow on round edges, inner edges, mirrored and repeated parts, parts read from STEP, and while a step that is
   there already is changed.
 
-## 0.0.133
+## 0.0.133 (2026-12-30)
 
 Edges are picked by the mouse; Fillet and Chamfer take what is picked. The owner on 0.0.120: "I click on an edge, a face gets
 selected: it must not be so. Why a table of all the edges of the assembly? I thought one could COMPOSE a list of edges by clicking
@@ -247,7 +266,7 @@ select it alike and both offer Pull? Only the left button offers to pull; the ri
   chamfer, the hidden corners of a brick. Whether 7 pixels feel right is for the owner's hand. Not tried by hand: unfolded sheet
   parts, instances, large parts read from STEP.
 
-## 0.0.132
+## 0.0.132 (2026-12-30)
 
 The scissors measure what they cut. The owner: "check on all STEP parts that every face can be cut with the scissors": the survey
 of 0.0.121 (9075 faces on 351 parts) found 44 cuts that were accepted but wrong and 27 faces whose cut made the body run away.
@@ -277,7 +296,7 @@ of 0.0.121 (9075 faces on 351 parts) found 44 cuts that were accepted but wrong 
 - NOT in this version: the cuts that are refused although the gap closes (one chamfer or one fillet out of a chain is the
   commonest); that is the second part of this work. `move face` has no such measure.
 
-## 0.0.131
+## 0.0.131 (2026-12-30)
 
 A lesson plays right in every window. The owner on lesson 2.42: "it played wrongly! I think my window is 1600 by 1200", and: "why
 does the theatre try to set the orthographic view so often?"
@@ -312,7 +331,7 @@ does the theatre try to set the orthographic view so often?"
   lists of tables, the Code panel, the small steppers.
 - Not seen in a real window: the window growing on a large screen and its old size after Esc, the words of a stop.
 
-## 0.0.130
+## 0.0.130 (2026-12-30)
 
 Sizes by the mouse, and a typed number counts only when it is confirmed. The owner: "yes, all three: graphic input is simply
 pleasant. But wait for the confirmation of the input: if I type 123, not first 1, then 12, and only then 123. Not confirmed: does
@@ -342,7 +361,7 @@ not count."
   step is kept over a restart; a circle dragged to D9.6; a Shell dragged to 6.8. Not tested one by one: Esc and a wrong text in
   Move, the held face, profiles, the flange, gears and the vase.
 
-## 0.0.129
+## 0.0.129 (2026-12-30)
 
 Part, under the mouse, clicked. The owner, with a drawing of the three: "the selection in blue is against intuition. Let it be so:
 the part, pointed at, clicked (selected)."
@@ -372,7 +391,7 @@ the part, pointed at, clicked (selected)."
   the section view, the rows of an assembly.
 - Seen and not changed here: an edge hidden behind another face still lights up under the mouse.
 
-## 0.0.128
+## 0.0.128 (2026-12-30)
 
 Drawing by construction. The owner: "try not to type coordinates: only geometric construction: a line parallel to an edge, offsets,
 the middle of an edge or a circle (caught at the middle of what the mouse is over with Ctrl+Shift held). If a face is selected and I
@@ -406,7 +425,7 @@ give its size, and the number of vertices."
 - Seen in a real window: a tool on a face, a parallel by clicks, the middle of a face, a polygon by fields. Not seen there: the
   outline of a face, a typed or dragged distance of a parallel, Square and At angle on an edge.
 
-## 0.0.127
+## 0.0.127 (2026-12-30)
 
 A vase of two spirals: only the level crease is rounded, and the scissors take a rounding away. The owner on 0.0.120: "I asked to take
 only the horizontal seam of vase 61 away; I like the others", and: "I thought the scissors should take this away?"
@@ -428,7 +447,7 @@ only the horizontal seam of vase 61 away; I like the others", and: "I thought th
 - On vase 61 with 3: the largest jump of the slope along 72 meridians falls from 0.3406 to 0.0140 (the vase's own bend is 0.0132);
   the seam angles at z 60 and z 130 stay (126.52 and 118.4 degrees). One valid solid of 20 faces; the command takes about 3 s.
 
-## 0.0.126
+## 0.0.126 (2026-12-30)
 
 A start with an empty project, and Open shows what was open before. The owner: "I want CADaster to start without the project of the
 last time. But the menu Open can show the projects, assemblies, parts and sketches opened before, with an icon and a preview."
@@ -447,7 +466,7 @@ last time. But the menu Open can show the projects, assemblies, parts and sketch
 ### Known
 - Not tried on Windows with the system's file window, nor with two windows of the program at once.
 
-## 0.0.125
+## 0.0.125 (2026-12-30)
 
 Toy bricks that print without supports, as generators with a form. The owner: "You can add my bricks, the ones optimised for printing
 and for the least overhang."
@@ -464,7 +483,7 @@ and for the least overhang."
 - **Nothing of it has been printed yet.** The sizes are proposals; print the gauge first.
 - A plate 4 x 4 takes about three minutes on a slow machine.
 
-## 0.0.124
+## 0.0.124 (2026-12-30)
 
 The pictures of the tools, easier to read. The owner drew how the menu of a face should look; the pictures follow his rules.
 
@@ -478,7 +497,7 @@ The pictures of the tools, easier to read. The owner drew how the menu of a face
 ### Known
 - The other pictures (about 200) are as they were. The ribbon button Blend still shows its old picture in one of the two sets.
 
-## 0.0.123
+## 0.0.123 (2026-12-30)
 
 A part that was cut or changed and then mirrored is right, and the mirror measures itself.
 
@@ -498,7 +517,7 @@ A part that was cut or changed and then mirrored is right, and the mirror measur
 - A `.cdf` or a code that mirrors after an applied step or after moved faces gives another body than before: the right one. A full
   file (`.cdg`) saved by an older version with a wrong image keeps it; make the project anew from its `.cdf`.
 
-## 0.0.122
+## 0.0.122 (2026-12-30)
 
 The theatre: one folder for what lessons save, the last picture stays, the view turns by a word.
 
@@ -528,7 +547,7 @@ The theatre: one folder for what lessons save, the last picture stays, the view 
 - Lessons made before this version that click screen places need a window of 1920 x 1080 (`size 1920 1080`). In another window they
   play wrongly and do not stop. Names instead of screen places are the next work of the theatre.
 
-## 0.0.121
+## 0.0.121 (2026-12-29)
 
 No work is lost by New, and a save says little. Found by a person's hands in the real window of 0.0.118.
 
@@ -550,7 +569,7 @@ No work is lost by New, and a save says little. Found by a person's hands in the
 - After a save the window says "saved: bracket.cdf", not the whole path with its remarks. Typed commands (`save file`, `step file`,
   `stl file`) answer with the whole path as before.
 
-## 0.0.120
+## 0.0.120 (2026-12-29)
 
 A vase of two spirals without its creases.
 
@@ -570,7 +589,7 @@ A vase of two spirals without its creases.
 - The rounding adds material in the creases (1.5 mm at radius 3 on that vase); the answer says how much.
 - A round along the rim of a vase with a corner is not built.
 
-## 0.0.119
+## 0.0.119 (2026-12-29)
 
 A generator says what its parameters may be.
 
@@ -594,7 +613,7 @@ A generator says what its parameters may be.
 ### Known
 - An open list covers its own field; a table file read by `rows_of` is not watched for changes.
 
-## 0.0.118
+## 0.0.118 (2026-12-29)
 
 Saving as a person expects it.
 
@@ -619,7 +638,7 @@ Saving as a person expects it.
 - `save file`, `step file`, `stepall file` ask nothing, as before; the answer says when a file was replaced.
 - Save part and Save STL still replace without a question.
 
-## 0.0.117
+## 0.0.117 (2026-12-29)
 
 Holes and cuts that hold when a person changes his mind; Open opens.
 
@@ -649,7 +668,7 @@ Holes and cuts that hold when a person changes his mind; Open opens.
 - The answer of `open file x.cdf` begins "added to the project from x.cdf: ..."; the history of a hole says "hole D6 through".
 - Not solved: a hole with a depth in a plate that gets thicker on its mouth side still ends as a closed hollow inside the part.
 
-## 0.0.116
+## 0.0.116 (2026-12-29)
 
 The new ways of Line, as a person met them in the real window.
 
@@ -673,7 +692,7 @@ The new ways of Line, as a person met them in the real window.
 - Ctrl+Y, and Ctrl+Shift with the key of Undo, say "there is no redo yet". Ctrl+S does nothing in this version (before, it did what the
   plain key S does and wrote STEP).
 
-## 0.0.115
+## 0.0.115 (2026-12-29)
 
 Seven faults found by building twenty parts and an assembly with the program.
 
@@ -698,7 +717,7 @@ Seven faults found by building twenty parts and an assembly with the program.
   (before: the row was deleted and the part silently went back). Deleting the part and its tool in one line is allowed.
 - Version 0.0.111 and older cannot read part files written from now on.
 
-## 0.0.114
+## 0.0.114 (2026-12-29)
 
 The form of a code's parameters: what a worker met in the real window.
 
@@ -724,7 +743,7 @@ The form of a code's parameters: what a worker met in the real window.
   it says what is true in each case.
 - Old refusals stayed under the form after later good runs.
 
-## 0.0.113
+## 0.0.113 (2026-12-29)
 
 Lines at an angle and lines that touch.
 
@@ -744,7 +763,7 @@ Lines at an angle and lines that touch.
 ### Changed
 - A set of buttons that a person has changed keeps its own lists: the new lines come there with `ribbon reset <set>`.
 
-## 0.0.112
+## 0.0.112 (2026-12-29)
 
 The parameters of a code as a form.
 
@@ -764,7 +783,7 @@ The parameters of a code as a form.
 - The file of a code is watched while the panel Code or the form is open (before: the panel Code only).
 - A code without parameters, and a code that ends with an error, show the panel Code as before.
 
-## 0.0.111
+## 0.0.111 (2026-12-29)
 
 A relief from elements: what stood in the way of the owner's way to it.
 
@@ -791,7 +810,7 @@ A relief from elements: what stood in the way of the owner's way to it.
 - `step file` and `stl file` refused a row that is an array or an assembly ("the row has no body"): they write all its bodies, instances
   too, where they stand in the project.
 
-## 0.0.110
+## 0.0.110 (2026-12-29)
 
 Inside only: the shared geometry library of the kernel, second part.
 
@@ -802,7 +821,7 @@ Inside only: the shared geometry library of the kernel, second part.
 - 368 places in the kernel where such a helper was written out by hand now call it, each only where the operations stand in the same order.
 - The variants of `unit` that guard a zero length differently stay as they are; each now says in a comment how it differs.
 
-## 0.0.109
+## 0.0.109 (2026-12-29)
 
 The ribbon, first part of the owner's comments on it.
 
@@ -818,7 +837,7 @@ The ribbon, first part of the owner's comments on it.
   scrolled by two arrows, as before). In the settings window: page Ribbon, "Tabs that do not fit".
 - Every line of a corner list has a picture of its own way (38 new pictures).
 
-## 0.0.108
+## 0.0.108 (2026-12-29)
 
 Inside only: the shared geometry library of the kernel, first part.
 
@@ -829,7 +848,7 @@ Inside only: the shared geometry library of the kernel, first part.
   kernel are replaced by them; each was compared with its replacement token for token. No result changes. Examples for developers stand
   in the doc of every function and are run as tests.
 
-## 0.0.107
+## 0.0.107 (2026-12-29)
 
 The sketch side of the owner's comments, second part.
 
@@ -856,7 +875,7 @@ The sketch side of the owner's comments, second part.
 ### Fixed
 - "Sketch on ..." with the numbers left out made a sketch on XY without a word. Now it names the number that is missing and makes nothing.
 
-## 0.0.106
+## 0.0.106 (2026-12-28)
 
 The sketch side of the owner's comments, first part.
 
@@ -897,7 +916,7 @@ The sketch side of the owner's comments, first part.
 
 Not in this version yet: the ways of "New sketch", the glide of the view to a sketch, the pull from a shifted sketch.
 
-## 0.0.105
+## 0.0.105 (2026-12-28)
 
 A show: a code file plays the window, for lessons and videos.
 
@@ -912,14 +931,14 @@ A show: a code file plays the window, for lessons and videos.
 
 Not tried on a real screen before the release: Space and Esc during a show, the clipboard on Windows, `size` on a real window. Only the fields of the Hole panel and of the form tools can be named so far.
 
-## 0.0.104
+## 0.0.104 (2026-12-28)
 
 - The wheel of the mouse zooms within 0.2 seconds instead of at once: quick at first, with a soft landing. The place under the mouse stays under it all the way; notches that come on the way add up. A press of a mouse button or of a key ends it at its goal. Setting `view.zoom_seconds` (0 = at once, as before).
 - Script command `tick <seconds>` moves the clock of a view that is on its way.
 
 Not tried on a real screen before the release: how the zoom feels, and a touchpad.
 
-## 0.0.103
+## 0.0.103 (2026-12-28)
 
 Small things the owner asked for while trying 0.0.102.
 
@@ -929,7 +948,7 @@ Small things the owner asked for while trying 0.0.102.
 - A drawn line takes no typed length any more: with a line picked a typed number changes nothing and the bottom line says how to change it (drag, or Move with a typed way). The command `len` stays for old projects. A circle still takes a typed diameter.
 - Set direct: Line/Arc, Rectangle and Circle show the pictures of the set default.
 
-## 0.0.102
+## 0.0.102 (2026-12-28)
 
 Sketches made right: drawing lines and arcs, picking, moving and deleting pieces, what a pull takes.
 
@@ -948,7 +967,7 @@ Sketches made right: drawing lines and arcs, picking, moving and deleting pieces
 
 Not yet: a helper line cannot be picked with Select, dragged or turned; it lights up like a drawn line; moving pieces has no turning. A `.cdf` project written by this version is refused by older versions (the word `origin_lines`); `.cdg` opens.
 
-## 0.0.101
+## 0.0.101 (2026-12-28)
 
 The faults of the window the owner ran into himself.
 
@@ -963,7 +982,7 @@ The faults of the window the owner ran into himself.
 - `ribbon list [<set>]` lists every button of a set.
 - The wheel over the ribbon tabs changes the tab (wheel down: the next one to the right); `set mouse.tab_wheel inverted` turns only this.
 
-## 0.0.100
+## 0.0.100 (2026-12-28)
 
 The look of the window, as the owner showed it.
 
@@ -990,7 +1009,7 @@ The look of the window, as the owner showed it.
 - `numbers.gui.ribbon.caption` (now `ribbon.names`), `ribbon.lit_mix`, `ribbon.over_mix`, `ribbon.edge_mix` (now `look.*`).
 - `THIRD-PARTY.md`: the licence of the font Inter, whose letters are baked into the program. It goes with every copy of the program.
 
-## 0.0.99
+## 0.0.99 (2026-12-26)
 
 - THE LICENCE GATE MOVES: the licence with paid commercial use starts with version 1.0.0, not with 0.0.100. The file is `LICENSE-from-1.0.0.md` now. Every version before 1.0.0 stays open source (MIT or Apache 2.0). Versions are counted on as before: 0.0.99, 0.0.100, 0.0.101, one for every finished work.
 - The guide: the section on the vase of two spirals stood in the middle of the list "I want to"; it is back in its place.
@@ -1077,7 +1096,7 @@ The look of the window, as the owner showed it.
 - Bodies with round walls that overlap by 1.1 to 2 times the precision of zero in a flat strip stay refused, as before.
 - A twisted vase and its mirror image: refused when an arc of the outline is split exactly at the peak of a lobe (draw it as one arc), and when an arc has its middle on the axis (the walls then lie in each other).
 
-## 0.0.98
+## 0.0.98 (2026-12-26)
 
 ### Fixed
 - **A body and its mirror image**: a vase twisted to the left united with the same vase twisted to the right (exactly the same size) was refused ("a face goes through a corner, or two edges meet"). `fuse` and `common` now make one valid solid of them; so do two pipes of one radius whose axes cross. The walls of such bodies are tangent to each other in single places and cross there all the same; these places are now found first and the curves begin and end there. Example `mirrored-vase.cdf`.
@@ -1098,7 +1117,7 @@ The look of the window, as the owner showed it.
 - No shell of free-form or twisted walls, none with a round between an open face and the wall. Splines and ellipses have no offset.
 - Corners are mitred for outer edges with one common face and one angle between the faces; a round over a corner beside an arc is refused (a chamfer works).
 
-## 0.0.97
+## 0.0.97 (2026-12-26)
 
 ### Added
 - The table of magic numbers now also holds sample counts, step and retry counts, march steps and inner mesh chords. Starting values are unchanged.
@@ -1118,7 +1137,7 @@ The look of the window, as the owner showed it.
 ### Limits
 - Lines and arcs that are found meet in points of the mesh and are not made tangent; nothing is aligned before a comparison.
 
-## 0.0.96
+## 0.0.96 (2026-12-26)
 
 ### Added
 - **Pictures of parts**: File > Save picture, `picture file x.png`: white ground, grey shading, smooth round walls and sharp edges, no interface.
@@ -1157,7 +1176,7 @@ The look of the window, as the owner showed it.
 ### Not yet
 - A loft cannot end in a point or follow guide curves, and it does not change with its sketches.
 
-## 0.0.94
+## 0.0.94 (2026-12-25)
 
 ### Added
 - **Delete takes away the ledge between two bodies that stand on each other**: the walls above and below it grow until they meet in a new edge. Flat walls and cones, strips from 0.5 to 0.005 mm, all ledges of a hull in one step.
@@ -1171,7 +1190,7 @@ The look of the window, as the owner showed it.
 ### Fixed
 - Deleting a ring of a dimple above a ball-shaped bottom could leave the whole ball as a hollow in the open air: refused now.
 - After some of several groups were deleted, a refusal named the faces of the rest by wrong numbers.
-## 0.0.93
+## 0.0.93 (2026-12-25)
 
 ### Changed
 - **Which face is selected is seen at once**: every selected face has its own outline and a 5 % layer of orange, the one selected last outline and layer of yellow. With whole parts the last part is yellow. A selected face no longer lights the edges of its whole part.
@@ -1179,7 +1198,7 @@ The look of the window, as the owner showed it.
 
 ### Added
 - Settings `colors.selected_last` (#ffd800), `view.selected_last_opacity` (0.05), `view.selected_outline_pixels` (3).
-## 0.0.92
+## 0.0.92 (2026-12-25)
 
 ### Added
 - **Curves in sketches**: `spline` through points (directions at its ends, closed), `ellipse` and its arc, `parabola` (vertex and focus, or three points and the axis), `conic`. Each is also a side of `poly`; `smooth` joins a spline to its neighbours without a corner. Exact in the body and in the STEP file: a turned parabola is a true paraboloid.
@@ -1194,7 +1213,7 @@ The look of the window, as the owner showed it.
 
 ### Not yet
 - A wall over a curve cannot lean or twist. A true paraboloid at 500 places takes 2 minutes, the same tool of cones half a minute.
-## 0.0.91
+## 0.0.91 (2026-12-25)
 
 ### Added
 - **A right click on what is selected opens a menu of tools** (buttons with icons): Scissors, Move, Pull, Sketch on it, Fillet, Chamfer, Measure; for parts Scissors, Move / Place, Hide, Make own, Apply cuts, Change vase, Properties; the rest under More. Setting `view.right_menu tools|list`.
@@ -1219,7 +1238,7 @@ The look of the window, as the owner showed it.
 - A new bolt or nut did not take over the selection; Ctrl+click did not add in the view; an empty click left "selected" standing.
 - Long status messages were cut off; a Rectangle panel was open unasked; "height 40 mm" for a part 180 high.
 
-## 0.0.90
+## 0.0.90 (2026-12-25)
 
 ### Added
 - **Cuts can be applied.** `cut|fuse|common ... apply` is a step of the part that keeps the finished body of the tool and where it stood; the tool is free afterwards (hidden, or deleted with `drop_tools`). Move, change or delete it: the part stays.
@@ -1239,7 +1258,7 @@ The look of the window, as the owner showed it.
 - On a part with a live fuse or common an applied step is refused until these are applied too.
 - Tools that end exactly in a face of the part and the holes of fasteners go one by one, as before.
 
-## 0.0.89
+## 0.0.89 (2026-12-25)
 
 ### Added
 - **Many tools are cut out in one pass.** All negative bodies and cutting tools of a part that follow each other are taken out of it at once, also when they go through each other. A cylinder with 500 blunt tools: 50 s instead of 42 minutes, with the same volume, area and 2323 faces; 100 tools 9 s instead of 150 s; 60 holes made by 60 lines in a plate 1.3 s instead of 38 s. One more tool goes on from the body before.
@@ -1257,7 +1276,7 @@ The look of the window, as the owner showed it.
 - Tools that end exactly in a face of the part, fuse, common and the holes of fasteners go one by one, as before.
 - After a cut the picture, the volume and the area are still made of the whole body: in large bodies this takes longer than the cut now.
 
-## 0.0.88
+## 0.0.88 (2026-12-25)
 
 ### Added
 - **The frame takes parts and faces of everything that is shown.** A part wholly in it is selected as a part, of the others the faces wholly in it (left to right) or touched by it (right to left). Ctrl or Shift adds. The status line counts: `selected: 2 parts, 5 faces of Plate.1`.
@@ -1281,7 +1300,7 @@ The look of the window, as the owner showed it.
 - No arrow for a thing that may go one way only is shown anywhere (the handle can do it).
 - No ring for turning on the selection: the tool Move has it.
 
-## 0.0.87
+## 0.0.87 (2026-12-25)
 
 ### Added
 - **A start does not compute the working project again.** Beside `work\project.cadaster` lies `project-bodies.cdg`: the same project with its finished bodies, written 3 s after the last change and when the program is closed. The commands stay the truth: the copy is used only when its commands are the first ones of the project, line for line; after a crash the later commands are run on it, else all are. A turned housing with threads of 76 commands: first picture after 0.2 s instead of 18 to 23 s.
@@ -1299,7 +1318,7 @@ The look of the window, as the owner showed it.
 - A file that is added to an open project, `--open` and the command line compute without a progress line.
 - After a `.cdg` was opened, the first change of a part computes all steps of that part once.
 
-## 0.0.86
+## 0.0.86 (2026-12-24)
 
 ### Added
 - STL files with well shaped triangles for EVERY body, not only for vases: cylinders and cones as rings and rows, balls, rings (rounds), threads, twisted and free-form walls each as a net along their own directions with nearly square cells, flat faces filled evenly. The edge between two faces is one row of points for both. Fine only where something is small, with a slow change around it. Settings `stl.mesh` regular|faces (regular), `stl.grade` (2: how many times longer a side may be than the one beside it); `stl.edge_mm` counts for every body now. The answer of `stl file` says what was written.
@@ -1314,7 +1333,7 @@ The look of the window, as the owner showed it.
 
 ### Not yet
 - The picture keeps its own quicker triangles: the regular net takes up to some seconds per part.
-## 0.0.85
+## 0.0.85 (2026-12-24)
 
 ### Added
 - **An instance can be made a part of its own.** Right click it (in the tree or in the view): "Make own". Or the panel Copy (tab Structure), its tab "Make own", with the row, its sketches yes or no, and the name it will get, shown before OK. It keeps the model with the whole history, its place, material, strength, coating and article, and has no tie to the others any more: `Plate.1.1` becomes `Plate.2` and is counted apart in the parts list. Command `own [row <rows>] [sketches] [name <text>]`; an assembly: every instance in it. One undo takes it back. In the ribbon set `direct` the button Unshare does the same for the selected rows.
@@ -1348,7 +1367,7 @@ The look of the window, as the owner showed it.
 ### Fixed
 - A start with a file waited 1.5 s for every window that had been ended by force (Task Manager, shutdown) on a system that does not refuse the connection at once; now 0.3 s.
 
-## 0.0.83
+## 0.0.83 (2026-12-24)
 
 ### Added
 - **Any face can be deleted, on any body, also one read from a STEP file.** Click a face, press Delete: it goes, and the faces round it grow, each on its own surface, until they close the gap. A hole, a pocket, a notch, a rib, a pin, a groove, a step of a shaft, a fillet or a chain of them, a chamfer, a cut thread. It is a new step of the part (`delete 1 face (the hole of diameter 6)`): nothing before it is touched, Undo takes it back.
@@ -1367,7 +1386,7 @@ The look of the window, as the owner showed it.
 
 ### Not yet
 - Free-form faces do not grow (a free-form body can still lose a hole that lies wholly inside a face). An edge cannot be selected with a click: use `delete face edge`.
-## 0.0.82
+## 0.0.82 (2026-12-24)
 
 ### Added
 - The mouse over a face says in one line what made it (fillet, chamfer, hole, thread, pull with its lean, bend, vase, gear; the numbers the step holds) and what it is: flat, cylinder, cone, ball, torus (main and minor radius), screw face, free-form. Edges: line, circle, arc with radius and angle. Setting `view.hover_info` off|short|full (short).
@@ -1376,7 +1395,7 @@ The look of the window, as the owner showed it.
 - The title strip shows the fork beside the version.
 - Kernel: `Body::area_of_face`.
 
-## 0.0.81
+## 0.0.81 (2026-12-24)
 
 ### Added
 - A file opened while the project holds something is ADDED: its parts and sketches come in as rows of their own, names that are taken get the next number with everything that refers to them, one undo takes the whole file away. A `.cdg` is added without building its bodies. Setting `files.open_into` add|replace|ask (add). An empty project is replaced as before.
@@ -1393,7 +1412,7 @@ The look of the window, as the owner showed it.
 - An undo moved the flat pattern of a sheet part to another place.
 - Bodies outside the window are not drawn, and the mouse asks only bodies it can be over: large projects are quicker.
 
-## 0.0.80
+## 0.0.80 (2026-12-24)
 
 ### Added
 - Bodies that touch can be combined. `fuse`, `cut` and `common` take faces that lie on each other or in each other (flat, cylinder, cone, ball, ring), a tool whose wall lies in a wall of the part, edges and corners that lie in a face. A hook swept in five pieces becomes one body; a slot whose side is the side of the part leaves no sliver, so the "0.0001 mm further out" is not needed any more. Extrude on or into a body uses it too.

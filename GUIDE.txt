@@ -1,4 +1,4 @@
-CADaster 0.0.142   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.143   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
@@ -39,6 +39,12 @@ I WANT TO ...                          -> READ
   write a project as code, parameters  -> New in 0.0.99 (CADaster Code)
   watch a lesson, record a video      -> New in 0.0.105 (a show)
   pictures of parts, an atlas          -> guides\pictures.md ; New in 0.0.96 (pictures)
+
+New in 0.0.143: the window "What is new"
+  After an update the program shows once what the new version added, changed and fixed, and what the versions you skipped
+  did, with the sign of the program, the version and its date. Close it with OK, Enter, Esc or a click beside it.
+  File > Help > What is new shows it again at any time. To never see it at the start: set start.whats_new 0
+  It is not shown when the program is started without a window or with a file, and never over a lesson.
 
 New in 0.0.142: rounding a corner of a sketch; menu lines start the tool in their way
   ROUNDING A CORNER OF A SKETCH

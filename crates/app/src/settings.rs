@@ -10,6 +10,7 @@ use std::collections::HashMap;
 const DEFAULTS: &[(&str, &str, &str)] = &[
     ("window.width", "1200", "size of the window at the start, in pixels"),
     ("window.height", "800", ""),
+    ("start.whats_new", "1", "1: the first start of a new version shows what is new in it; 0: never (the button File > Help > What is new shows it at any time)"),
     ("gpu.wait_for_screen", "0", "1: wait for the screen before every picture (no tearing, but the picture follows the mouse later)"),
     ("gpu.smooth_edges", "4", "samples per pixel: 1 (off) or 4"),
     ("mouse.no_snap_while_held", "shift", "while this key is held nothing is caught, held or rounded, the point is where the mouse is: ctrl, alt or shift"),

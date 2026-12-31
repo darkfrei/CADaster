@@ -35,6 +35,8 @@ pub(crate) fn register(r: &mut Registry) {
         .lit(|a: &App| a.set.s("view.theme") == "light"));
     r.add(Action::new("look.settings", "Settings", "look.settings", '\u{e010}',
         "the settings window: switch materials, thicknesses, threads and fasteners on or off, add rows, change the settings of the program"));
+    r.add(Action::new("help.whats_new", "What is new", "sys.info", crate::whats_new::KEY,
+        "what this version added and changed (at the start it is shown once after an update: setting start.whats_new)"));
     r.add(Action::new("sketch.new", "New", "sketch.new", '+',
         "a new sketch; it asks how and where: on a plane or a flat face, at a distance from one, by a point and a direction, through three points, by numbers, through the axis of a cylinder"));
     r.add(Action::new("sketch.xy", "XY", "plane.xy", '\u{e03a}',
@@ -278,6 +280,7 @@ pub(crate) fn register(r: &mut Registry) {
     r.place("File", "File", "file.save_picture");
     r.place("File", "Look", "look.theme");
     r.place("File", "Look", "look.settings");
+    r.place("File", "Help", "help.whats_new");
     r.place_small("Sketch", "Sketch", "sketch.xy");
     r.place_small("Sketch", "Sketch", "sketch.xz");
     r.place_small("Sketch", "Sketch", "sketch.yz");

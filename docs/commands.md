@@ -1364,6 +1364,10 @@ Lines of a `.cadaster-part` file that are new: `sketch origin .. x_axis .. y_axi
 Keys: a letter with Ctrl held does nothing but: Ctrl with the key of Undo (takes back), Ctrl+C, Ctrl+V; Ctrl+Y and Ctrl+Shift with the key
 of Undo say "there is no redo yet".
 
+## Changed in 0.0.143 (the window "What is new")
+
+- `ui help.whats_new` shows the window; setting `start.whats_new`.
+
 ## Changed in 0.0.142 (rounding a corner of a sketch)
 
 - `roundcorner line <a> <b> radius <r>` (also `sketch:round_corner`): rounds the corner where the two lines meet with a true arc.

@@ -296,6 +296,10 @@ impl App {
     /// a corner of the open list is dragged: it moves or changes its size. true: used
     pub(crate) fn popup_moved(&mut self, sx: f64, sy: f64, dx: f64, dy: f64) -> bool {
         let (row_h, size) = (self.row_h(), self.size);
+        // (under the window "What is new" nothing lights up; its OK does)
+        if self.theatre.news.is_some() {
+            return true;
+        }
         // the bars of a table list (table_list.rs) take room too
         let (xt, xb) = self.popup.as_ref().map_or((0.0, 0.0), |p| self.list_extra(p.kind));
         // (the list with pictures lights the entry under the mouse and shows its picture large)

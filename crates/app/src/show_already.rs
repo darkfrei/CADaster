@@ -26,10 +26,10 @@ fn close(app: &App, a: &View, b: &View) -> bool {
 /// where `go` would take the camera is where it is. The program is left as it was
 fn view_stays(app: &mut App, go: impl FnOnce(&mut App)) -> bool {
     crate::glide::finish(app);
-    let (was, fitted) = (app.view.clone(), app.fitted);
+    let (was, fitted, fitting) = (app.view.clone(), app.fitted, app.fitting.clone());
     go(app);
     let goal = std::mem::replace(&mut app.view, was);
-    app.fitted = fitted;
+    (app.fitted, app.fitting) = (fitted, fitting);
     close(app, &app.view, &goal)
 }
 

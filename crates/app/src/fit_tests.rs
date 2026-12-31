@@ -187,3 +187,108 @@ fn in_a_window_an_untouched_fit_is_made_again_when_the_size_changes() {
     a.sized(1600, 1200);
     assert_eq!(a.view.zoom, zoom);
 }
+
+fn run(a: &mut App, line: &str) {
+    a.script(line).unwrap_or_else(|e| panic!("{line}: {e}"));
+    assert!(!a.note.starts_with('!'), "{line}: {}", a.note);
+    crate::glide::finish(a);
+}
+
+#[test]
+fn a_panel_that_opens_or_closes_after_fit_is_fitted_again_and_a_moved_view_stays() {
+    let mut a = app(1600, 1200, &["rect from 0 0 to 80 10", "extrude height 6"]);
+    let points: Vec<_> = a.part_of(a.project.part).unwrap().points.iter().map(|p| (*p, 0.0, 0.0)).collect();
+    run(&mut a, "view fit");
+    fills(&a, seen(&a, &points), false, 0.8, "before");
+    run(&mut a, "ui model.hole");
+    assert!(a.right_taken(), "{}", a.note);
+    fills(&a, seen(&a, &points), true, 0.8, "a panel opened");
+    run(&mut a, "key esc");
+    assert!(!a.right_taken());
+    fills(&a, seen(&a, &points), false, 0.8, "the panel closed");
+    // the tree goes and comes
+    run(&mut a, "view tree off");
+    fills(&a, seen(&a, &points), false, 0.8, "no tree");
+    run(&mut a, "view tree on");
+    // Fit all stays Fit all
+    run(&mut a, "rect from 0 100 to 5 105; extrude height 5");
+    run(&mut a, "view fit all");
+    let before = a.fit_box().unwrap();
+    run(&mut a, "ui model.hole");
+    let w = area(&a, true);
+    let b = a.fit_box().unwrap();
+    assert!(a.fitting.all && b != before && b[2] <= w[2] && b[0] >= w[0], "{b:?} {w:?}");
+    run(&mut a, "key esc");
+    // a view that was moved since: never touched
+    for moved in ["wheel 2", "key left", "mdrag 800 600 850 640"] {
+        run(&mut a, "view fit");
+        run(&mut a, moved);
+        let view = (a.view.turn, a.view.zoom, a.view.middle);
+        run(&mut a, "ui model.hole");
+        assert!(a.right_taken(), "{}", a.note);
+        assert_eq!(view, (a.view.turn, a.view.zoom, a.view.middle), "{moved}");
+        run(&mut a, "key esc");
+        assert_eq!(view, (a.view.turn, a.view.zoom, a.view.middle), "{moved}");
+    }
+}
+
+#[test]
+fn a_fit_made_again_glides_and_an_empty_plane_is_left_alone() {
+    let mut a = app(1600, 1200, &["rect from 0 0 to 80 10", "extrude height 6", "view fit"]);
+    a.script("anim window on").unwrap();
+    let was = a.view.zoom;
+    a.script("ui model.hole").unwrap();
+    assert!(crate::glide::runs(&a) && a.view.zoom == was, "the view is on its way");
+    crate::glide::finish(&mut a);
+    assert!(a.view.zoom < was && a.fit_stands());
+    let mut a = app(1600, 1200, &["ui sketch.xy"]);
+    let view = (a.view.zoom, a.view.middle, a.view.shift);
+    run(&mut a, "key r");
+    assert!(a.right_taken());
+    assert_eq!(view, (a.view.zoom, a.view.middle, a.view.shift));
+}
+
+#[test]
+fn fit_with_pull_open_shows_the_sketch_and_the_body() {
+    let start = ["rect from 0 0 to 10 10", "extrude height 5", "sketch xy", "sketch:circle { at = {-90, 40}, radius = 4 }", "sketch:circle { at = {120, -30}, radius = 4 }"];
+    let mut a = app(1600, 1200, &start);
+    run(&mut a, "view fit");
+    for opening in ["key e", "view fit", "view corner; view fit"] {
+        run(&mut a, opening);
+        assert!(a.pull().is_some(), "{}", a.note);
+        let [x0, y0, x1, y1] = area(&a, true);
+        let body = a.part_of(a.project.part).unwrap().points.iter().copied();
+        let ring = [(-90.0, 40.0), (120.0, -30.0)].into_iter().flat_map(|(x, y): (f64, f64)| [[x - 4.0, y, 0.0], [x + 4.0, y, 0.0], [x, y - 4.0, 0.0], [x, y + 4.0, 0.0]]);
+        for p in body.chain(ring) {
+            let q = a.view.at(&p, a.size.0, a.size.1);
+            assert!(q[0] >= x0 && q[0] <= x1 && q[1] >= y0 && q[1] <= y1, "{opening}: {p:?} at {q:?}");
+        }
+    }
+}
+
+#[test]
+fn the_fit_button_has_a_menu_with_fit_all_in_both_sets() {
+    for set in ["default", "direct"] {
+        let mut a = app(1600, 1200, &["rect from 0 0 to 10 10", "extrude height 5", "rect from 0 100 to 5 105", "extrude height 5"]);
+        run(&mut a, &format!("ribbon set {set}"));
+        let tabs = a.ribbon.layout.tabs.len();
+        let menu = (0..tabs).flat_map(|t| a.ribbon.shown(&a, t)).find(|b| b.id == Some("view.fit") && !b.menu.is_empty()).unwrap_or_else(|| panic!("{set}: no menu")).menu.clone();
+        assert!(menu.iter().any(|e| e.label == "Fit" && e.run == "ui view.fit"), "{set}");
+        let all = menu.iter().find(|e| e.label == "Fit all").unwrap_or_else(|| panic!("{set}: no Fit all"));
+        assert_eq!(all.run, "view fit all", "{set}");
+        crate::ribbon::run_line(&mut a, all);
+        assert_eq!(a.note, "everything that is shown is in the window", "{set}");
+    }
+}
+
+#[test]
+fn what_was_drawn_after_fit_does_not_take_the_view_away_when_a_panel_goes() {
+    let mut a = app(1600, 1200, &["rect from 0 0 to 80 40"]);
+    run(&mut a, "key v; view fit");
+    // the tabs of a tool come (a fit of the same), a small thing is drawn, they go
+    run(&mut a, "key r");
+    run(&mut a, "rect from 30 10 to 34 14");
+    run(&mut a, "key v");
+    assert!(!a.right_taken());
+    fills(&a, seen(&a, &rect_points(80.0, 40.0)), false, 0.8, "what Fit showed is still in it");
+}

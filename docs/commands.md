@@ -1364,6 +1364,11 @@ Lines of a `.cadaster-part` file that are new: `sketch origin .. x_axis .. y_axi
 Keys: a letter with Ctrl held does nothing but: Ctrl with the key of Undo (takes back), Ctrl+C, Ctrl+V; Ctrl+Y and Ctrl+Shift with the key
 of Undo say "there is no redo yet".
 
+## Changed in 0.0.151 (the fitted view follows the free area)
+
+- New: `view sees at <x> <y>` / `view sees point <x> <y> <z>` (`view:sees { at = {x, y} }`, `{ point = {x, y, z} }`) - a question: would the point be seen; yes, or why not.
+- `view fit` with a pull panel open takes the open sketch's drawing, the active part and the preview together.
+
 ## Changed in 0.0.150 (regions chosen in the picture)
 
 - No command changed. In the window and in lessons: `click at x y` / `ui:click{ at = {x, y} }` inside a region takes it alone while Pull, Turned or Sheet plate is open; with `ctrl` it adds or drops; `dclick at` / `double = true` takes the outline round the point.

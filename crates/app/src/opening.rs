@@ -249,6 +249,7 @@ impl App {
     /// a button of the mouse went down
     pub fn press(&mut self, sx: f64, sy: f64, button: &str) {
         let waits = self.saving.then.is_some();
+        self.fitting.held = true;
         self.press_inner(sx, sy, button);
         self.settle();
         // (a click that gave up the name of "save first" does nothing else: its note stays to be read)

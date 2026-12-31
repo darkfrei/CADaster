@@ -260,6 +260,8 @@ impl App {
     /// ... and is done: when it put the view elsewhere, the view goes there from where it was (view.glide_seconds). So nothing that
     /// changes the view has to know of this. `hand`: in the window, by the clock of the machine; else a script with `anim window on`
     pub(crate) fn glide_from(&mut self, was: View, hand: bool) {
+        // (what was done may have opened or closed a panel: an untouched Fit is made again, and the view glides there)
+        self.area_follows();
         if self.glide.run.is_some() || same(&was, &self.view) {
             return;
         }

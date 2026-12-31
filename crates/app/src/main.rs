@@ -241,6 +241,7 @@ mod curve_words;
 mod curves;
 mod curve_tool;
 mod view;
+mod view_sees;
 mod view_places;
 mod whats_new;
 mod named;

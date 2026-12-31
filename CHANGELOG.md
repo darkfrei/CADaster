@@ -2,6 +2,22 @@
 
 All notable changes to CADaster, newest version first. Russian version: [CHANGELOG.ru.md](CHANGELOG.ru.md).
 
+## 0.0.151 (2026-12-31)
+
+The picture stays whole: a view that Fit made moves aside when a panel opens over it.
+
+### Changed
+- **A fitted view follows the free part of the window**: after Fit, as long as nobody turned, moved or zoomed the view, it is
+  fitted again (with the usual glide) when a panel opens or closes at the right, or the tree or the ribbon is shown or hidden.
+  A view you moved yourself stays as it is.
+- **Fit with Extrude open** shows the sketch that is pulled together with the body and the preview. Before, it took the body
+  alone and the regions to click could lie under the panel.
+- The Fit button of the set "direct" has the list "Fit / Fit all" (the set "default" had it).
+
+### Added
+- `view sees at x y` (a point of the open sketch) and `view sees point x y z`: yes, or why not: outside the view, under the
+  tree, the ribbon, a panel (which), the status lines, or behind a body (which). For lessons and scripts.
+
 ## 0.0.150 (2026-12-31)
 
 Regions of a sketch are chosen in the picture: a click inside takes this region alone.

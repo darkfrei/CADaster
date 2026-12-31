@@ -1105,6 +1105,7 @@ pub(crate) const VERBS: &[Verb] = &[
     verb!("view":"from", "view $side", [], &[must("side", Word(&[("corner", "corner"), ("front", "front"), ("back", "back"), ("left", "left"), ("right", "right"), ("top", "top"), ("bottom", "bottom")]), Old::Here, "from where")], NONE, &[], "the view from a side", "view:from { side = \"top\" }"),
     verb!("view":"fit", "view fit", [], &[may("all", Yes, Old::Flag("all"), "everything that is shown; left out: the active part")], NONE, &[], "the whole active part into the window, or all that is shown", "view:fit { all = true }"),
     verb!("view":"area", "view.area", [], &[], NONE, &[], "a question: the work area in pixels and how much of it the box of the last Fit fills", "view:area {}"),
+    verb!("view":"sees", "view sees", [], &[may("at", XY, Old::As("at"), "a point of the open sketch"), may("point", XYZ, Old::As("point"), "a point in space")], &[&["at", "point"]], &["at", "point"], "a question: would this point be seen: \"yes\", or \"no: \" and why not", "view:sees { at = {10, 5} }"),
     verb!("view":"flip", "view flip", [], &[], NONE, &[], "from behind", "view:flip {}"),
     verb!("view":"last", "view last", [], &[], NONE, &[], "the view before", "view:last {}"),
     verb!("view":"lean", "view.lean", [], &[must("state", Word(&[("on", "on"), ("off", "off")]), Old::Itself, "on or off"), may("up", Word(&[("x", "x"), ("y", "y"), ("z", "z")]), Old::As("up"), "which axis points up in the printer")], NONE, &[], "the active part coloured by the lean of its walls", "view:lean { state = \"on\" }"),

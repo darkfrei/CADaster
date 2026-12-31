@@ -155,6 +155,7 @@ pub(crate) fn utilities(o: &mut Vec<Entry>, t: &str) {
     ui_icon(o, t, g, "rows.hide", "Hide", ic("util.hide", "view.eye_off"), Icon);
     ui_icon(o, t, g, "tool.properties", "Colour", ic("util.colour", "model.color"), Icon);
     ui_icon(o, t, g, "view.fit", "Fit", "view.fit", Icon);
+    with_menu(o, vec![ui_line("Fit", "view.fit"), line("Fit all", "way.fit_all", "everything that is shown into the window, whichever part is active (command view fit all)", "view fit all")]);
     main(o);
     ui_icon(o, t, g, "sys.command_line", "Command line", ic("util.command", "sys.command"), Icon);
     ui_as(o, t, g, "look.settings", "Settings", Icon);

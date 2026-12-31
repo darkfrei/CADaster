@@ -11,12 +11,23 @@ use crate::view::{View, CHAR_W};
 /// a point of the world, and how far what is drawn there reaches from it on the screen: to both sides and up and down, in pixels
 pub(crate) type Item = ([f64; 3], f64, f64);
 
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub(crate) struct State {
     /// what the last Fit boxed
     things: Vec<Item>,
     /// the view it made: turn, zoom, middle
     made: Option<([[f64; 3]; 3], f64, [f64; 3])>,
+    /// the work area and the size of the window it was made for
+    area: [f64; 4],
+    size: (usize, usize),
+    /// it was `view fit all`; it was the empty plane of a sketch (which a panel does not fit again)
+    pub(crate) all: bool,
+    plane: bool,
+    /// what the last Fit that was asked for boxed, and how long the log was then
+    asked: Vec<Item>,
+    log: usize,
+    /// a button of the mouse is down: nothing is fitted under the hand
+    pub(crate) held: bool,
 }
 
 fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
@@ -111,9 +122,27 @@ impl App {
         Some(things)
     }
 
+    /// with a panel open that works on the open sketch: what is drawn in it AND the bodies that are worked on (the active part, the
+    /// part the sketch lies on, the preview). None: there is no such panel, or nothing with an extent
+    fn panel_items(&self, f: &Frame) -> Option<Vec<Item>> {
+        let p = &self.project;
+        if crate::panels::none_open(self) || !crate::panels::shown(self) || !p.sketch_open() || !p.visible(p.open) || !self.open_sketch_seen() {
+            return None;
+        }
+        let mut rows: Vec<usize> = [Some(p.part), Some(p.open), p.tied(p.open)].into_iter().flatten().filter(|&i| i < p.nodes.len() && p.visible(i)).collect();
+        rows.sort_unstable();
+        rows.dedup();
+        let mut things = self.drawn_items(f).unwrap_or_default();
+        things.extend(bare(rows.into_iter().filter_map(|i| self.part_of(i)).flat_map(|b| b.points.iter().copied())));
+        spread(&things).then_some(things)
+    }
+
     /// what Fit is to box; None: the empty plane of a sketch (or nothing at all)
     fn fit_things(&self) -> Option<Vec<Item>> {
         let f = self.sketch_frame();
+        if let Some(things) = self.panel_items(&f) {
+            return Some(things);
+        }
         // (a sketch that was pulled and is still the open one, as after `extrude` of a command: the body is what is looked at, unless
         // the view is straight at the sketch, as a person has it who works in it)
         let worked_on = !self.project.sketch_used(self.project.open) || dot(self.view.turn[2], f.n).abs() > 1.0 - num!(angle.parallel.model);
@@ -145,15 +174,56 @@ impl App {
         self.view.shift = [self.tree_w() / 2.0, self.bar_h() / 2.0];
         self.view.fit(f.at((b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0, 0.0), (b[2] - b[0]).hypot(b[3] - b[1]) / 2.0, self.set.n("view.fit_part_of_window"), self.limits());
         self.fit_kept(bare([[b[0], b[1]], [b[2], b[1]], [b[2], b[3]], [b[0], b[3]]].map(|p| f.at(p[0], p[1], 0.0))));
+        self.fitting.plane = true;
     }
 
     fn fit_kept(&mut self, things: Vec<Item>) {
-        self.fitting = State { things, made: Some((self.view.turn, self.view.zoom, self.view.middle)) };
+        let made = Some((self.view.turn, self.view.zoom, self.view.middle));
+        let (asked, log) = (things.clone(), self.project.recipe().len());
+        self.fitting = State { things, made, area: self.work_area(), size: self.size, all: false, plane: false, asked, log, held: self.fitting.held };
     }
 
-    /// the view is still the one the last Fit made
+    /// the view is still the one the last Fit made (or is on its way to it)
     pub(crate) fn fit_stands(&self) -> bool {
-        self.fitting.made == Some((self.view.turn, self.view.zoom, self.view.middle))
+        let view = crate::glide::goal(self);
+        self.fitting.made == Some((view.turn, view.zoom, view.middle))
+    }
+
+    /// the last Fit once more, as it was asked for (Fit or Fit all), for what is there now. When commands were run since, what it
+    /// boxed then stays in the box: the view never goes closer to what was drawn last and loses what was in sight
+    pub(crate) fn fit_again(&mut self) {
+        let (all, log, asked) = (self.fitting.all, self.fitting.log, self.fitting.asked.clone());
+        if log == self.project.recipe().len() {
+            if !(all && self.fit_shown()) {
+                self.fit();
+            }
+            return;
+        }
+        let mut things = if all { self.shown_items() } else { self.fit_things().unwrap_or_default() };
+        things.extend(asked.iter().copied());
+        self.fit_to(things);
+        (self.fitting.all, self.fitting.log, self.fitting.asked) = (all, log, asked);
+    }
+
+    /// the window got its size: the first Fit, or an untouched one again
+    pub(crate) fn fit_sized(&mut self, again: bool) {
+        if !self.fitted {
+            self.fit();
+        } else if again {
+            self.fit_again();
+        }
+    }
+
+    /// after a key, a click or a command: a panel or the tree made the work area another one, and nobody moved the view since Fit
+    /// made it: it is fitted again (the glide is that of every change of the view: glide.rs). The empty plane of a sketch stays. A
+    /// window of another size is for `sized`
+    pub(crate) fn area_follows(&mut self) {
+        let last = &self.fitting;
+        if last.held || last.plane || last.made.is_none() || last.size != self.size || last.area == self.work_area() || !self.fit_stands() {
+            return;
+        }
+        crate::glide::finish(self);
+        self.fit_again();
     }
 
     /// the box of these things into the middle of the work area, `view.fit_fill` of it in the tighter direction
@@ -192,12 +262,17 @@ impl App {
         self.fit_kept(things);
     }
 
+    fn shown_items(&self) -> Vec<Item> {
+        let rows = (0..self.project.nodes.len()).filter(|&i| self.project.visible(i) && !self.project.is_sketch(i));
+        bare(rows.filter_map(|i| self.part_of(i)).flat_map(|p| p.points.iter().copied()))
+    }
+
     /// all bodies that are shown; false: there is none
     pub(crate) fn fit_shown(&mut self) -> bool {
-        let rows = (0..self.project.nodes.len()).filter(|&i| self.project.visible(i) && !self.project.is_sketch(i));
-        let things = bare(rows.filter_map(|i| self.part_of(i)).flat_map(|p| p.points.iter().copied()));
+        let things = self.shown_items();
         let some = !things.is_empty();
         self.fit_to(things);
+        self.fitting.all |= some;
         some
     }
 

@@ -55,7 +55,8 @@ fn the_tabs_of_the_spec_stand_in_order_with_their_groups_sizes_and_menus() {
     // Utilities: 12 icons in 4 columns of 3, the first column with menus
     let u: Vec<&crate::paint::Button> = b.iter().filter(|x| x.size == Size::Icon && x.x > find("Taper").x).collect();
     assert_eq!(u.len(), 12);
-    assert!(u[..3].iter().all(|x| !x.menu.is_empty()) && u[3..].iter().all(|x| x.menu.is_empty()));
+    // (and Fit, whose menu has Fit all)
+    assert!(u[..3].iter().all(|x| !x.menu.is_empty()) && u[3..].iter().all(|x| x.menu.is_empty() != (x.label == "Fit")));
     let mut xs: Vec<i64> = u.iter().map(|x| x.x as i64).collect();
     xs.dedup();
     assert_eq!(xs.len(), 4);

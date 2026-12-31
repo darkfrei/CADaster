@@ -156,11 +156,15 @@ impl App {
     }
 
     /// the interface command `view ...` (not logged): front, back, left, right, top, bottom
-    /// (seen from that side, with the up axis of the project up), corner, fit, fit all, area (the work area and what fills it), flip (from
+    /// (seen from that side, with the up axis of the project up), corner, fit, fit all, area (the work area and what fills it), sees (view_sees.rs), flip (from
     /// behind), last (the view before), tree on|off|switch, full on|off|switch (full screen:
     /// ribbon folded and tree hidden)
     pub(crate) fn view_command(&mut self, rest: &str) -> bool {
         let w: Vec<&str> = rest.split_whitespace().collect();
+        // (a question: it changes nothing, also not what `view last` goes back to)
+        if w.first() == Some(&"sees") {
+            return self.sees_word(&w[1..]);
+        }
         let before = self.view.clone();
         let ok = match w[..] {
             [dir @ ("front" | "back" | "left" | "right" | "top" | "bottom")] => {
@@ -238,7 +242,7 @@ impl App {
             _ => false,
         };
         if !ok {
-            self.note = String::from("! view front|back|left|right|top|bottom|corner|fit|fit all|flip|last, view tree on|off|switch, view full on|off|switch");
+            self.note = String::from("! view front|back|left|right|top|bottom|corner|fit|fit all|flip|last, view sees at x y, view sees point x y z, view tree on|off|switch, view full on|off|switch");
             return false;
         }
         self.view_before = Some(before);

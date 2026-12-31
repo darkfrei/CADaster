@@ -187,6 +187,7 @@ impl App {
                 let long = [behind(said, "length "), behind(said, "around "), behind(said, "line ")].into_iter().find_map(|v| v.first().copied());
                 Some(Answer::Named(long.map(|l| ("length", Answer::Num(l))).into_iter().chain([("text", Answer::Text(said.to_string()))]).collect()))
             }
+            ("view", "sees") => Some(Answer::Text(said.to_string())),
             ("view", "area") => {
                 let four = |b: [f64; 4]| list(&[b[0], b[1], b[2] - b[0], b[3] - b[1]]);
                 let a = self.work_area();

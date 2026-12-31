@@ -713,9 +713,7 @@ impl App {
         let again = self.theatre.window && self.fit_stands() && self.size != (w, h);
         self.size = (w, h);
         self.keep_view(bar, tree);
-        if !self.fitted || again {
-            self.fit();
-        }
+        self.fit_sized(again);
     }
 
     pub(crate) fn plane_half(&self) -> f64 {
@@ -1784,6 +1782,7 @@ impl App {
 
     /// a button went up (left, middle or right)
     pub fn release(&mut self, button: &str) {
+        self.fitting.held = false;
         if self.swin.open {
             if self.popup_release() {
                 return;
@@ -3567,7 +3566,7 @@ impl App {
         }
         for cmd in crate::pairs::commands_of(text).into_iter().map(str::trim).filter(|c| !c.is_empty()) {
             let was = crate::glide::before_command(self, cmd);
-            let (done, said) = self.answered(|a| a.script_line(cmd));
+            let (done, said) = self.answered(|a| (a.script_line(cmd), a.area_follows()).0);
             if let Some(was) = was {
                 self.glide_from(was, false);
             }

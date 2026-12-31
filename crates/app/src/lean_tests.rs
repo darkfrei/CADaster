@@ -132,9 +132,9 @@ fn refusals_say_the_line_and_the_height() {
     // one straight side drawn as two lines
     let mut a = app("poly points 0 0 10 0 20 0 20 10 0 10");
     refused(&mut a, "extrude height 5 lean_line 0 10", "line 0 and line 1 run into each other without a corner");
-    // a round corner that is used up
+    // a round corner told to lean, beside a side that stands: they come apart
     let mut a = app("poly points 5 0 30 0 30 20 0 20 0 5 arc 5 0 around 5 5");
-    refused(&mut a, "extrude height 8 lean_line 0 45 1 45 2 45 3 45 4 45", "is used up at height 5");
+    refused(&mut a, "extrude height 8 lean_line 0 45 4 45", "run into each other without a corner");
     // a line that is no side of what is taken
     let mut a = app("rect from 0 0 to 20 20; rect from 30 0 to 50 20");
     refused(&mut a, "extrude height 5 outline 1 lean_line 5 10", "line 5 has a lean of its own, but it is no side of what this pull takes");

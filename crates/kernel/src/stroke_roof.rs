@@ -10,7 +10,7 @@ use crate::boolean_proof::proved_whole;
 use crate::model::*;
 use crate::outline::Outline;
 use crate::outline_offset::Piece;
-use crate::ridge::Ridged;
+use crate::ridge::{sides, Ridged};
 use crate::stroke_net::{cross, dot, len, strokes_of, sub, Net, Wall};
 use std::f64::consts::{FRAC_PI_4, PI, TAU};
 use crate::space::lift as up;
@@ -296,6 +296,12 @@ pub fn to_roof(outer: &Outline, holes: &[Outline], height: f64, degrees: f64) ->
     changes.retain(|c| c.0 <= at_floor && c.1 >= at_top);
     let mut r = Roof { net: &net, walls, tracks: vec![], nodes: vec![] };
     let floor = section(&net, &r.walls, at_floor)?;
+    // (a wide plate whose small round corners were taken for the ends of strokes: the strokes are its rim alone)
+    let ring = |o: &Outline, hole: bool| sides(o, hole).map(|l| area(&l.into_iter().map(|p| (0, p)).collect()));
+    let whole = holes.iter().try_fold(ring(outer, false)?, |sum, h| ring(h, true).map(|a| sum + a))?;
+    if (floor.iter().map(area).sum::<f64>() - whole).abs() > num!(relative.result_check.lean_grow) * (1.0 + whole) {
+        return None;
+    }
     let (mut open, mut feet) = (vec![], vec![]);
     for ring in &floor {
         let mut l = vec![];

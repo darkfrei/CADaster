@@ -1,4 +1,4 @@
-CADaster 0.0.143   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.144   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
@@ -39,6 +39,18 @@ I WANT TO ...                          -> READ
   write a project as code, parameters  -> New in 0.0.99 (CADaster Code)
   watch a lesson, record a video      -> New in 0.0.105 (a show)
   pictures of parts, an atlas          -> guides\pictures.md ; New in 0.0.96 (pictures)
+
+New in 0.0.144: a leaning pull of an outline with round corners goes on above the corners
+  What    Round the corners of a sketch (0.2 mm) and pull it with an angle of 45 as high as you like.
+          A round corner gets smaller on the way up; where its radius is used up it is a sharp corner
+          from there on. A corner that turns inwards gets larger. Where all sides meet, the body ends
+          in a ridge or a point, and the answer says at which height.
+  Words   extrude height 5 angle 45
+          extrude height 7 angle 45 lean_line 0 0 6 0      two sides stand upright
+  Corners Between a side that leans and one that stands a round corner stands too (the slanted side
+          cuts it); the answer names such corners. A corner that you gave a lean by name keeps it.
+  Not     A round corner told by name to lean more than the side beside it (the outline would open);
+          sides that run into each other though they are no neighbours.
 
 New in 0.0.143: the window "What is new"
   After an update the program shows once what the new version added, changed and fixed, and what the versions you skipped

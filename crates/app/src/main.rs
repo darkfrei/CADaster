@@ -77,6 +77,8 @@ mod dash;
 mod keeping;
 #[cfg(test)]
 mod lean_tests;
+#[cfg(test)]
+mod lean_on_tests;
 mod backdrop;
 mod behind;
 mod building;

@@ -699,6 +699,11 @@ per side in the order of the outline. A line gives a plane, an arc a cone or cyl
 point (`Leaned::top` None, `height` where). Corners: line, ellipse arc, parabola, hyperbola; two cones with different leans a spline with
 its `Meet`. Refused with fault, height and place (`LeanRefusal::text` takes the names of the sides): TooFlat (89 degrees), NoCorner, Apart,
 Tip, Meet (no neighbours), Folds, Unproven. Every body is checked and its volume compared with the sum of its sections. Tests: tests/lean.rs.
+`leaning_on(outline, height, leans, free) -> Result<LeanedOn, LeanRefusal>` (after 0.0.143) goes on where an arc is in the way: an arc whose
+radius is used up ends in the tip of its cone and its neighbours meet in a sharp corner above (a circle in a point); a line may cut into
+the arc it touches (a line that leans more than a convex arc, less than a concave one). `free`: arcs whose lean was not asked for; where
+they would come apart from a line they take its lean (`LeanedOn::taken`). Still refused: such an arc that is not free, Apart, Meet, Folds.
+`to_roof` gives None for a wide plate with small round corners (it made a body of the rim alone). Tests: tests/lean_on.rs.
 ## Bodies that touch (2026-12-23)
 `combine_touching(&a, &b, Combine) -> Result<Change, Stop>` (src/boolean_touch.rs). For what `combine`, `change` and `combine_any` refuse as
 `Touching`: faces in faces, walls in walls, edges and corners in faces, tangent faces. It takes any other pair as well, but it is asked last.

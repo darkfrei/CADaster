@@ -216,7 +216,8 @@ struct Corner {
 }
 
 // the corner between the sides a and b that lies in p at height z
-fn corner(sides: &[Moving], (a, b): (usize, usize), z: f64, p: P2, v: VertexId) -> Result<Corner, LeanRefusal> {
+// (`on`: as `leaning_on` has it, a line may leave the arc it touches)
+fn corner(sides: &[Moving], (a, b): (usize, usize), z: f64, p: P2, v: VertexId, on: bool) -> Result<Corner, LeanRefusal> {
     let (x, y) = (&sides[a], &sides[b]);
     let ((da, na), (db, nb)) = (x.frame(p), y.frame(p));
     let turn = cross(da, db);
@@ -229,11 +230,14 @@ fn corner(sides: &[Moving], (a, b): (usize, usize), z: f64, p: P2, v: VertexId) 
         (Some((c, ..)), Some((e, ..))) => dist(c, e) < num!(length.same_geometry.lean_near),
         _ => false,
     };
+    // the line of the two leaves the arc it touches here, and cuts it from here on
+    let mut leaves = false;
     if one_circle || (x.arc.is_some() || y.arc.is_some()) && turn.abs() < num!(angle.tangent.lean_smooth) {
-        if !same || !ahead {
+        leaves = on && !same && ahead && cuts_in(x, y);
+        if !ahead || !same && !leaves {
             return none();
         }
-        if one_circle || turn.abs() < num!(angle.tangent.lean_corner_2) {
+        if !leaves && (one_circle || turn.abs() < num!(angle.tangent.lean_corner_2)) {
             return made(Way::Straight([na[0] * x.k, na[1] * x.k]), f64::INFINITY);
         }
     }
@@ -254,9 +258,21 @@ fn corner(sides: &[Moving], (a, b): (usize, usize), z: f64, p: P2, v: VertexId) 
             let (l, o, one) = if x.arc.is_none() { (x, y, true) } else { (y, x, false) };
             let (c, r, s) = o.arc.unwrap_or(([0.0; 2], 0.0, 1.0));
             let far = dot(l.n, c) - l.c;
-            let side = if dot(sub(p, c), l.d) >= 0.0 { 1.0 } else { -1.0 };
-            made(Way::LineArc { first: one, side }, first(&[(far - r, s * o.k - l.k), (-far - r, s * o.k + l.k)]))
+            // (from the place where they touch: a convex arc is cut on its own side of it, a concave one on that of the line)
+            let side = if leaves { if one { s } else { -s } } else if dot(sub(p, c), l.d) >= 0.0 { 1.0 } else { -1.0 };
+            let ends = [(far - r, s * o.k - l.k), (-far - r, s * o.k + l.k)];
+            // (where they touch now is not where they part)
+            made(Way::LineArc { first: one, side }, first(if !leaves { &ends[..] } else if s > 0.0 { &ends[1..] } else { &ends[..1] }))
         }
+    }
+}
+
+// a line and an arc that touch, with different leans: do they cut each other a little higher, or come apart
+fn cuts_in(x: &Moving, y: &Moving) -> bool {
+    match (x.arc, y.arc) {
+        (Some((_, _, s)), None) => s * (y.k - x.k) > 0.0,
+        (None, Some((_, _, s))) => s * (x.k - y.k) > 0.0,
+        _ => false,
     }
 }
 
@@ -377,6 +393,11 @@ impl Stage {
             for j in (0..n).filter(|&j| j != c && j != (c + n - 1) % n) {
                 let m = &sides[self.on[j]];
                 let mine = self.on[if (j + 1) % n == (c + n - 1) % n { c } else { (c + n - 1) % n }];
+                // (a corner on an arc and the line that touches this arc: they come together where the arc ends, not before)
+                let touches = |arc: usize, k: usize| sides[self.on[arc]].arc.is_some() && m.arc.is_none() && self.at[k].straight();
+                if j == (c + 1) % n && touches(c, j) || j == (c + n - 2) % n && touches((c + n - 1) % n, (c + n - 1) % n) {
+                    continue;
+                }
                 let far = |z: f64| m.off(self.at[c].at(sides, z), z);
                 let mut hits = vec![];
                 if self.at[c].straight() && m.arc.is_none() {
@@ -630,9 +651,33 @@ enum Node {
 /// (`leans`: one for every side of the outline, in its order). A line gives a plane, an arc a cone or a cylinder. Where a
 /// side gets no length any more its neighbours meet and go on together; where nothing is left the body ends in a ridge or a
 /// point, at the height or before it (`Leaned::height`). A circle leans as a whole (`tapered`).
-/// Not built, and refused: sides that meet though they are no neighbours (the outline would fall into two); an arc whose
-/// radius is used up; two sides that run smoothly into each other with different leans.
+/// Refused: sides that meet though they are no neighbours (the outline would fall into two; not built); and what `leaning_on`
+/// /// does: an arc whose radius is used up; two sides that run smoothly into each other with different leans.
 pub fn leaning(outline: &Outline, height: f64, leans: &[Lean]) -> Result<Leaned, LeanRefusal> {
+    pulled(outline, height, leans, None).map(|l| l.0)
+}
+
+/// what `leaning_on` made
+#[derive(Clone, Debug, PartialEq)]
+pub struct LeanedOn {
+    pub made: Leaned,
+    /// the arcs that took the lean of the line they touch, and that lean in degrees (+ inwards)
+    pub taken: Vec<(usize, f64)>,
+}
+
+/// As `leaning`, and it goes on where an arc is in the way, as the offset of the outline does:
+/// - an arc whose radius is used up ends there in the tip of its cone; its two neighbours meet in a sharp corner from there on.
+///   A whole circle ends in a point (`walls` names one half of its cone, the other is a face of its own);
+/// - a line may lean otherwise than an arc it touches when it cuts into that arc: a line that leans more than a convex arc (an
+///   upright round corner cut by a roof), or less than a concave one. The other way round they come apart: refused.
+///
+/// `free`: for every side, whether its lean was not asked for by name. Such an arc, if it would come apart from a line it touches,
+/// takes the lean of that line (`taken`).
+pub fn leaning_on(outline: &Outline, height: f64, leans: &[Lean], free: &[bool]) -> Result<LeanedOn, LeanRefusal> {
+    pulled(outline, height, leans, Some(free)).map(|(made, taken)| LeanedOn { made, taken })
+}
+
+fn pulled(outline: &Outline, height: f64, leans: &[Lean], free: Option<&[bool]>) -> Result<(Leaned, Vec<(usize, f64)>), LeanRefusal> {
     let input = |e: Refusal| LeanRefusal::new(LeanFault::Input(e));
     let value = |l: &Lean| match l { Lean::Degrees(v) | Lean::Reach(v) => *v };
     if !height.is_finite() || !finite(outline) || leans.iter().any(|l| !value(l).is_finite()) {
@@ -661,10 +706,18 @@ pub fn leaning(outline: &Outline, height: f64, leans: &[Lean]) -> Result<Leaned,
             }
             let k = rate(0)?;
             if radius - k * height <= num!(length.smallest_size.lean_near) {
+                if free.is_some() {
+                    let ([x, y], r) = (*center, *radius);
+                    let half = |from: P2, to: P2| Seg { from, to, arc: Some((*center, true)) };
+                    let mut l = grow(&[half([x + r, y], [x - r, y]), half([x - r, y], [x + r, y])], &[k; 2], height, true)?;
+                    l.walls.truncate(1);
+                    l.gone.truncate(1);
+                    return Ok((l, vec![]));
+                }
                 return Err(LeanRefusal::here(LeanFault::Tip { side: 0 }, radius / k, *center));
             }
             let body = tapered(outline, height, k.atan().to_degrees()).map_err(input)?;
-            return Ok(Leaned { walls: vec![FaceId(2)], bottom: FaceId(1), top: Some(FaceId(0)), height, gone: vec![], body });
+            return Ok((Leaned { walls: vec![FaceId(2)], bottom: FaceId(1), top: Some(FaceId(0)), height, gone: vec![], body }, vec![]));
         }
         Outline::Path(p) => (0..p.len()).map(|i| Seg { from: p[i], to: p[(i + 1) % p.len()], arc: None }).collect(),
         Outline::Bent { start, sides } => bent::segs(*start, sides),
@@ -678,10 +731,11 @@ pub fn leaning(outline: &Outline, height: f64, leans: &[Lean]) -> Result<Leaned,
     let back = bent::area(&g) < 0.0;
     let g = if back { k.reverse(); bent::reverse(&g) } else { g };
     let own = |i: usize| if back { n - 1 - i } else { i };
-    grow(&g, &k, height).map(|mut l| {
+    let taken = free.map_or(vec![], |f| follow(&g, &mut k, &|i| f.get(own(i)).copied().unwrap_or(false)));
+    grow(&g, &k, height, free.is_some()).map(|mut l| {
         l.walls = (0..n).map(|i| l.walls[own(i)]).collect();
         l.gone.iter_mut().for_each(|s| s.0 = own(s.0));
-        l
+        (l, taken.iter().map(|&i| (own(i), k[i].atan().to_degrees())).collect())
     }).map_err(|mut e| {
         match &mut e.fault {
             LeanFault::NoCorner { sides } | LeanFault::Apart { sides } | LeanFault::Meet { sides } => *sides = sides.map(own),
@@ -692,8 +746,25 @@ pub fn leaning(outline: &Outline, height: f64, leans: &[Lean]) -> Result<Leaned,
     })
 }
 
-// the body over a counter-clockwise outline; k: how far every side goes inwards per mm
-fn grow(g: &[Seg], k: &[f64], height: f64) -> Result<Leaned, LeanRefusal> {
+// the arcs `free` that would come apart from a line they touch lean as that line does; answers them
+fn follow(g: &[Seg], k: &mut [f64], free: &dyn Fn(usize) -> bool) -> Vec<usize> {
+    let n = g.len();
+    let was = k.to_vec();
+    (0..n).filter(|&i| {
+        let Some((_, ccw)) = g[i].arc.filter(|_| free(i)) else { return false };
+        for (j, p) in [((i + n - 1) % n, g[i].from), ((i + 1) % n, g[i].to)] {
+            let (a, l) = (Moving::new(&g[i], was[i]).frame(p).0, &g[j]);
+            let d = Moving::new(l, was[j]).frame(p).0;
+            if l.arc.is_none() && cross(a, d).abs() < num!(angle.tangent.lean_smooth) && dot(a, d) > 0.0 {
+                k[i] = if ccw { k[i].min(was[j]) } else { k[i].max(was[j]) };
+            }
+        }
+        k[i] != was[i]
+    }).collect()
+}
+
+// the body over a counter-clockwise outline; on: past the end of an arc, see `leaning_on`; k: how far every side goes inwards per mm
+fn grow(g: &[Seg], k: &[f64], height: f64, on: bool) -> Result<Leaned, LeanRefusal> {
     let n = g.len();
     let sides: Vec<Moving> = (0..n).map(|i| Moving::new(&g[i], k[i])).collect();
     let mut b = Body::empty();
@@ -712,7 +783,7 @@ fn grow(g: &[Seg], k: &[f64], height: f64) -> Result<Leaned, LeanRefusal> {
     let mut gone: Vec<(usize, f64)> = vec![];
     // the area of the sections, summed up over the height: the proof of the body
     let mut sum = 0.0;
-    let mut stage = Stage { on: (0..n).collect(), at: (0..n).map(|i| corner(&sides, ((i + n - 1) % n, i), 0.0, g[i].from, feet[i])).collect::<Result<_, _>>()? };
+    let mut stage = Stage { on: (0..n).collect(), at: (0..n).map(|i| corner(&sides, ((i + n - 1) % n, i), 0.0, g[i].from, feet[i], on)).collect::<Result<_, _>>()? };
     let mut z0 = 0.0;
     let end = loop {
         let m = stage.on.len();
@@ -720,7 +791,13 @@ fn grow(g: &[Seg], k: &[f64], height: f64) -> Result<Leaned, LeanRefusal> {
         // two sides alone end together where they part
         let pair = m == 2 && sides[stage.on[0]].arc.is_some() | sides[stage.on[1]].arc.is_some();
         let top = height.min(part);
-        let ends: Vec<Option<f64>> = (0..m).map(|i| stage.end_of(&sides, i, z0, top)).collect();
+        // the height where the radius of side i is used up
+        let tip = |i: usize| sides[i].arc.filter(|_| on).map(|(_, r, s)| r / (s * sides[i].k)).filter(|t| *t > z0 && *t <= top + num!(length.lies_on.lean_near));
+        let ends: Vec<Option<f64>> = (0..m).map(|i| match tip(stage.on[i]) {
+            // (it has no length left there, whatever its corners do)
+            Some(t) => Some(stage.end_of(&sides, i, z0, t.min(top)).unwrap_or(t.min(top))),
+            None => stage.end_of(&sides, i, z0, top),
+        }).collect();
         let mut z1 = ends.iter().flatten().fold(height, |a, b| a.min(*b));
         let mut all = false;
         if part < z1 - num!(length.contact.solids) || pair && part <= z1 + num!(length.contact.sheet_app) {
@@ -733,7 +810,7 @@ fn grow(g: &[Seg], k: &[f64], height: f64) -> Result<Leaned, LeanRefusal> {
             (z1, all) = (part.min(height), true);
         }
         for &i in &stage.on {
-            if let Some((c, r, s)) = sides[i].arc {
+            if let Some((c, r, s)) = sides[i].arc.filter(|_| !on) {
                 let tip = r / (s * sides[i].k);
                 if tip > z0 && tip <= z1 + num!(length.lies_on.lean_near) {
                     return Err(LeanRefusal::here(LeanFault::Tip { side: i }, tip, c));
@@ -896,12 +973,15 @@ fn grow(g: &[Seg], k: &[f64], height: f64) -> Result<Leaned, LeanRefusal> {
         for (i, (s, node)) in rest.iter().enumerate() {
             next.at.push(match node {
                 Node::Keep(c) => *c,
-                Node::New(v, p) => corner(&sides, (rest[(i + r - 1) % r].0, *s), z1, *p, *v)?,
+                Node::New(v, p) => corner(&sides, (rest[(i + r - 1) % r].0, *s), z1, *p, *v, on)?,
             });
         }
         // (a side that would grow backwards from here: the sides that are left cross each other)
-        let step = z1 + num!(march.step.lean_grow) * (height - z1).min(1.0);
-        if next.at.iter().any(|c| c.apart < step) || !left_to_right(&next, &sides, &left, step) {
+        let step = num!(march.step.lean_grow);
+        // (a round corner may end a hair above another one: then a shorter step tells)
+        let steps = [step, step * step.sqrt()].map(|s| z1 + s * (height - z1).min(1.0));
+        let runs = |z: f64| next.at.iter().all(|c| c.apart >= z) && left_to_right(&next, &sides, &left, z);
+        if !(runs(steps[0]) || on && runs(steps[1])) {
             return Err(LeanRefusal::here(LeanFault::Folds, z1, middle(&at)));
         }
         (stage, z0) = (next, z1);

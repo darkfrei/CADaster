@@ -195,7 +195,7 @@ pub mod whole {
 mod teeth;
 pub use teeth::{axes_apart, largest_shift, mesh_with_screws, round_wall, running, toothed, with_teeth, EndCut, Flank, Running, Teeth, TeethFault, Toothed};
 mod lean;
-pub use lean::{leaning, Lean, LeanFault, LeanRefusal, Leaned};
+pub use lean::{leaning, leaning_on, Lean, LeanFault, LeanRefusal, Leaned, LeanedOn};
 mod defeature;
 mod defeature_way;
 mod defeature_words;

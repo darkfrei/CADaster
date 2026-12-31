@@ -2084,7 +2084,7 @@ impl Project {
                 }
                 // one body: its measures, like every other pull says them
                 let facts = match &made[..] {
-                    [(_, d, _)] => d.part.as_ref().map_or(String::new(), |p| format!(": body: {}", p.about())),
+                    [(_, d, _)] => d.part.as_ref().map_or(String::new(), |p| format!(": body: {}{}", p.about(), d.closed_words())),
                     _ => String::new(),
                 };
                 rows.iter().for_each(|&r| self.nodes[r].folder = false);

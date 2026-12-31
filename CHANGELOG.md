@@ -2,6 +2,26 @@
 
 All notable changes to CADaster, newest version first. Russian version: [CHANGELOG.ru.md](CHANGELOG.ru.md).
 
+## 0.0.144 (2026-12-31)
+
+A sketch with rounded corners can be pulled with a lean as high as you like: a roof at 45 degrees in one pull.
+
+### Added
+- **A leaning pull goes on above the height where a round corner is used up**: the corner shrinks on the way up and is a sharp
+  corner from there on; a corner that turns inwards grows. Single sides may lean while others stand. Where all sides meet,
+  the body ends in a ridge or a point, and the answer says at which height. Kernel: `leaning_on`.
+
+### Fixed
+- **A wrong body, made without a word**: `extrude height 5 angle 45` on a 20 x 20 outline with corners of 0.2 built only a rim
+  of 3.134 mm3 instead of 1166.664 mm3. Now it builds the right body.
+- A false refusal "sides run into each other" that came from rounding noise.
+
+### Not covered
+- Still refused: a round corner told by name to lean more than the side beside it; sides that meet though they are no
+  neighbours (the outline would fall into two).
+- A sharp outline with only `angle`, pulled higher than its peak, is still refused; naming one side's lean gets round it.
+- Checked by tests and by one hollow of the toy brick (168.124 mm3 both ways); not in a real window.
+
 ## 0.0.143 (2026-12-31)
 
 A window "What is new": at the first start of a new version the program says what was added, changed and fixed.

@@ -131,8 +131,9 @@ fn all_there(s: &Shape) -> Result<(), String> {
 }
 
 // the body over one outline, standing on z = 0: `o` as it is drawn, `k` the same for the kernel with its sides in the same
-// order, `back` a place of `k` in the drawing. `hole`: it is the inside of a hole, which gets wider where the material gets narrower
-fn over(o: &Outline, k: &kernel::Outline, wall: Wall, hole: bool, s: &Shape, back: &dyn Fn([f64; 2]) -> [f64; 2], notes: &mut crate::combining::Notes) -> Result<kernel::Body, String> {
+// order, `back` a place of `k` in the drawing. `hole`: it is the inside of a hole, which gets wider where the material gets narrower.
+// `past`: beyond the height where the radius of a round corner is used up, and a line may lean otherwise than a round corner it touches
+fn over(o: &Outline, k: &kernel::Outline, (wall, hole, past): (Wall, bool, bool), s: &Shape, back: &dyn Fn([f64; 2]) -> [f64; 2], notes: &mut crate::combining::Notes) -> Result<kernel::Body, String> {
     if wall == Wall::Both && s.angle != 0.0 {
         return Err(String::from("refused: a wall of this region runs partly along the border of the face and partly along the drawing; with `angle` only one of them could lean. Leave `angle` out and name the lines that lean (lean_line)"));
     }
@@ -145,10 +146,19 @@ fn over(o: &Outline, k: &kernel::Outline, wall: Wall, hole: bool, s: &Shape, bac
         (l, false) => l,
     }).collect();
     let name = |i: usize| on.get(i).copied().flatten().map_or_else(|| format!("side {i} (the border of the face)"), |l| l.name.clone());
-    let made = kernel::leaning(k, s.height.abs(), &leans).map_err(|mut e| {
+    let why = |mut e: kernel::LeanRefusal| {
         e.at = e.at.map(back);
         format!("refused: {}", e.text(&name))
-    })?;
+    };
+    let made = if past {
+        // (a corner that no lean was said of may take that of the line beside it)
+        let free: Vec<bool> = on.iter().map(|l| wall != Wall::Border && l.is_none_or(|l| l.lean.is_none())).collect();
+        let m = kernel::leaning_on(k, s.height.abs(), &leans, &free).map_err(why)?;
+        notes.followed.extend(m.taken.iter().map(|&(i, v)| (s.step, name(i), if hole && v != 0.0 { -v } else { v })));
+        m.made
+    } else {
+        kernel::leaning(k, s.height.abs(), &leans).map_err(why)?
+    };
     if made.top.is_none() && !hole {
         notes.closed.push((s.step, made.height));
     }
@@ -196,15 +206,16 @@ pub(crate) fn first_body(s: &Shape, turned: bool, notes: &mut crate::combining::
     if let Some(b) = ridge(&seen(outer), &all, s, notes) {
         return Ok(b);
     }
-    let mut each = || -> Result<kernel::Body, String> {
-        let mut b = over(outer, &seen(outer), Wall::Drawn, false, s, &back, notes)?;
+    let each = |past: bool, notes: &mut crate::combining::Notes| -> Result<kernel::Body, String> {
+        let mut b = over(outer, &seen(outer), (Wall::Drawn, false, past), s, &back, notes)?;
         for h in holes {
-            b = crate::once::pulled_once(&b, &over(h, &seen(h), Wall::Drawn, true, s, &back, notes)?, true)?;
+            b = crate::once::pulled_once(&b, &over(h, &seen(h), (Wall::Drawn, true, past), s, &back, notes)?, true)?;
         }
         Ok(b)
     };
-    let made = each();
-    made.or_else(|e| roof(&seen(outer), &all, s, notes).ok_or(e))
+    // (as it always went, where it goes; past the ends of the round corners only where it does not)
+    let made = each(false, notes);
+    made.or_else(|e| roof(&seen(outer), &all, s, notes).ok_or(e)).or_else(|_| each(true, notes))
 }
 
 /// `model::piece_body` for a pull whose sides have leans of their own: a region of a sketch on a face as a body of its own in
@@ -223,18 +234,16 @@ pub(crate) fn piece(p: &FacePiece, s: &Shape, frame: &Frame, notes: &mut crate::
     let mut b = match if drawn { ridge(&outer, &p.holes.iter().map(|h| model::into_base(&h.0, &s.frame, frame).0).collect::<Vec<_>>(), s, notes) } else { None } {
         Some(b) => b,
         None => {
-            let mut each = || -> Result<kernel::Body, String> {
-                let mut b = over(&p.outer.0, &outer, p.outer.1, false, s, &back, notes)?;
+            let each = |past: bool, notes: &mut crate::combining::Notes| -> Result<kernel::Body, String> {
+                let mut b = over(&p.outer.0, &outer, (p.outer.1, false, past), s, &back, notes)?;
                 for h in &p.holes {
-                    b = crate::once::pulled_once(&b, &over(&h.0, &model::into_base(&h.0, &s.frame, frame).0, h.1, true, s, &back, notes)?, true)?;
+                    b = crate::once::pulled_once(&b, &over(&h.0, &model::into_base(&h.0, &s.frame, frame).0, (h.1, true, past), s, &back, notes)?, true)?;
                 }
                 Ok(b)
             };
-            match each() {
-                Ok(b) => b,
-                Err(e) if drawn => roof(&outer, &p.holes.iter().map(|h| model::into_base(&h.0, &s.frame, frame).0).collect::<Vec<_>>(), s, notes).ok_or(e)?,
-                Err(e) => return Err(e),
-            }
+            let made = each(false, notes);
+            let made = if drawn { made.or_else(|e| roof(&outer, &p.holes.iter().map(|h| model::into_base(&h.0, &s.frame, frame).0).collect::<Vec<_>>(), s, notes).ok_or(e)) } else { made };
+            made.or_else(|_| each(true, notes))?
         }
     };
     // built upward from 0; a cut goes into the face, added material out of it
@@ -359,8 +368,23 @@ impl Doc {
         p.notes.closed.iter().filter(|c| c.0 == k).map(|c| c.1).reduce(f64::max)
     }
 
-    /// after a pull: that it ends in a ridge or a point, and where
-    pub(super) fn closed_words(&self) -> String {
+    /// after a pull: the round corners that lean as the side beside them and not as `angle` says; that the pull ends in a ridge
+    /// or a point, and where
+    pub(crate) fn closed_words(&self) -> String {
+        format!("{}{}", self.followed_words(), self.end_words())
+    }
+
+    fn followed_words(&self) -> String {
+        let mut of: Vec<(&str, f64)> = self.part.iter().flat_map(|p| &p.notes.followed).filter(|f| f.0 == self.at).map(|f| (f.1.as_str(), f.2)).collect();
+        of.sort_by(|a, b| a.0.len().cmp(&b.0.len()).then(a.0.cmp(b.0)));
+        of.dedup();
+        match of.is_empty() {
+            true => String::new(),
+            false => format!("; round corners that lean as the side beside them, or the outline would open: {}", of.iter().map(|(n, v)| format!("{n} by {} deg", short(*v))).collect::<Vec<_>>().join(", ")),
+        }
+    }
+
+    fn end_words(&self) -> String {
         let (Some(z), Some(h)) = (self.closed_at(self.at), self.step().span()) else { return String::new() };
         match z < h.abs() - num!(length.smallest_size.round) {
             true => format!("; the sides meet at height {}, below the {} asked for: the pull ends there in a ridge or a point", crate::pairs::num_text((z * num!(output.rounding.model_closed_words)).round() / num!(output.rounding.model_closed_words)), short(h.abs())),

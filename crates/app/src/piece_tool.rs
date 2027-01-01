@@ -17,6 +17,7 @@ use crate::mirror_tool::MENU_MIRROR;
 use crate::move_points::MENU_POINTS;
 use crate::moving::Over;
 use crate::regions::Piece;
+use crate::select_way::{Take, MENU_REAL_LINES};
 use crate::view::{Canvas, CHAR_W};
 
 type P = [f64; 2];
@@ -33,7 +34,16 @@ impl App {
 
     /// the piece under the mouse: a corner first, then a set size, then a line or circle
     pub(crate) fn pick_piece(&self, sx: f64, sy: f64) -> Sel {
-        let line = self.pick_sketch(sx, sy);
+        self.pick_piece_of(sx, sy, Take::All)
+    }
+
+    /// the same as a selection takes it (select_way.rs): a piece of another kind is not there
+    pub(crate) fn take_piece(&self, sx: f64, sy: f64) -> Sel {
+        self.pick_piece_of(sx, sy, self.take_way())
+    }
+
+    fn pick_piece_of(&self, sx: f64, sy: f64, only: Take) -> Sel {
+        let line = self.pick_sketch_of(sx, sy, only);
         if !self.project.sketch_open() || !self.project.visible(self.project.open) {
             return line;
         }
@@ -64,13 +74,13 @@ impl App {
             (q[0] - sx).abs() <= (text.len() * CHAR_W) as f64 / 2.0 + 2.0 && (q[1] - sy).abs() <= 8.0
         };
         if self.mode == Mode::Sketch && self.shows(crate::mends::SHOW_SIZES) {
-            for i in self.lines_seen().into_iter().filter(|&i| d.line_sized(i) && d.curve_kind(i).is_none()) {
+            for i in self.lines_seen().into_iter().filter(|&i| d.line_sized(i) && d.curve_kind(i).is_none() && self.takes(only, Sel::Size(i))) {
                 let (a, b) = d.line(i);
                 if on(d.line_middle(i), &short(dist(a, b))) {
                     return Sel::Size(i);
                 }
             }
-            for i in self.circles_seen().into_iter().filter(|&i| d.circle_sized(i)) {
+            for i in self.circles_seen().into_iter().filter(|&i| d.circle_sized(i) && self.takes(only, Sel::Dia(i))) {
                 let (c, r) = d.circle(i);
                 if on(c, &format!("D{}", short(r * 2.0))) {
                     return Sel::Dia(i);
@@ -119,7 +129,7 @@ impl App {
 
     /// a press with Select in the open sketch
     pub(crate) fn piece_press(&mut self, sx: f64, sy: f64) {
-        let hit = self.pick_piece(sx, sy);
+        let hit = self.take_piece(sx, sy);
         let more = self.shift || self.ctrl;
         let mut all = self.selected_things();
         self.typed.clear();
@@ -156,12 +166,18 @@ impl App {
         if self.tool != Tool::Select || self.in_panel(sx, sy) || crate::panels::now(self).is_some() {
             return false;
         }
-        let Sel::Line(i) = self.pick_sketch(sx, sy) else { return false };
+        let Sel::Line(i) = self.pick_sketch_of(sx, sy, self.take_way()) else { return false };
         self.mode = Mode::Sketch;
-        let chain = self.sketch_doc().chain_of(i);
+        let chain = self.chain_taken(i);
         self.note = format!("picked: the whole outline of line {i}, {} pieces (drag it, Move, Delete)", chain.len());
         self.pieces_take(chain.into_iter().map(Sel::Line).collect());
         true
+    }
+
+    /// the outline a line was drawn in, as far as a selection takes its lines
+    fn chain_taken(&self, i: usize) -> Vec<usize> {
+        let way = self.take_way();
+        self.sketch_doc().chain_of(i).into_iter().filter(|&n| self.takes(way, Sel::Line(n))).collect()
     }
 
     // ---- the menu of a right click
@@ -169,7 +185,7 @@ impl App {
     /// a right click on a piece of the open sketch: it is picked, alone unless it was picked already. false: there is none
     pub(crate) fn piece_right(&mut self, sx: f64, sy: f64) -> bool {
         let was = std::mem::replace(&mut self.mode, Mode::Sketch);
-        let hit = self.pick_piece(sx, sy);
+        let hit = self.take_piece(sx, sy);
         if hit == Sel::None {
             self.mode = was;
             return false;
@@ -208,6 +224,7 @@ impl App {
             let helper = p.lines.iter().all(|i| d.line_aux(*i)) && p.circles.iter().all(|i| d.circle_aux(*i));
             v.push(if helper { MENU_REAL } else { MENU_AUX });
         }
+        v.push(MENU_REAL_LINES);
         v.into_iter().map(String::from).collect()
     }
 
@@ -229,9 +246,12 @@ impl App {
                 }
             }
             MENU_AUX | MENU_REAL => self.aux_toggle(),
+            MENU_REAL_LINES => {
+                self.take_command("select real");
+            }
             MENU_CHAIN => {
                 if let Some(Sel::Line(i)) = self.selected_things().first().copied() {
-                    let chain = self.sketch_doc().chain_of(i);
+                    let chain = self.chain_taken(i);
                     self.pieces_take(chain.into_iter().map(Sel::Line).collect());
                 }
             }
@@ -264,8 +284,12 @@ impl App {
         };
         let mut found: Vec<Sel> = self.lines_seen().into_iter().filter(|&i| taken(d.line_points(i))).map(Sel::Line).collect();
         found.extend(self.circles_seen().into_iter().filter(|&i| taken(round(i))).map(Sel::Circle));
-        // an endless line never lies wholly in a frame. (Bodies in the frame come before helper lines alone)
-        if touch && (!found.is_empty() || !(0..self.project.nodes.len()).any(|i| self.project.visible(i) && !self.framed(i, a, b, true).is_empty())) {
+        // an endless line never lies wholly in a frame. (Bodies in the frame come before helper lines alone.) Where only helper
+        // lines are taken, a frame of either direction takes those it runs over
+        let way = self.take_way();
+        found.retain(|&t| self.takes(way, t));
+        let bodies = || (0..self.project.nodes.len()).any(|i| self.project.visible(i) && !self.framed(i, a, b, true).is_empty());
+        if way == Take::Helper || way == Take::All && touch && (!found.is_empty() || !bodies()) {
             found.extend(self.helpers_framed(lo, hi));
         }
         if found.is_empty() {

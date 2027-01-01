@@ -237,8 +237,8 @@ pub(crate) struct Show {
 
 /// what decides what a press, a drag and a held key of the mouse do. A lesson is written for the built-in hand (`mouse.frame = ctrl`:
 /// a plain drag of a lesson would draw no frame and nothing would say so), so on a stage these are the built-in ones. How the view is
-/// turned (view.mouse) stays the person's: ui:turn takes the right button by itself
-const HAND: [&str; 5] = ["mouse.frame", "mouse.frame_rule", "mouse.click_pixels", "mouse.edge_pixels", "mouse.no_snap_while_held"];
+/// turned (view.mouse) stays the person's: ui:turn takes the right button by itself. What a selection takes (select_way.rs) is one of them
+const HAND: [&str; 6] = ["mouse.frame", "mouse.frame_rule", "mouse.click_pixels", "mouse.edge_pixels", "mouse.no_snap_while_held", crate::select_way::SETTING];
 
 // the built-in hand for a stage; what was another one, in words
 fn built_in_hand(set: &mut crate::settings::Settings) -> Vec<String> {

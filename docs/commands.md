@@ -1364,6 +1364,15 @@ Lines of a `.cadaster-part` file that are new: `sketch origin .. x_axis .. y_axi
 Keys: a letter with Ctrl held does nothing but: Ctrl with the key of Undo (takes back), Ctrl+C, Ctrl+V; Ctrl+Y and Ctrl+Shift with the key
 of Undo say "there is no redo yet".
 
+## Changed in 0.0.154 (select the real lines of a sketch)
+
+Under the sketch commands:
+| `sketch select real` | every drawn line, arc and circle of the open sketch is selected; not a step of the model, not logged |
+| `sketch select helper` | every helper line and auxiliary line of the open sketch is selected |
+| `sketch select all` | everything of the open sketch is selected |
+| `set sketch.select_kind all\|real\|helper` | what a frame and a click take from now on |
+In a code file: `sketch:select { kind = "real" }`.
+
 ## Changed in 0.0.153 (gradient ground; helper lines end at the frame)
 
 - No command changed. New settings: `colors.ground_top`, `colors.ground_middle`, `colors.ground_bottom`, `look.ground_gradient on|off`, `look.ground_middle_at 0..1`.

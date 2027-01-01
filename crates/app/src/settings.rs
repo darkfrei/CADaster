@@ -379,6 +379,7 @@ const DEFAULTS: &[(&str, &str, &str)] = &[
     ("keys.close_chain", "F5", "while a chain is drawn: closes the outline with a line back to its first point"),
     ("keys.take_back_piece", "Backspace", "while something is drawn: takes its last click back"),
     ("keys.smooth_end", "Space", "tool Spline: takes the end of a line or curve under the mouse, and the spline goes on from it, or ends in it, without a corner (counts only in that tool)"),
+    ("sketch.select_kind", "all", "what a selection takes in a sketch (frame, click, Ctrl + click): all, real (drawn lines, arcs, circles) or helper (helper and auxiliary lines). The buttons All, Real lines, Helper lines write it; the last choice is kept. A lesson begins with all (set sketch.select_kind all|real|helper)"),
 ];
 
 /// the action of keys.<name> as the letter app.rs knows it by

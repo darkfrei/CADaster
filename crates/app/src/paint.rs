@@ -940,7 +940,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
         c.rect(strip.0, strip.1, strip.2, strip.3, ground);
         c.rect(strip.0, strip.1, strip.2, 1.0, crate::icons_paint::mix(ground, 0, self.relief().line()));
         c.veil(strip.0, strip.1 + 1.0, strip.2, 1.0, 0xffffff, self.relief().under_light());
-        c.letters(left as isize + 4, h as isize - 42, crate::letters::fit(hint, w - left - 8.0), dim);
+        c.letters(left as isize + 4, h as isize - 42, crate::letters::fit(&self.kind_hint(hint), w - left - 8.0), dim);
         // the face or edge of a STEP file under the mouse, with its number there
         if let Some(words) = self.step_words() {
             self.said_paint(c, left, strip.1 - 28.0, room, &words, 1, self.col("text"));
@@ -1290,6 +1290,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
             self.bar(&mut c);
         }
         self.draw_mode_paint(&mut c);
+        self.kind_paint(&mut c);
         self.mirror_paint(&mut c);
         self.round_paint(&mut c);
         self.cline_paint(&mut c);

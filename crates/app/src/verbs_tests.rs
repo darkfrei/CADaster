@@ -76,6 +76,7 @@ const UNSHOWN: [&str; 32] = [
 const PAIRS: &[(&str, &str, &str)] = &[
     // sketch
     ("", "sketch xy name Base", "sketch:new { on = \"xy\", name = \"Base\" }"),
+    ("sketch xy; rect from 0 0 to 10 10", "sketch select real", "sketch:select { kind = \"real\" }"),
     ("", "sketch", "sketch:new {}"),
     ("", "sketch xz origin_lines on name Base; sketch xy origin_lines off", "sketch:new { on = \"xz\", origin_lines = true, name = \"Base\" } sketch:new { on = \"xy\", origin_lines = false }"),
     ("", "sketch origin 0 0 10 x_axis 1 0 0 y_axis 0 1 0 normal 0 0 1 name \"On top\"", "sketch:new { on = {\"plane\", origin = {0, 0, 10}, x_axis = {1, 0, 0}, y_axis = {0, 1, 0}, normal = {0, 0, 1}}, name = \"On top\" }"),

@@ -23,6 +23,7 @@ mod helper_tests;
 mod move_points_tests;
 mod piece_tool;
 mod helper_tool;
+mod select_way;
 mod parallel_ref;
 mod construction;
 mod middle;

@@ -199,7 +199,7 @@ impl App {
         if self.move_pieces().is_none() {
             return false;
         }
-        let (more, hit) = (self.ctrl || self.shift, self.pick_piece(sx, sy));
+        let (more, hit) = (self.ctrl || self.shift, self.take_piece(sx, sy));
         let Some(p) = &mut self.mv.pieces else { return false };
         let mut now = if more { p.clone() } else { Default::default() };
         let flip = |v: &mut Vec<usize>, i: usize| match v.iter().position(|x| *x == i) {

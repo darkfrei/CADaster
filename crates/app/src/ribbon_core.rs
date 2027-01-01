@@ -198,6 +198,19 @@ pub(crate) fn register(r: &mut Registry) {
         .cones());
 
     crate::forms_core::register(r);
+    // what a selection takes in the open sketch (select_way.rs)
+    use crate::select_way::{Take, KEYS};
+    r.add(Action::new("sketch.take_all", "All", "util.select", KEYS[0],
+        "a selection takes everything: real lines and helper lines (kept as the setting sketch.select_kind)")
+        .lit(|a: &App| a.take_way() == Take::All));
+    r.add(Action::new("sketch.take_real", "Real lines", "sketch.line.a", KEYS[1],
+        "a frame, a click and Ctrl + click take drawn lines, arcs and circles only; no helper or auxiliary line (kept until another of the three is pressed)")
+        .lit(|a: &App| a.take_way() == Take::Real));
+    r.add(Action::new("sketch.take_helper", "Helper lines", "sketch.aux.a", KEYS[2],
+        "a frame, a click and Ctrl + click take helper lines and auxiliary lines only (kept until another of the three is pressed)")
+        .lit(|a: &App| a.take_way() == Take::Helper));
+    r.add(Action::new("sketch.select_real", "Select real lines", "sketch.chain.a", KEYS[3],
+        "every drawn line, arc and circle of the open sketch is selected at once; no helper or auxiliary line (command sketch select real)"));
 
     // functions that only other sets than default place (0.0.45): the default set stays as it was
     r.add(Action::new("edit.delete", "Delete", icon_or("util.delete", "tree.error_row"), '\x7f',
@@ -381,6 +394,8 @@ pub(crate) fn default_menu(run: &str, tab: &str, group: &str) -> Vec<crate::ribb
         "ui model.chamfer" => vec![ui_line("On edges", "model.chamfer"), way_line("By faces or a point", "tool.edges", "way.chamfer_faces"), ui_line("Cone cut", "model.conecut")],
         "ui model.fillet" => vec![ui_line("On edges", "model.fillet"), way_line("By faces or a point", "tool.edges", "way.fillet_faces"), ui_line("Shell: make hollow", "tool.shell"), ui_line("Rod, tube, hole by points", "tool.along")],
         "ui sketch.line" => std::iter::once(ui_line("Line / Arc", "sketch.line")).chain(crate::touching::BUTTONS.map(|b| ui_line(b.2, b.1))).collect(),
+        // (buttons of their own pushed Undo out of a window of 1200; the three are also at the right while Select is on)
+        "ui sketch.select" => vec![ui_line("Select", "sketch.select"), ui_line("All", "sketch.take_all"), ui_line("Real lines", "sketch.take_real"), ui_line("Helper lines", "sketch.take_helper"), ui_line("Select real lines", "sketch.select_real")],
         "ui sketch.new" => vec![ui_line("New sketch", "tool.new_sketch"), ui_line("On a plane by numbers", "tool.plane")],
         "ui sketch.spline" => vec![ui_line("Spline through points", "sketch.spline"), way_line("Ellipse, parabola, conic", "tool.curves", "way.conic"), ui_line("Offset, outline of a stroke", "tool.offset"), ui_line("Text", "tool.text")],
         "ui tool.measure" => vec![ui_line("Measure", "tool.measure"), way_line("Distances, box, compare", "tool.distance", "way.distances")],

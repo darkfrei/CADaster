@@ -75,6 +75,9 @@ fn store(app: &mut App, key: &str, start: &str, value: &str) -> Result<String, S
         true if crate::look::check(key, "").is_none() => app.set.put_quiet(key, &value),
         _ => app.store_setting(key, &value)?,
     }
+    if key == crate::select_way::SETTING {
+        app.take_changed();
+    }
     if key.starts_with("detail.") {
         app.project.detail = crate::doc::Detail { holes: app.set.n("detail.holes") != 0.0, sinks: app.set.n("detail.countersinks") != 0.0, chamfer: app.set.n("detail.hole_chamfer_mm").max(0.0) };
     }

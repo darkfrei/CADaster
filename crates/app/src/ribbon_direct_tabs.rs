@@ -141,6 +141,11 @@ pub(crate) fn modeling(o: &mut Vec<Entry>) {
             soon_line("Delete lines", ic("mod2d.clear", "sketch.clear"), "delete the selected lines of the sketch"),
             ui_line("Real / auxiliary", "sketch.auxiliary"),
             line("Clear the sketch", "sketch.clear", "empty the open sketch (macro clear-sketch)", "macro clear-sketch"),
+            // what a selection takes (select_way.rs); the three are also at the right while Select is on
+            ui_line("All", "sketch.take_all"),
+            ui_line("Real lines", "sketch.take_real"),
+            ui_line("Helper lines", "sketch.take_helper"),
+            ui_line("Select real lines", "sketch.select_real"),
         ],
     );
     // Model: 2D geometry acts on the active part (or the selected parts)

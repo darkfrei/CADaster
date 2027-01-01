@@ -217,11 +217,12 @@ pub(crate) fn seek(app: &mut App, place: &Place, may: bool) -> Result<Seek, Stri
         Place::Sketch(u, v) => {
             // (a panel that takes regions works on the open sketch too: its points are clicked there, unless a body hides them)
             if app.mode != Mode::Sketch {
-                if !(app.region_tool() && app.project.sketch_open()) {
+                // (also while a frame is drawn there: its press beside every line left the sketch for the bodies until the button is up)
+                if !((app.region_tool() || app.chosen.from.is_some()) && app.project.sketch_open()) {
                     return Err(format!("the point ({u}, {v}) of the sketch: no sketch is open"));
                 }
                 let q = app.sketch_frame().at(*u, *v, 0.0);
-                if app.hidden_point(&q) {
+                if app.chosen.from.is_none() && app.hidden_point(&q) {
                     return Err(hidden(&q.map(|c| (c * 1000.0).round() / 1000.0 + 0.0)));
                 }
             }

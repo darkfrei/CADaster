@@ -2,6 +2,22 @@
 
 All notable changes to CADaster, newest version first. Russian version: [CHANGELOG.ru.md](CHANGELOG.ru.md).
 
+## 0.0.154 (2027-01-01)
+
+In a sketch a selection can take only the real lines, or only the helper lines.
+
+### Added
+- **What a selection takes**: with Select on in a sketch, a small box at the right: All, Real lines, Helper lines. It rules
+  the frame, a click, Ctrl + click, a double click and what Mirror and Move then get. With Real lines a frame may begin on a
+  helper line: it is a frame, the line does not move. The choice is remembered (setting `sketch.select_kind`), and while it
+  is not All the line under the view says "selects: real lines".
+- **Select real lines**: one press takes every drawn line, arc and circle of the open sketch, without a frame. Also in the
+  right click menu, and as commands `sketch select real | helper | all`.
+- A lesson starts with All, whatever you have chosen; your choice is as before when it ends.
+
+### Fixed
+- In a lesson a frame that began beside every line and ended at a point of the sketch stopped with "no sketch is open".
+
 ## 0.0.153 (2026-12-31)
 
 The ground of the view runs from dark slate blue to nearly black, and helper lines end at the frame of the sketch.

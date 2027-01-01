@@ -1,4 +1,4 @@
-CADaster 0.0.153   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.154   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
@@ -39,6 +39,17 @@ I WANT TO ...                          -> READ
   write a project as code, parameters  -> New in 0.0.99 (CADaster Code)
   watch a lesson, record a video      -> New in 0.0.105 (a show)
   pictures of parts, an atlas          -> guides\pictures.md ; New in 0.0.96 (pictures)
+
+New in 0.0.154: a selection in a sketch can take the real lines only
+What a selection takes (in a sketch)
+  While Select is on, four buttons stand at the right: All, Real lines, Helper lines, and Select real lines. Real lines are the drawn lines,
+  arcs and circles; helper lines are the endless helper lines and the auxiliary and center lines, arcs and circles.
+  With Real lines a frame, a click and Ctrl + click pass the helper lines by, and a frame may begin on one. The choice
+  is kept until you press another one, also after the program is started again; the line under the view says
+  "selects: real lines" as long as it holds. A line that a tool refers to (a mirror line, the line a helper line is
+  parallel to, a measurement) can be clicked in every case.
+  Select real lines (at the right, the arrow of Select in the ribbon, or right click on a piece) takes all drawn lines of the sketch at once: then press Mirror.
+  In a frame with Helper lines, the endless helper lines it runs over are taken in either direction of the frame.
 
 New in 0.0.153: the ground of the view is a gradient; helper lines end at the frame of the sketch
 - The view: the ground is darker towards the bottom. Its colours: Settings > Look (or `set colors.ground_top #rrggbb`); one plain

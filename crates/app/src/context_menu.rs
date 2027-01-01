@@ -220,6 +220,7 @@ pub(crate) fn picture(line: &str) -> Option<&'static str> {
         "Move (by numbers)" | "Move from point to point" => "mod2d.move",
         "Pick the whole outline" => "sketch.chain",
         "Make auxiliary" | "Make real again" => "sketch.aux",
+        crate::select_way::MENU_REAL_LINES => "sketch.select",
         crate::mirror_tool::MENU_MIRROR => "sketch.mirror",
         crate::helper_tool::MENU_TURN => "mod2d.turn",
         // the folder lines of the tree

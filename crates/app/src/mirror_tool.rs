@@ -56,7 +56,8 @@ impl App {
 
     /// a click of the tool in the view
     pub(crate) fn mirror_click(&mut self, sx: f64, sy: f64) {
-        let hit = self.pick_sketch(sx, sy);
+        // (the pieces are a selection; a mirror line is any line)
+        let hit = self.pick_sketch_of(sx, sy, if self.mirror_line { crate::select_way::Take::All } else { self.take_way() });
         if !self.mirror_line {
             if hit != Sel::None {
                 let mut all = self.selected_things();

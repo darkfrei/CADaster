@@ -517,6 +517,9 @@ pub(crate) const VERBS: &[Verb] = &[
     verb!("sketch":"draw_style", "aux mode $style", [], &[
         must("style", Word(&[("drawn", "off"), ("aux", "on")]), Old::Here, "what the next drawn things are"),
     ], NONE, &[], "a switch of the window, no step of the model", "sketch:draw_style { style = \"aux\" }"),
+    verb!("sketch":"select", "sketch select $kind", [], &[
+        must("kind", Word(&[("all", "all"), ("real", "real"), ("helper", "helper")]), Old::Here, "real: drawn lines, arcs, circles; helper: helper and auxiliary lines"),
+    ], NONE, &[], "everything of that kind in the open sketch is selected; no step of the model", "sketch:select { kind = \"real\" }"),
     verb!("sketch":"set_line", "len", [], &[
         must("line", Whole, Old::As("line"), "its number, from 0"),
         must("length", Num, Old::As("length"), "mm"),

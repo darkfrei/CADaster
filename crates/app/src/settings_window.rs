@@ -476,6 +476,7 @@ pub(crate) fn check_value(key: &str, default: &str, typed: &str) -> Result<Strin
         "view.active_and_selected" => one_of(&["both", "selected", "active"]),
         "sketch.through" | "sketch.origin_lines" | "sketch.look_at_new" | "delete.takes_whole_band" | "model.keep_tool" | "negative.follow" => one_of(&["on", "off"]),
         "sketch.after_pull" => one_of(&["close", "stay"]),
+        "sketch.select_kind" => one_of(&["all", "real", "helper"]),
         "sketch.tool_at_start" => one_of(&["none", "rect"]),
         "sketch.inner_outlines" => one_of(&["holes", "ignore"]),
         "pull.way" => one_of(&["along", "against", "two", "whole", "each"]),
@@ -711,6 +712,9 @@ fn commit_edit(app: &mut App) {
     };
     match res {
         Ok(()) => {
+            if key == crate::select_way::SETTING {
+                app.take_changed();
+            }
             // a few values are copied into the project when the program starts
             if key.starts_with("detail.") {
                 app.project.detail = crate::doc::Detail { holes: app.set.n("detail.holes") != 0.0, sinks: app.set.n("detail.countersinks") != 0.0, chamfer: app.set.n("detail.hole_chamfer_mm").max(0.0) };

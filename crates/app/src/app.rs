@@ -1326,7 +1326,7 @@ impl App {
         best.1
     }
 
-    pub(crate) fn pick_sketch(&self, sx: f64, sy: f64) -> Sel {
+    pub(crate) fn pick_sketch_of(&self, sx: f64, sy: f64, only: crate::select_way::Take) -> Sel {
         let mut best = (self.set.n("sketch.pick_pixels"), Sel::None);
         // only an open sketch that is shown has lines to take
         if !self.project.sketch_open() || !self.project.visible(self.project.open) {
@@ -1336,7 +1336,7 @@ impl App {
             return best.1;
         }
         for i in self.sketch_doc().lines_there() {
-            if self.hidden_aux(Sel::Line(i)) {
+            if self.hidden_aux(Sel::Line(i)) || !self.takes(only, Sel::Line(i)) {
                 continue;
             }
             for w in self.sketch_doc().line_points(i).windows(2) {
@@ -1351,7 +1351,7 @@ impl App {
         }
         let Some(m) = self.on_sketch(sx, sy) else { return best.1 };
         for i in self.sketch_doc().circles_there() {
-            if self.hidden_aux(Sel::Circle(i)) {
+            if self.hidden_aux(Sel::Circle(i)) || !self.takes(only, Sel::Circle(i)) {
                 continue;
             }
             let (c, r) = self.sketch_doc().circle(i);
@@ -1365,7 +1365,7 @@ impl App {
         }
         // an endless helper line only where nothing drawn lies
         match best.1 {
-            Sel::None => self.helper_under(sx, sy).map_or(Sel::None, Sel::Helper),
+            Sel::None if self.takes(only, Sel::Helper(0)) => self.helper_under(sx, sy).map_or(Sel::None, Sel::Helper),
             hit => hit,
         }
     }
@@ -1692,7 +1692,7 @@ impl App {
                 let was_sel = self.hover_sel;
                 self.hover_sel = match self.mode == Mode::Sketch && self.tool == Tool::Select {
                     _ if !seen => Sel::None,
-                    true => self.pick_piece(sx, sy),
+                    true => self.take_piece(sx, sy),
                     false if self.mode == Mode::Sketch && self.tool == Tool::Round => self.fillet_end_under(sx, sy).map_or(Sel::None, |(i, end)| Sel::End(i, end)),
                     false if self.mode == Mode::Sketch || self.tool == Tool::MeasureAngle => self.pick_sketch(sx, sy),
                     false => Sel::None,
@@ -2850,7 +2850,7 @@ impl App {
         if self.overlay_press(sx, sy, button) || self.code_press(sx, sy, button) {
             return;
         }
-        if button == "left" && (self.draw_mode_press(sx, sy) || self.mirror_press(sx, sy) || self.round_press(sx, sy)) {
+        if button == "left" && (self.draw_mode_press(sx, sy) || self.mirror_press(sx, sy) || self.round_press(sx, sy) || self.kind_press(sx, sy)) {
             return;
         }
         if button == "left" && self.cline_press(sx, sy) {
@@ -2951,7 +2951,7 @@ impl App {
         // sketch and bodies are worked on side by side: with the Select tool a click on a
         // line or circle of the open sketch takes that, a click anywhere else goes to the
         // bodies (their faces are chosen when the button is let go)
-        if button == "left" && self.tool == Tool::Select && self.pull().is_none() && self.pick_sketch(sx, sy) == Sel::None {
+        if button == "left" && self.tool == Tool::Select && self.pull().is_none() && self.pick_sketch_of(sx, sy, self.take_way()) == Sel::None {
             // a line of another sketch: that sketch becomes the open one
             if let Some(node) = self.sketch_under(sx, sy) {
                 if self.run(&format!("activate row {}", self.project.name_of(node))) {
@@ -2960,7 +2960,7 @@ impl App {
                 }
             }
         }
-        let on_sketch = button == "left" && self.tool == Tool::Select && self.pull().is_none() && self.pick_sketch(sx, sy) != Sel::None;
+        let on_sketch = button == "left" && self.tool == Tool::Select && self.pull().is_none() && self.pick_sketch_of(sx, sy, self.take_way()) != Sel::None;
         if self.mode == Mode::Model && on_sketch {
             self.mode = Mode::Sketch;
         } else if self.mode == Mode::Sketch && self.tool == Tool::Select && !on_sketch {
@@ -3176,7 +3176,7 @@ impl App {
     /// '\x1b' escape
     pub(crate) fn key_inner(&mut self, c: char) {
         crate::glide::finish(self);
-        if self.news_key(c) || crate::building::key(self, c) {
+        if self.news_key(c) || crate::building::key(self, c) || self.take_key(c) {
             return;
         }
         self.tip_off = self.tip_spot();

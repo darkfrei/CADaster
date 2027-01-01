@@ -71,7 +71,7 @@ impl App {
     /// a project file or an example becomes the working project; when it is none, the open project stays as it was. With work in the open
     /// project that is in no file a list asks first (with files.open_into = ask the list has Add too, with replace nothing is asked)
     pub(crate) fn open_project_file(&mut self, path: &Path, name: &str) {
-        let (how, there) = (self.set.s("files.open_into").to_string(), !self.project.nodes.is_empty());
+        let (how, there) = (self.set.s("files.open_into").to_string(), !self.project.is_blank());
         // (a code that is run once more takes the place of what it made)
         let same = crate::code::is_code(name) && self.saved_as.as_ref().is_some_and(|s| std::path::absolute(path).is_ok_and(|p| p == s.path));
         if how == "ask" && there && !same {

@@ -103,7 +103,7 @@ fn write(app: &mut App) {
         let _ = w.join();
     }
     // a STEP file that is missing may come back: then the commands must run again. And an empty project needs no copy
-    if app.project.waits_for_files() || app.project.nodes.is_empty() {
+    if app.project.waits_for_files() || app.project.is_blank() {
         let _ = std::fs::remove_file(to);
         return;
     }

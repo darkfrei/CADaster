@@ -230,6 +230,7 @@ mod right_menu_tests;
 #[cfg(test)]
 mod picked_look_tests;
 mod first_use;
+mod first_sketch;
 mod tie;
 mod wall_open;
 mod stl_ask;
@@ -1100,6 +1101,10 @@ fn main() {
         // a project nothing was done in yet takes the up axis of the settings
         if blank {
             app.up_from_settings();
+        }
+        // (a new project of a person begins with an empty sketch; a project that holds anything does not)
+        if !beside {
+            app.begin_new();
         }
         app.record("project file read");
         start_log::mark(Replay, "project in place", if blank { "empty" } else if beside { "it is built beside the window" } else { "" });

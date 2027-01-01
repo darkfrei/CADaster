@@ -67,6 +67,8 @@ impl Project {
         if sub.nodes.is_empty() {
             return Err(String::from("there is nothing in it"));
         }
+        // (the untouched starting sketch of a new project gives way: the rows of the file keep their names)
+        self.drop_start();
         let names = self.free_names(&sub);
         let file = file.replace('"', "");
         let mut entry = format!("{ADD}file \"{file}\"");

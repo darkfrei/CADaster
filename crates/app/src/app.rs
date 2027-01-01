@@ -965,7 +965,7 @@ impl App {
         }
         self.empty_project();
         self.up_from_settings();
-        self.keep();
+        (self.begin_new(), self.keep());
         self.note = String::from("new empty project; the one before is kept as project-old.cadaster");
     }
 
@@ -1162,7 +1162,7 @@ impl App {
         };
         let full = front.map_or(full.clone(), |f| format!("{f} {full}"));
         let opens = w.first() == Some(&"step.open");
-        let count = self.project.nodes.len();
+        let count = self.rows_that_stay();
         if opens || matches!(w.first(), Some(&"stl.open" | &"mesh.recognise")) {
             // the copies of the files lie beside the program; a script without `files` writes none
             (self.project.imports.dir, self.project.imports.write) = (Some(self.folder()), self.swin.files);
@@ -1204,7 +1204,7 @@ impl App {
                 if let Some(t) = warning {
                     self.note = format!("{}   ! {t}", self.note);
                 }
-                self.note += &crate::wall_open::warning(&open_before, &self.project);
+                (self.note += &crate::wall_open::warning(&open_before, &self.project), self.emptied(w.first() == Some(&"delete")));
                 // a hole of a fastener that could not be cut is said at once
                 if let Some(t) = self.project.trouble().first() {
                     self.note = format!("{}   ! {t}", self.note);
@@ -1251,9 +1251,9 @@ impl App {
         self.catch(sx, sy).map(|c| c.0)
     }
 
-    /// an empty project: the next drawing begins a sketch on XY, and the two helper lines it will get are shown and caught already
+    /// an empty project, a drawing tool in hand: the next drawing begins a sketch on XY, and the two helper lines it will get are shown and caught already
     pub(crate) fn origin_lines_wait(&self) -> bool {
-        self.project.nodes.is_empty() && self.set.s("sketch.origin_lines") != "off"
+        self.project.nodes.is_empty() && self.drawing_tool() && self.set.s("sketch.origin_lines") != "off"
     }
 
     /// a command `sketch ...` as the window writes it: always with the pair origin_lines (setting sketch.origin_lines), before the name

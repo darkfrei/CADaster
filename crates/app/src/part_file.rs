@@ -218,7 +218,7 @@ impl App {
             Ok(text) => {
                 // in quotes (the name may have blanks), in letters a command can hold
                 let name = crate::stepin::ascii(item.trim_end_matches(".cadaster-part"));
-                let first = self.project.nodes.len();
+                let first = self.rows_that_stay();
                 if self.run(&format!("part name \"{name}\"")) {
                     // the part is made from its history: no sketch objects come with it
                     let lines: Vec<String> = text.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')).map(|l| format!("history {l}")).collect();

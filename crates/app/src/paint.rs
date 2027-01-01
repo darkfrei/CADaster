@@ -856,6 +856,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
             _ => String::from("nothing"),
         };
         let what = match sketch {
+            _ if self.project.nodes.is_empty() => String::from("the project is empty"),
             _ if self.project.at() >= self.project.nodes.len() => String::from("nothing yet: draw, the sketch lies on XY"),
             true if self.project.sketch_open() => format!("sketch on {}, free moves: {}", self.doc().plane(), self.doc().freedom()),
             true => String::from("no sketch is open: drawing starts one on XY"),
@@ -895,6 +896,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
         let circle_hint = self.circle_held().map_or(String::new(), |r| format!("click where the center goes: a circle {} at every click; another size: type it, Enter; Esc ends", self.circle_size_words(r)));
         let line_hint = format!("{}; Enter: end it open, first point: close", self.line_step().hint);
         let hint = match (sketch, self.tool, self.sel) {
+            (_, Tool::Select, Sel::None) if self.project.nodes.is_empty() => "New sketch XY / XZ / YZ begins (Sketch tab), or take a drawing tool: its sketch lies on XY",
             (true, Tool::Line, _) if self.touch_way().is_some() => self.touch_says(),
             (true, Tool::Line, _) if !self.pending.is_empty() => &line_hint,
             (true, Tool::Circle, _) if !circle_hint.is_empty() => circle_hint.as_str(),
@@ -1232,7 +1234,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
         self.meshes_paint(&mut c);
         self.rims_paint(&mut c, rims);
         // a sketch is its plane: that of the open sketch with its grid (none open: XY, while one is
-        // about to be drawn), that of an empty sketch as a border
+        // about to be drawn; an empty project shows it only with a drawing tool in hand), that of an empty sketch as a border
         let [below, above, margin, part] = self.plane_numbers();
         let open = self.project.sketch_open().then_some(self.project.open);
         match open {
@@ -1240,7 +1242,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
                 let d = self.sketch_doc();
                 self.plane(&mut c, &self.sketch_frame(), self.shown_border(), &format!("{} on {}", d.name, d.plane_name()), true)
             }
-            None if sketch => self.plane(&mut c, &crate::model::WORLD, [-below, -below, above, above], "XY", true),
+            None if sketch && (!self.project.nodes.is_empty() || self.drawing_tool()) => self.plane(&mut c, &crate::model::WORLD, [-below, -below, above, above], "XY", true),
             _ => {}
         }
         for (i, node) in self.project.nodes.iter().enumerate() {

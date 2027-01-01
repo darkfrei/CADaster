@@ -13,6 +13,8 @@
 //! Undo runs the lines again and binds again (`run_was` in project.rs). A file is read command by command: what a handle or a parameter
 //! stands for is known only when its turn comes (`run_written`).
 use super::*;
+#[path = "start_sketch.rs"]
+mod start_sketch;
 use crate::luaml::{self, Command, Datum, Fault, Node as Written, Piece};
 use crate::params::Params;
 use crate::verbs::{self, Env, Makes, Thing};
@@ -50,6 +52,8 @@ pub(crate) struct Hands {
     pub params: Params,
     /// what the parameters were set to before each `param:set`, and how long the log was then (for undo)
     pub before_set: Vec<(usize, Params)>,
+    /// the starting sketch of a new project (start_sketch.rs)
+    start: Option<start_sketch::Start>,
 }
 
 /// how things stood before a command
@@ -109,7 +113,7 @@ impl Project {
     }
 
     /// one line for the project. (What the line does: `run_was` in project.rs; here is noted what it made and what its labels meant)
-    pub fn run(&mut self, cmd: &str) -> Result<String, String> {
+    fn run_noted(&mut self, cmd: &str) -> Result<String, String> {
         if is_param(cmd) {
             return self.declare_line(cmd);
         }
@@ -380,7 +384,7 @@ impl Project {
     /// a command with everything that belongs to it: translated, run, named, kept
     pub(crate) fn run_command(&mut self, c: &Command, run: &mut dyn FnMut(&mut Project, &str) -> Result<String, String>) -> Result<String, String> {
         let done = crate::verbs_files::done_of(c, &self.env()).map_err(|f: Fault| f.why)?;
-        let mark = self.mark();
+        let (mut mark, look) = (self.mark(), self.start_look());
         let mut said = String::new();
         for l in &done.lines {
             match run(self, l) {
@@ -391,6 +395,7 @@ impl Project {
                 }
             }
         }
+        self.past_start(&mut mark, look);
         if !done.rename.is_empty() {
             for (k, l) in self.to_name(c, &mark).iter().enumerate() {
                 let name = done.rename.get(k).or(done.rename.last()).cloned().unwrap_or_default();

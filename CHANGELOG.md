@@ -2,6 +2,17 @@
 
 All notable changes to CADaster, newest version first. Russian version: [CHANGELOG.ru.md](CHANGELOG.ru.md).
 
+## 0.0.156 (2027-01-01)
+
+A new project begins with a real, empty sketch instead of a frame that was no row.
+
+### Changed
+- **A new project holds the empty sketch "Sketch.1" on XY**, open, shown in the tree. Delete it and the project is truly
+  empty: no frame in the view; Ctrl+Z brings it back. Before, an empty project showed a frame "XY 110 x 110 mm" though the
+  tree was empty. While the starting sketch is untouched it is not written into a file, is not unsaved work, and the first
+  sketch a command file, a lesson or an assistant makes is still Sketch.1. Setting `start.first_sketch off`: no row at the start.
+- In an empty project the frame of XY and the dashed axes are shown only while a drawing tool is in hand.
+
 ## 0.0.155 (2027-01-01)
 
 Old lessons play again in every window size: a lesson says which program it was made for.

@@ -1,4 +1,4 @@
-CADaster 0.0.155   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.156   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
@@ -39,6 +39,14 @@ I WANT TO ...                          -> READ
   write a project as code, parameters  -> New in 0.0.99 (CADaster Code)
   watch a lesson, record a video      -> New in 0.0.105 (a show)
   pictures of parts, an atlas          -> guides\pictures.md ; New in 0.0.96 (pictures)
+
+New in 0.0.156: a new project begins with an empty sketch
+  A new project begins with the empty sketch "Sketch.1" on XY: choose a drawing tool and draw. Do not want it: delete it
+  (right click, or click it and press Delete); then the project is empty, Ctrl+Z brings it back. Sketch tab, XY / XZ / YZ,
+  New: while the starting sketch is untouched, the new one takes its place and is Sketch.1.
+  Drawing with no sketch open works as before: with a drawing tool in hand the frame of XY is shown, and the first shape
+  makes a sketch there. set start.first_sketch off begins with no row at all. An untouched starting sketch is not written
+  into a file and is not unsaved work.
 
 New in 0.0.155: a lesson says which program it was made for; old lessons play as they were made
 (for the part about lessons)
@@ -1728,7 +1736,7 @@ New in 0.0.52: three kinds of objects: assembly, part, sketch
           buttons XY, XZ, YZ make a sketch at the origin; New lists the other ways (on the
           selected face, through the axis of a cylinder). Commands: sketch xy, sketch xz,
           sketch yz, sketch origin 0 0 10 normal 0 0 1, each with name <text> if you like.
-          A new project is empty; drawing with no sketch open starts one on XY.
+          A new project holds the empty sketch Sketch.1 on XY; drawing with no sketch open starts one on XY.
   Pull    Extrude, Revolve, Sheet ... make a part of the open sketch. The sketch stays where it
           is, shown. The part keeps a frozen copy of the outline as its history: edit, move or
           delete the sketch, the part does not change.

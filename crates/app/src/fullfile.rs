@@ -389,7 +389,7 @@ impl App {
     /// files.open_into says: added to it, or in its place. (The window opens in place and asks: opening.rs)
     pub(crate) fn open_file(&mut self, path: &Path, name: &str) -> bool {
         // (code makes a project of its own: it is run again and again, and takes the place of what it made before)
-        match self.project.nodes.is_empty() || crate::code::is_code(name) || self.set.s("files.open_into") == "replace" {
+        match self.project.is_blank() || crate::code::is_code(name) || self.set.s("files.open_into") == "replace" {
             true => self.open_in_place(path, name),
             false => self.open_beside(path, name),
         }
@@ -399,7 +399,7 @@ impl App {
     pub(crate) fn open_beside(&mut self, path: &Path, name: &str) -> bool {
         crate::panels::leave_bodies(self);
         self.project.cancel_preview();
-        let first = self.project.nodes.len();
+        let first = self.rows_that_stay();
         let read = std::fs::read(path).map_err(|e| e.to_string()).and_then(|b| match () {
             _ if b.starts_with(&MAGIC) => self.read_beside(&mut |app| app.fill_full(&b)),
             _ if ends(name, &[FULL]) => Err(String::from("it is not a full CADaster file (.cdg), or its beginning is damaged")),
@@ -530,7 +530,7 @@ impl App {
         let full = ends(&path.to_string_lossy(), &[FULL]);
         let folder = path.parent().unwrap_or(Path::new("")).to_path_buf();
         let folder = std::path::absolute(&folder).unwrap_or(folder);
-        let bytes = crate::project::Project::meshes_kept_in(self, &folder, |app| if full { app.full_bytes() } else { app.project_text().into_bytes() });
+        let bytes = crate::project::Project::meshes_kept_in(self, &folder, |app| if full { app.full_bytes_saved() } else { app.project_text().into_bytes() });
         let size = bytes.len();
         let done = crate::keeping::write(path, bytes);
         self.note = match &done {

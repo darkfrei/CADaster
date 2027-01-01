@@ -796,7 +796,7 @@ impl App {
     /// other values for the parameters of the code, as `param:set` or `param:reset` say them (`said`). After work by hand it asks first:
     /// the same once more runs it. `given`: what is said from outside from now on
     pub(crate) fn code_rerun_with(&mut self, said: &str, given: Vec<(String, Node)>) -> bool {
-        if !self.code_untouched() && !self.project.nodes.is_empty() {
+        if !self.code_untouched() && !self.project.is_blank() {
             let now = (said.to_string(), crate::code_files::sum_of(self.project.recipe()));
             let mut c = held(&self.code);
             if c.form.asked.as_ref() != Some(&now) {

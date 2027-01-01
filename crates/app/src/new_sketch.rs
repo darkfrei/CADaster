@@ -238,7 +238,7 @@ impl App {
                 return false;
             }
         };
-        let empty = self.project.nodes.is_empty();
+        let empty = self.project.is_blank();
         let n = self.project.recipe().len();
         match (face, self.new_value(1).as_str()) {
             // (a face of a part: what is pulled from it changes that part)
@@ -271,7 +271,7 @@ impl App {
 
     /// the sketch of the form "Sketch on ...": it is made, the tool draws in it and the view goes to it
     pub(crate) fn new_sketch_run(&mut self, cmd: &str) -> bool {
-        let empty = self.project.nodes.is_empty();
+        let empty = self.project.is_blank();
         if !self.run(&self.sketch_line(cmd)) {
             return false;
         }

@@ -90,7 +90,7 @@ fn new_project_with_unsaved_work_asks_as_open_does() {
     key(&mut a, "F2", None);
     let p = line(&a, 1);
     click(&mut a, "click", p);
-    assert!(a.project.nodes.is_empty() && a.note.contains("project-old.cadaster") && a.note.ends_with(BEFORE), "{}", a.note);
+    assert!(a.project.is_blank() && a.note.contains("project-old.cadaster") && a.note.ends_with(BEFORE), "{}", a.note);
     assert_eq!(d.projects(), [BEFORE]);
     assert!(std::fs::read_to_string(d.0.join("work").join("project-old.cadaster")).unwrap().contains("extrude height 10"));
     // a second New on the empty project asks nothing and leaves the file as it is
@@ -113,15 +113,15 @@ fn a_saved_project_and_a_line_are_not_asked() {
     let mut a = app(&d, PLATE);
     assert!(a.run("save file kept"), "{}", a.note);
     key(&mut a, "F2", None);
-    assert!(a.popup.is_none() && a.project.nodes.is_empty() && d.projects() == ["kept.cdf"], "{}", a.note);
+    assert!(a.popup.is_none() && a.project.is_blank() && d.projects() == ["kept.cdf"], "{}", a.note);
     // a line of a script, and of a language model
     a.script(PLATE).unwrap();
     a.script("ui file.new").unwrap();
-    assert!(a.popup.is_none() && a.project.nodes.is_empty(), "{}", a.note);
+    assert!(a.popup.is_none() && a.project.is_blank(), "{}", a.note);
     a.script(PLATE).unwrap();
     let call = r#"{"name":"cad_command","arguments":{"commands":"ui file.new"}}"#;
     let said = crate::mcp::answer(&mut a, call);
-    assert!(a.popup.is_none() && a.project.nodes.is_empty() && !a.saving.line, "{said}");
+    assert!(a.popup.is_none() && a.project.is_blank() && !a.saving.line, "{said}");
 }
 
 #[test]
@@ -164,13 +164,13 @@ fn save_first_without_a_name_asks_for_one() {
     a.script("sketch xy; rect from 20 0 to 30 10").unwrap();
     key(&mut a, "F2", None);
     enter(&mut a);
-    assert!(a.asking.is_none() && a.project.nodes.is_empty() && a.note.contains("saved: other"), "{}", a.note);
+    assert!(a.asking.is_none() && a.project.is_blank() && a.note.contains("saved: other"), "{}", a.note);
     a.script(PLATE).unwrap();
     key(&mut a, "F2", None);
     enter(&mut a);
     a.typed_letters("second");
     enter(&mut a);
-    assert!(a.project.nodes.is_empty() && d.projects() == ["mine.cdf", "other.cdf", "second.cdf"] && a.note.starts_with("new empty project"), "{}", a.note);
+    assert!(a.project.is_blank() && d.projects() == ["mine.cdf", "other.cdf", "second.cdf"] && a.note.starts_with("new empty project"), "{}", a.note);
 }
 
 #[test]

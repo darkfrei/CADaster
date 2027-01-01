@@ -297,6 +297,9 @@ fn an_empty_project_shows_the_helper_lines_the_first_sketch_will_have() {
     a.script("size 1400 900").unwrap();
     a.empty_project();
     assert!(a.project.nodes.is_empty());
+    // (with no drawing tool in hand the empty project shows nothing)
+    assert!(a.helper_lines().is_empty());
+    a.script("key l").unwrap();
     assert_eq!(a.helper_lines().len(), 2);
     // the first click catches one, 3 pixels beside U
     a.script("view top; key l").unwrap();

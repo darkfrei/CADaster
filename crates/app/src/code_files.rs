@@ -141,7 +141,7 @@ impl App {
             return false;
         };
         let own = self.code_untouched();
-        if !own && !self.project.nodes.is_empty() && !std::mem::replace(&mut held(&self.code).ui.sure, true) {
+        if !own && !self.project.is_blank() && !std::mem::replace(&mut held(&self.code).ui.sure, true) {
             self.note = format!("! the open project is not (or not only) what {name} made. Run it once more to put its result in the place of the project; what was done by hand is not in it{}", self.hand_work_goes());
             return false;
         }
@@ -230,7 +230,7 @@ impl App {
         crate::panels::leave_bodies(self);
         self.project.cancel_preview();
         let path = crate::places::projects(&self.folder()).join("code.cdc");
-        let own = self.project.nodes.is_empty() || self.code_untouched();
+        let own = self.project.is_blank() || self.code_untouched();
         let shared = self.code.clone();
         let text = code::as_text(&path, text);
         let was = {
@@ -245,7 +245,7 @@ impl App {
         };
         let done = match own && !add {
             true => {
-                held(&shared).again = (was.left.is_some() && !self.project.nodes.is_empty()).then(|| self.view.clone());
+                held(&shared).again = (was.left.is_some() && !self.project.is_blank()).then(|| self.view.clone());
                 self.open_by(&mut |app| app.code_read(&text)).map(|_| String::from("; it is the project now (the next cad_code takes its place)"))
             }
             false => self.read_beside(&mut |app| app.code_read(&text).map(|_| ())).and_then(|(sub, ())| self.project.add_project("code.cdc", sub)).map(|_| {
@@ -318,7 +318,7 @@ pub(crate) fn wake(app: &mut App, now: Instant) -> (bool, Option<Instant>) {
         return (false, next);
     }
     held(&app.code).stamp = here;
-    if app.project.nodes.is_empty() || app.code_untouched() {
+    if app.project.is_blank() || app.code_untouched() {
         app.code_again();
     } else {
         app.note = String::from("the code was changed on the disk. The project was worked on by hand since it ran, so it is not run by itself: Run again in the panel Code");

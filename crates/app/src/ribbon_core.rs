@@ -259,6 +259,9 @@ pub(crate) fn register(r: &mut Registry) {
         .lit(|a: &App| a.cline.open));
     r.add(Action::new("rows.array", "Array", "tree.array", crate::array_panel::KEY,
         "the selected part, assembly or array repeated in a line, a grid, around an axis, on a helix or along an edge; a part that cuts others cuts in every place; count and steps can be changed later (command array)"));
+    r.add(Action::new("tool.mirror", "Mirror body", icon_or("model.mirror_body", "combine.mirror"), crate::mirror_panel::KEY,
+        "mirror the part about a flat face, a plane, a sketch or a straight edge: joined with its image into one body, the other half replaced by the image, or the image as a new part (command mirror join|replace|part)")
+        .lit(|a: &App| a.mirroring().is_some()));
     r.add(Action::new("rows.instance", "Instance", "model.instance", '\u{e031}',
         "the selected part once more: it follows every change of the part (command instance)")
         .usable(crate::ribbon_more::selected));
@@ -331,6 +334,7 @@ pub(crate) fn register(r: &mut Registry) {
     r.place("Model", "Combine", "combine.cut");
     r.place("Model", "Combine", "combine.common");
     r.place("Model", "Combine", "combine.mirror");
+    r.place_small("Model", "Combine", "tool.mirror");
     r.place("Model", "Part", "model.material");
     r.place("Model", "Model", "model.move");
     r.place("Model", "Inspect", "tool.measure");
@@ -412,7 +416,7 @@ pub(crate) fn default_menu(run: &str, tab: &str, group: &str) -> Vec<crate::ribb
         "ui combine.fuse" => vec![way_line("All ways, take back", "tool.combine", "way.combine_all"), ui_line("Fuse", "combine.fuse"), ui_line("Cut", "combine.cut"), ui_line("Common", "combine.common")],
         "ui file.save_as" => vec![ui_line("Save as", "file.save_as"), ui_line("Full file (.cdg)", "file.save_full")],
         // (as a button of its own it pushed Undo out of a window of 1200)
-        "ui combine.mirror" => vec![ui_line("Mirror", "combine.mirror"), line("Mirror copy", "combine.mirror_copy", crate::ribbon_direct::MIRROR_COPY, "macro mirror-copy")],
+        "ui combine.mirror" => vec![ui_line("Join, replace half, new part", "tool.mirror"), ui_line("Mirror", "combine.mirror"), line("Mirror copy", "combine.mirror_copy", crate::ribbon_direct::MIRROR_COPY, "macro mirror-copy")],
         "ui file.save_step" => vec![ui_line("Save STEP", "file.save_step"), ui_line("Save STL", "file.save_stl"), ui_line("All as STL", "file.save_stl_all"), ui_line("Save part", "file.save_part")],
         "ui view.fit" => vec![ui_line("Fit", "view.fit"), line("Fit all", "way.fit_all", "everything that is shown into the window, whichever part is active (command view fit all)", "view fit all"), ui_line("At sketch", "view.at_sketch"), ui_line("Corner", "view.corner"),
             side("Front", "front"), side("Back", "back"), side("Left", "left"), side("Right", "right"), side("Top", "top"), side("Bottom", "bottom"),

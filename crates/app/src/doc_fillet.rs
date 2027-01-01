@@ -72,6 +72,9 @@ impl Doc {
         if s.joined.is_some() {
             return Spot::None(format!("step {n} is an applied cut, fuse or common"));
         }
+        if s.image.is_some() {
+            return Spot::None(format!("step {n} is a mirror image"));
+        }
         if s.gone.is_some() {
             return Spot::None(format!("step {n} deletes faces"));
         }

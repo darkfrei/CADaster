@@ -249,7 +249,7 @@ impl App {
         self.on_rows(word, &rows);
     }
 
-    fn on_rows(&mut self, word: &str, rows: &[usize]) -> bool {
+    pub(crate) fn on_rows(&mut self, word: &str, rows: &[usize]) -> bool {
         let names: Vec<String> = rows.iter().map(|&r| self.project.name_of(r)).collect();
         !names.is_empty() && self.run(&format!("{word} row {}", names.join(" ")))
     }

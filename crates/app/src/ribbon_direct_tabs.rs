@@ -180,12 +180,12 @@ pub(crate) fn modeling(o: &mut Vec<Entry>) {
     ui_icon(o, t, g, "combine.fuse", "Boolean", ic("model.boolean", "combine.fuse"), Row);
     main(o);
     with_menu(o, vec![ui_line("Fuse", "combine.fuse"), ui_line("Cut", "combine.cut"), ui_line("Common", "combine.common")]);
+    // (not built yet: two lines under More, the button gave its place to Mirror, and the tab stays as wide as it was)
     let imprint = ic("model.imprint", "sketch.on_face");
-    soon(o, t, g, "Imprint", imprint, "press the lines of a sketch into a face", Row);
-    with_menu(o, vec![soon_line("Sketch onto a face", imprint, "the lines of a sketch become edges of a face"), soon_line("Split a face", imprint, "a face split in two along a line")]);
     let shell = ic("model.shell", "model.shell");
     ui(o, t, g, "tool.shell", Row);
     with_menu(o, vec![ui_line("Shell", "tool.shell"), soon_line("Thicken", ic("model.thicken", "model.shell"), "a face made into a plate of a thickness")]);
+    ui_as(o, t, g, "tool.mirror", "Mirror", Row);
     ui_icon(o, t, g, "model.move", "Position", ic("model.position", "model.move"), Row);
     with_menu(o, position_lines());
     more(
@@ -193,6 +193,8 @@ pub(crate) fn modeling(o: &mut Vec<Entry>) {
         t,
         g,
         vec![
+            soon_line("Sketch onto a face", imprint, "the lines of a sketch become edges of a face"),
+            soon_line("Split a face", imprint, "a face split in two along a line"),
             soon_line("Cut by a plane", ic("model.split_plane", "view.section"), "a body cut in two by a plane"),
             ui_line("Mirror a body", "combine.mirror"),
             line("Mirror copy", "combine.mirror_copy", MIRROR_COPY, "macro mirror-copy"),

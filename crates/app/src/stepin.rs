@@ -773,25 +773,7 @@ pub(crate) fn raw_plain(on: &Body, frame: &Frame, shapes: &[Shape], quality: [f6
     let mut body = on.clone();
     let mut rounds = vec![];
     for s in shapes {
-        if let Some(r) = &s.round {
-            rounds.push(crate::fillet::lay(&mut body, frame, r, s.step).map_err(|e| format!("fillet (step {}): {e}", s.step + 1))?);
-            continue;
-        }
-        if let Some(b) = &s.bevel {
-            rounds.push(crate::fillet::lay_chamfer(&mut body, frame, b, s.step).map_err(|e| format!("chamfer (step {}): {e}", s.step + 1))?);
-            continue;
-        }
-        if let Some(g) = &s.gone {
-            let r = crate::deleting::lay(&mut body, frame, g, s.step, &mut rounds).map_err(|e| format!("delete face (step {}): {e}", s.step + 1))?;
-            rounds.push(r);
-            continue;
-        }
-        if let Some(m) = &s.shift {
-            rounds.push(crate::shifting::lay(&mut body, frame, m, s.step).map_err(|e| format!("move face (step {}): {e}", s.step + 1))?);
-            continue;
-        }
-        if let Some(j) = &s.joined {
-            crate::project::lay_joined(&mut body, frame, j, s.step, quality, notes).map_err(|e| format!("{} (step {}): {e}", crate::project::joined_words(j.how, &j.name, j.places.len()), s.step + 1))?;
+        if crate::beside::laid(&mut body, frame, s, &mut rounds, quality, notes)? {
             continue;
         }
         if s.outlines.is_empty() {

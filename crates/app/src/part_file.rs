@@ -7,6 +7,7 @@
 //                    cut by "Tool.1" apply at .. body ..   (fuse, common): a step with a kept body: an applied cut, a shell, a loft or a
 //                                         sweep that cuts or joins (applying.rs has the words; the places are those of the part)
 //                    mirror at .. normal ..   the part is its mirror image in this plane of its own; mirror off
+//                    mirror join about ..   (mirror replace): a step that joins its mirror image to it
 //                    place at ..          last: where the part stood
 //   LIVE TOOLS     a cut, fuse or common that is not applied, a negative body and the hole of a fastener belong to other rows, and no other
 //                  row is in the file: they are written as applied steps. The person is told
@@ -80,6 +81,12 @@ impl Project {
                 self.nodes[i].hinge = Some(h);
                 String::from("hinges")
             }),
+            "mirror" if super::mirror_join::is_mirror(line) => {
+                if self.replaying {
+                    self.settle();
+                }
+                super::mirror_join::of_history(rest).and_then(|(at, n, keep)| self.part_doc_mut().image_step(at, n, keep)).map(|_| String::from("joined with its mirror image"))
+            }
             "mirror" => match rest.trim() {
                 "off" => Ok(None),
                 at => pose_plane(at).map(Some),

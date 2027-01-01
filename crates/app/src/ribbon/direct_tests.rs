@@ -38,14 +38,14 @@ fn the_tabs_of_the_spec_stand_in_order_with_their_groups_sizes_and_menus() {
         assert_eq!(find(l).size, Size::Large, "{l}");
     }
     // a third with a label, the helpers without
-    for l in ["XY", "XZ", "YZ", "Part", "Assembly", "Arc", "Spline", "Project", "Fillet", "Equidistance", "Overdraw", "Radius", "Trim", "Remove", "Boolean", "Imprint", "Shell", "Position", "Cut", "Copy", "Paste", "Align", "Blend", "Chamfer", "Taper"] {
+    for l in ["XY", "XZ", "YZ", "Part", "Assembly", "Arc", "Spline", "Project", "Fillet", "Equidistance", "Overdraw", "Radius", "Trim", "Remove", "Boolean", "Shell", "Mirror", "Position", "Cut", "Copy", "Paste", "Align", "Blend", "Chamfer", "Taper"] {
         assert_eq!(find(l).size, Size::Row, "{l}");
     }
     for l in ["Helper line", "Helper circle", "Helper point"] {
         assert_eq!(find(l).size, Size::Icon, "{l}");
     }
     // the menus of the table (v)
-    for l in ["Line/Arc", "Rectangle", "Circle", "Arc", "Spline", "Project", "Fillet", "Helper line", "Trim", "Pull", "Remove", "Boolean", "Imprint", "Shell", "Position", "Modify", "Blend", "Chamfer"] {
+    for l in ["Line/Arc", "Rectangle", "Circle", "Arc", "Spline", "Project", "Fillet", "Helper line", "Trim", "Pull", "Remove", "Boolean", "Shell", "Position", "Modify", "Blend", "Chamfer"] {
         assert!(!find(l).menu.is_empty(), "{l} has no menu");
     }
     // the columns: Arc, Spline, Project one under the other; More rows in Modify 2D, Model, Modify 3D

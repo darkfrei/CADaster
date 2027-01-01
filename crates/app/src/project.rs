@@ -294,6 +294,8 @@ pub(crate) mod sketch_text;
 pub(crate) mod pointing;
 #[path = "shelling.rs"]
 pub(crate) mod shelling;
+#[path = "mirror_join.rs"]
+pub(crate) mod mirror_join;
 #[path = "parts.rs"]
 mod parts;
 pub(crate) use parts::{line as parts_line, replaced_by};
@@ -1443,16 +1445,15 @@ impl Project {
             }
             false => (cmd, applied_said),
         };
-        // an offset in a sketch and a shell the same way (sketch_offset.rs, shelling.rs)
-        let beside;
-        let (cmd, applied_said) = match (sketch_offset::is_offset(cmd), shelling::is_shell(cmd)) {
-            (true, _) | (_, true) if !self.replaying => {
-                let (l, said) = if sketch_offset::is_offset(cmd) { self.offset_form(cmd)? } else { self.shell_form(cmd)? };
-                beside = l;
-                (beside.as_str(), said)
-            }
-            _ => (cmd, applied_said),
+        // an offset in a sketch, a shell and a mirror that joins the same way (sketch_offset.rs, shelling.rs, mirror_join.rs)
+        let beside = match cmd {
+            _ if self.replaying => None,
+            c if sketch_offset::is_offset(c) => Some(self.offset_form(c)?),
+            c if shelling::is_shell(c) => Some(self.shell_form(c)?),
+            c if mirror_join::is_mirror(c) => Some(self.mirror_form(c)?),
+            _ => None,
         };
+        let (cmd, applied_said) = beside.as_ref().map_or((cmd, applied_said), |b| (b.0.as_str(), b.1.clone()));
         // a helper line that goes (aux helper <n> off) is called by its lasting number
         let away = self.helper_off(cmd);
         let cmd = away.as_deref().unwrap_or(cmd);
@@ -1950,6 +1951,9 @@ impl Project {
         if shelling::is_shell(cmd) {
             return self.shell_run(cmd);
         }
+        if mirror_join::is_mirror(cmd) {
+            return self.mirror_run(cmd);
+        }
         // the pair form is read as the text the arms below read
         let ctx = self.pair_ctx();
         let norm = crate::pairs::normalize(cmd, &ctx)?;
@@ -2253,53 +2257,7 @@ impl Project {
                 self.nodes[i].kind = Kind::Part(new);
                 Ok(format!("{name}{more}: {}", crate::addons::gears::says(&kept, &built)))
             }
-            // mirror xy | xz | yz | off ["<row>"]: the part becomes its mirror image in that
-            // plane of the world (copy the part first to get a left and a right one)
-            Some("mirror") => {
-                let normal = match w.get(1).copied() {
-                    Some("xy") => Some([0.0, 0.0, 1.0]),
-                    Some("xz") => Some([0.0, 1.0, 0.0]),
-                    Some("yz") => Some([1.0, 0.0, 0.0]),
-                    Some("off") => None,
-                    _ => return Err(String::from("mirror needs xy, xz, yz or off")),
-                };
-                let row = match w.get(2) {
-                    Some(word) => self.find(word)?,
-                    None if self.has_part() => self.part,
-                    None => return Err(String::from("there is no part to mirror")),
-                };
-                if let (Some(normal), Some(&"copy")) = (normal, w.get(3)) {
-                    return self.mirrored_copy(row, w[1], normal);
-                }
-                let Kind::Part(d) = &self.nodes[row].kind else {
-                    return Err(format!("{} is not a part of its own (mirror the part an instance shows, or make a mirrored copy beside it: the word copy at the end)", self.nodes[row].name));
-                };
-                let name = self.nodes[row].name.clone();
-                let Some(normal) = normal else {
-                    let Kind::Part(d) = &mut self.nodes[row].kind else { return Err(String::from("not a part")) };
-                    d.set_mirror(None)?;
-                    return Ok(format!("{name} is as its sketches make it again"));
-                };
-                if d.mirror.is_some() {
-                    return Err(format!("{name} is a mirror image already: mirror off first"));
-                }
-                let base = d.base().ok_or("mirror needs a body")?;
-                // the plane of the world in the coordinates the body is built in
-                let (t, s) = self.pose_of(row);
-                let inv = back(&t);
-                let local = |q: [f64; 3]| apply(&inv, [q[0] - s[0], q[1] - s[1], q[2] - s[2]]);
-                let in_base = |q: [f64; 3]| {
-                    let r = [q[0] - base.o[0], q[1] - base.o[1], q[2] - base.o[2]];
-                    let dot = |a: [f64; 3]| a[0] * r[0] + a[1] * r[1] + a[2] * r[2];
-                    [dot(base.u), dot(base.v), dot(base.n)]
-                };
-                let at = in_base(local([0.0; 3]));
-                let tip = in_base(local(normal));
-                let n = [tip[0] - at[0], tip[1] - at[1], tip[2] - at[2]];
-                let Kind::Part(d) = &mut self.nodes[row].kind else { return Err(String::from("not a part")) };
-                d.set_mirror(Some((at, n)))?;
-                Ok(format!("{name} is its mirror image in the plane {} of the world now", w[1].to_uppercase()))
-            }
+            Some("mirror") => self.mirror_row(&w),
             // lay xy | xz | yz ["<row>"]: the sketch (or the part with all that was made of
             // its first sketch) is put onto that plane of the world, as if turned by 90
             // degrees: its lines keep their numbers

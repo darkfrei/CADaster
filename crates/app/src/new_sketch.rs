@@ -86,7 +86,7 @@ impl App {
     }
 
     /// the plane a field names, in space; and the face, when it is one
-    fn plane_of(&self, name: &str) -> Option<(Frame, Option<(usize, usize)>)> {
+    pub(crate) fn plane_of(&self, name: &str) -> Option<(Frame, Option<(usize, usize)>)> {
         if let Some((f, _)) = project::world_plane(&name.to_lowercase(), self.project.up) {
             return Some((f, None));
         }
@@ -333,41 +333,48 @@ impl App {
 
     // ---- the picture
 
+    // the border of a piece of a plane; where its first corner lies on the screen
+    fn quad_paint(&self, c: &mut Canvas, f: &Frame, b: [f64; 4], color: u32, thick: bool) -> V3 {
+        let p = [[b[0], b[1]], [b[2], b[1]], [b[2], b[3]], [b[0], b[3]]].map(|p| self.view.at(&f.at(p[0], p[1], 0.0), self.size.0, self.size.1));
+        (0..4).for_each(|k| c.line(p[k], p[(k + 1) % 4], color, None, thick));
+        p[0]
+    }
+
+    /// the planes that can be picked, with their names and the axes: the one that is taken, and the one under the mouse
+    pub(crate) fn planes_paint(&self, c: &mut Canvas, taken: Option<&str>, over: Option<&str>) {
+        let (mut names, planes) = (vec![], self.planes_shown());
+        for p in &planes {
+            let (lit, on) = (over == Some(&p.name), taken == Some(&p.name));
+            let color = self.col(if on { "selected" } else if lit { "hover_edge" } else { "plane" });
+            // (the plane under the mouse lights up: its border and a faint fill)
+            if lit && !on {
+                let corners = [[p.piece[0], p.piece[1]], [p.piece[2], p.piece[1]], [p.piece[2], p.piece[3]], [p.piece[0], p.piece[3]]].map(|q| self.view.at(&p.frame.at(q[0], q[1], 0.0), self.size.0, self.size.1));
+                c.sheet = Some(crate::view::Sheet { corners: corners.map(|q| [q[0], q[1], f64::from(crate::gpu::DEEP) / 2.0]), color, strength: LIT_FILL });
+            }
+            let q = self.quad_paint(c, &p.frame, p.piece, color, lit || on);
+            match p.name.starts_with('"') {
+                true => c.text(q[0] as isize + 4, q[1] as isize - 18, p.name.trim_matches('"'), color),
+                false => self.base_name_paint(c, &p.name, &p.frame, p.piece[2], if lit || on { color } else { self.col("text") }, &mut names),
+            }
+        }
+        if let Some(p) = planes.last() {
+            self.origin_axes_paint(c, p.piece[2]);
+        }
+    }
+
     /// the planes that can be picked while a way waits for one, the one that is taken, and the plane the sketch would lie on
     pub(crate) fn new_sketch_paint(&self, c: &mut Canvas) {
         let Some(way) = self.new_sketch_way() else { return };
-        let quad = |c: &mut Canvas, f: &Frame, b: [f64; 4], color: u32, thick: bool| {
-            let p = [[b[0], b[1]], [b[2], b[1]], [b[2], b[3]], [b[0], b[3]]].map(|p| self.view.at(&f.at(p[0], p[1], 0.0), self.size.0, self.size.1));
-            (0..4).for_each(|k| c.line(p[k], p[(k + 1) % 4], color, None, thick));
-            p[0]
-        };
         let taken = self.plane_named();
         if way < 2 {
             let over = self.plane_under(self.mouse.0, self.mouse.1).ok().filter(|_| !self.in_panel(self.mouse.0, self.mouse.1) && !crate::panels::over(self, self.mouse.0, self.mouse.1));
-            let (mut names, planes) = (vec![], self.planes_shown());
-            for p in &planes {
-                let (lit, on) = (over.as_ref() == Some(&p.name), taken.as_ref() == Some(&p.name));
-                let color = self.col(if on { "selected" } else if lit { "hover_edge" } else { "plane" });
-                // (the plane under the mouse lights up: its border and a faint fill)
-                if lit && !on {
-                    let corners = [[p.piece[0], p.piece[1]], [p.piece[2], p.piece[1]], [p.piece[2], p.piece[3]], [p.piece[0], p.piece[3]]].map(|q| self.view.at(&p.frame.at(q[0], q[1], 0.0), self.size.0, self.size.1));
-                    c.sheet = Some(crate::view::Sheet { corners: corners.map(|q| [q[0], q[1], f64::from(crate::gpu::DEEP) / 2.0]), color, strength: LIT_FILL });
-                }
-                let q = quad(c, &p.frame, p.piece, color, lit || on);
-                match p.name.starts_with('"') {
-                    true => c.text(q[0] as isize + 4, q[1] as isize - 18, p.name.trim_matches('"'), color),
-                    false => self.base_name_paint(c, &p.name, &p.frame, p.piece[2], if lit || on { color } else { self.col("text") }, &mut names),
-                }
-            }
-            if let Some(p) = planes.last() {
-                self.origin_axes_paint(c, p.piece[2]);
-            }
+            self.planes_paint(c, taken.as_deref(), over.as_deref());
         }
         // where it would lie: with the way of U and V, and the normal
         if let (Ok((f, ..)), true) = (self.new_plane(), way > 0) {
             let color = self.col("preview");
             let h = self.plane_numbers()[1];
-            quad(c, &f, [0.0 - h, 0.0 - h, h, h], color, true);
+            self.quad_paint(c, &f, [0.0 - h, 0.0 - h, h, h], color, true);
             for (to, word) in [([h, 0.0, 0.0], "X"), ([0.0, h, 0.0], "Y"), ([0.0, 0.0, h / 2.0], "normal")] {
                 let (a, b) = (self.view.at(&f.o, self.size.0, self.size.1), self.view.at(&f.at(to[0], to[1], to[2]), self.size.0, self.size.1));
                 c.line(a, b, color, None, false);

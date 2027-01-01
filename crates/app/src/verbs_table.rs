@@ -54,6 +54,12 @@ const TOLERANCE: Name = may("tolerance", Num, Old::As("tolerance"), "the largest
 const TURN_SIDE: Name = may("turn", Word(&[("left", "left"), ("right", "right")]), Old::Itself, "left: counter-clockwise; needed for half a turn only");
 const TAKES_ADD: Kind = Word(&[("new", "new"), ("add", "add"), ("cut", "cut")]);
 const ADD_CUT: Kind = Word(&[("add", "add"), ("cut", "cut")]);
+const ABOUT: Name = must("about", Spelled(&[
+    Spelling { kind: "plane", forms: &["plane $plane at $at", "plane $plane"], names: &[must("plane", PLANE, Old::Here, "a plane of space"), may("at", Num, Old::Here, "so far along the axis square to it, mm")] },
+    Spelling { kind: "face", forms: &["face near $point at $at", "face near $point"], names: &[must("point", XYZ, Old::Here, "the flat face nearest to this point of space"), may("at", Num, Old::Here, "so far along its normal, mm")] },
+    Spelling { kind: "through", forms: &["through $point normal $normal"], names: &[must("point", XYZ, Old::Here, "a point of the plane"), must("normal", TO3, Old::Here, "square to the plane")] },
+]), Old::As("about"), "the plane of the mirror");
+const APPLY_TOOLS: Name = found("apply_tools", Yes, Old::Flag("apply_tools"), "its live cuts become steps of it first, for the image has them too");
 const PLANE: Kind = Word(&[("xy", "xy"), ("xz", "xz"), ("yz", "yz")]);
 
 // ---------------------------------------------------------------- choices
@@ -709,6 +715,9 @@ pub(crate) const VERBS: &[Verb] = &[
     verb!("row":"lay", "lay", [], &[must("plane", PLANE, Old::As("plane"), "a plane of space"), ROWS], NONE, &[], "puts a sketch or a part onto a plane", "row:lay { row = \"Sketch.1\", plane = \"xz\" }"),
     verb!("row":"mirror", "mirror", [], &[must("plane", PLANE, Old::As("plane"), "a plane of space"), ROWS, may("copy", Yes, Old::Flag("copy"), "it stays as it is, and a copy that is its mirror image stands beside it; an assembly too"), NAMED], NONE, &[], "a part becomes its mirror image, or gets one beside it", "row:mirror { row = \"Part.2\", plane = \"yz\", copy = true }", Row),
     verb!("row":"unmirror", "mirror", ["off"], &[ROWS], NONE, &["off", "row"], "takes that back", "row:unmirror { row = \"Part.2\" }"),
+    verb!("row":"mirror_join", "mirror", ["join"], &[ON_ROW, ABOUT, APPLY_TOOLS], NONE, &["join", "row", "about", "apply_tools"], "a part and its mirror image become one body", "row:mirror_join { row = \"Part.2\", about = {\"plane\", plane = \"xz\"} }", Step),
+    verb!("row":"mirror_replace", "mirror", ["replace"], &[ON_ROW, ABOUT, may("keep", XYZ, Old::As("keep"), "a point on the side that stays; left out: what lies behind the face, or where the normal points to"), APPLY_TOOLS], NONE, &["replace", "row", "about", "keep", "apply_tools"], "what lies beyond the plane goes, and the mirror image of the rest takes its place", "row:mirror_replace { row = \"Part.2\", about = {\"plane\", plane = \"yz\", at = 5}, keep = {20, 0, 0} }", Step),
+    verb!("row":"mirror_part", "mirror", ["part"], &[ON_ROW, ABOUT, NAMED], NONE, &["part", "row", "about"], "the mirror image of a row as a part of its own, about any plane", "row:mirror_part { row = \"Part.2\", about = {\"through\", point = {0, 0, 0}, normal = {1, 1, 0}} }", Row),
     verb!("row":"color", "color", [], &[must("color", Text, Old::As("hex"), "\"#rrggbb\""), ROWS], NONE, &[], "a color of its own", "row:color { row = \"Part.1\", color = \"#c04020\" }"),
     verb!("row":"remove_color", "color", ["off"], &[ROWS], NONE, &["off", "row"], "the color of its material again", "row:remove_color { row = \"Part.1\" }"),
     verb!("row":"material", "material", [], &[must("material", Text, Old::As("name"), "a material of the library"), ROWS], NONE, &[], "the material of a part", "row:material { row = \"Part.1\", material = \"Steel S235\" }"),

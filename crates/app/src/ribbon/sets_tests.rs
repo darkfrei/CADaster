@@ -185,7 +185,7 @@ fn the_set_default_is_the_ribbon_of_before() {
     let pinned = [
         ("File", "New project | Open | Save | Save as | Save part | Insert | Open STEP | Save STEP | Save STL | Save picture | Theme | Settings | What is new"),
         ("Sketch", "XY | XZ | YZ | New | To XY | To YZ | To XZ | Select | Line | Rectangle | Circle | Polygon | Spline | Parallel | Square | At angle | Auxiliary | Mark | Grid | Snap | Extrude | Revolve | Look at | Section | Undo | Clear | Mirror"),
-        ("Model", "New | Extrude | Revolve | Chamfer | Fillet | Hole | Fuse | Cut | Common | Mirror | Material | Move | Measure | Measure | Angle | Section | Undo"),
+        ("Model", "New | Extrude | Revolve | Chamfer | Fillet | Hole | Fuse | Cut | Common | Mirror | Mirror body | Material | Move | Measure | Measure | Angle | Section | Undo"),
         ("Sheet", "Sheet | From block | Flange L | Flange Z | Flat | Unfold view | Bend Anim | By numbers | Material | Undo"),
         ("Structure", "Part | Assembly | Standard | Bearings | Profiles | Vase | Gear | Pins | Move | Array | Chain | Copy | Negative | End negative | Fix | Join | Place | Properties | Replace"),
         ("Print", "Z is up | Lean | Lean deg | Save STL | All as STL | As placed"),
@@ -266,7 +266,7 @@ fn the_set_direct_is_whole_and_reads_back_the_same() {
     assert!(rows.iter().any(|e| e.tab == "Applications"));
     // what is not built yet
     let soon: Vec<&str> = rows.iter().filter(|e| e.soon).map(|e| e.label.as_str()).collect();
-    for l in ["Taper", "Imprint", "Trim"] {
+    for l in ["Taper", "Trim"] {
         assert!(soon.contains(&l), "{l}");
     }
     // the buttons that run something do it without a refusal on an empty project

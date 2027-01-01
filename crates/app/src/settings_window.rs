@@ -497,6 +497,7 @@ pub(crate) fn check_value(key: &str, default: &str, typed: &str) -> Result<Strin
         "code.open_shows" => one_of(&["parameters", "code", "both"]),
         "offset.corners" => one_of(&["round", "sharp"]),
         "shell.side" => one_of(&["in", "out"]),
+        "mirror.way" => one_of(&crate::project::mirror_join::WAYS),
         "mesh.path" => one_of(&["relative", "full", "name"]),
         "recognise.kinds" => one_of(crate::project::recognising::KIND_NAMES),
         "recognise.several" => one_of(&["refuse", "all"]),

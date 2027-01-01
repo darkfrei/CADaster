@@ -1364,6 +1364,18 @@ Lines of a `.cadaster-part` file that are new: `sketch origin .. x_axis .. y_axi
 Keys: a letter with Ctrl held does nothing but: Ctrl with the key of Undo (takes back), Ctrl+C, Ctrl+V; Ctrl+Y and Ctrl+Shift with the key
 of Undo say "there is no redo yet".
 
+## Changed in 0.0.160 (Mirror: join, replace half, new part; menu lines for all selected rows)
+
+| Command | What it does |
+|---|---|
+| `mirror join [row <part>] about <plane>` | the part and its mirror image become one body: one step of its history. Refused when the two do not touch, or when the part is its own image already |
+| `mirror replace [row <part>] about <plane> [keep <x> <y> <z>]` | what lies beyond the plane is cut away, the mirror image of the rest is joined. `keep`: a point on the side that stays; left out: behind a face (`face near`), else the side the normal points to |
+| `mirror part [row <row>] about <plane>` | the mirror image as a row of its own: of a part, an instance, an assembly |
+
+`<plane>` is `plane xy\|xz\|yz [at <mm>]`, `face near <x> <y> <z> [at <mm>]` (a flat face; `at` along its normal) or `through <x> <y> <z> normal <x> <y> <z>`, in the coordinates of the project. The line in the project holds the plane in numbers. `apply_tools` (written by the program): live cuts of the part become steps first.
+In code: `row:mirror_join { about = {"plane", plane = "xz"} }`, `row:mirror_replace { about = {"face", point = {10, 0, 5}}, keep = {20, 0, 0} }`, `row:mirror_part { row = "Part.1", about = {"through", point = {0, 0, 0}, normal = {1, 1, 0}} }`.
+New setting: `mirror.way` (join; replace, part). New action: `tool.mirror`. No new key.
+
 ## Changed in 0.0.159 (sketch colours, the sketch and the view stay, tab order)
 
 - No new command and no new key.

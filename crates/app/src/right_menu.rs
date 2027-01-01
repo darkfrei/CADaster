@@ -124,6 +124,26 @@ impl App {
         }
     }
 
+    /// Hide, Show and Delete of the menu of a row: a row that is itself selected stands for all that are, in ONE line (one undo); a
+    /// row outside the selection, or a row that only lies in something selected, for itself
+    pub(super) fn menu_rows_do(&mut self, row: usize, what: &str) {
+        let rows = if self.picks.contains(&row) { self.picks.clone() } else { vec![row] };
+        match what {
+            "Hide" => {
+                self.on_rows("hide", &rows);
+            }
+            "Show" => {
+                self.on_rows("show", &rows);
+            }
+            _ => {
+                crate::panels::leave_bodies(self);
+                if self.on_rows("delete", &rows) {
+                    self.forget();
+                }
+            }
+        }
+    }
+
     /// the right click in the view is on a body that is selected. When it is on one that is not, nothing is selected afterwards.
     /// (With the menu of words, view.right_menu = list, the face under the mouse is then taken as by a click: its lines speak of one face)
     pub(crate) fn right_on_selected(&mut self, sx: f64, sy: f64, edge: Option<(usize, usize)>) -> bool {

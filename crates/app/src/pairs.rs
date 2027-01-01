@@ -1793,6 +1793,9 @@ pub(crate) fn normalize(cmd: &str, c: &Ctx) -> Result<Option<Norm>, String> {
     if crate::project::shelling::is_shell(cmd) {
         return Ok(Some(crate::project::shelling::line(cmd)));
     }
+    if crate::project::mirror_join::is_mirror(cmd) {
+        return Ok(Some(crate::project::mirror_join::line(cmd)));
+    }
     if name == "stl.open" {
         return crate::project::underlay::open_line(args).map(Some);
     }

@@ -173,6 +173,8 @@ impl Project {
             "mesh.recognise" => "library.part",
             // (it names the row whose body it changes)
             "shell" => "vase.change",
+            "mirror" if canon.starts_with("mirror part ") => "copy",
+            "mirror" if super::mirror_join::is_mirror(&canon) => "vase.change",
             "file.add" => "step.open",
             // a word of an add-on that changes the active part (fasteners.thread)
             w if known => w,

@@ -1116,7 +1116,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
             // (a vase whose numbers are being changed: the new one)
             let unfolding = crate::addons::sheet::unfold_play::picture(self, i);
             let unfolds = unfolding.is_some();
-            let unfolding = unfolding.or_else(|| crate::addons::vase::panel::picture(self, i)).or_else(|| crate::addons::gears::panel::picture(self, i)).or_else(|| self.hold_picture(i)).or_else(|| self.shell_picture(i)).or_else(|| self.blend_picture(i));
+            let unfolding = unfolding.or_else(|| crate::addons::vase::panel::picture(self, i)).or_else(|| crate::addons::gears::panel::picture(self, i)).or_else(|| self.hold_picture(i)).or_else(|| self.shell_picture(i)).or_else(|| self.mirror_picture(i)).or_else(|| self.blend_picture(i));
             c.lean = crate::addons::vase::tint_of(self, i, dark);
             let p = unfolding.as_deref().unwrap_or(p);
             if !unfolds && !self.in_window(i) {

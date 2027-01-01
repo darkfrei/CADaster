@@ -2280,7 +2280,8 @@ impl App {
             (crate::deleting::MENU, _) => {
                 self.delete_chosen();
             }
-            ("Delete" | "Delete (with all in it)" | "Delete (with the sketches in it)" | "Delete this part", Some(n)) => self.delete(n),
+            ("Delete this part", Some(n)) => self.delete(n),
+            ("Hide" | "Show" | "Delete" | "Delete (with all in it)" | "Delete (with the sketches in it)", Some(n)) => self.menu_rows_do(n, what),
             ("Save STEP of the whole project (one file)", _) => self.save_step_of(None),
             ("Move", Some(n)) => {
                 if !self.picks.contains(&n) {
@@ -2318,11 +2319,8 @@ impl App {
             (crate::surfaces_view::MENU, Some(n)) => self.mesh_surfaces_switch(n),
             (crate::mesh_panel::SECTION, Some(n)) => self.mesh_section(n),
             ("Rename", Some(n)) => self.naming = Some((n, String::new())),
-            ("Hide" | "Hide this part", Some(n)) => {
+            ("Hide this part", Some(n)) => {
                 self.run(&format!("hide row {}", self.project.name_of(n)));
-            }
-            ("Show", Some(n)) => {
-                self.run(&format!("show row {}", self.project.name_of(n)));
             }
             ("Save STEP" | "Save STEP of this part", Some(n)) => self.save_step_of(Some(n)),
             _ => {}

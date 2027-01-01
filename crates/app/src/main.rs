@@ -143,6 +143,8 @@ mod cards;
 mod recent;
 mod measure;
 mod menus;
+mod beside;
+mod mirror_panel;
 mod through_panel;
 #[cfg(test)]
 mod through_tests;

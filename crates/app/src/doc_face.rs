@@ -201,6 +201,9 @@ impl Doc {
         if let Some(c) = &s.bevel {
             return Some(format!("chamfer, {} (step {n})", c.legs.text()));
         }
+        if let Some(m) = &s.image {
+            return Some(format!("{} (step {n})", m.words()));
+        }
         match s.how {
             How::Chamfer => return Some(format!("cone chamfer (step {n})")),
             How::Turn => {

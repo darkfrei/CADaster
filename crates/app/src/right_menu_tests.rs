@@ -403,3 +403,100 @@ fn a_menu_higher_than_the_window_turns_with_the_wheel() {
         a.menu = None;
     }
 }
+
+/// four sketches, three of them pulled; the rows and a picture with them
+fn sketches() -> App {
+    let mut a = app();
+    a.script("ribbon set direct").unwrap();
+    for (k, pull) in [(1, true), (2, true), (3, true), (4, false)] {
+        run(&mut a, &format!("sketch origin 0 {} 0 normal 0 1 0", 40 * k));
+        run(&mut a, "rect from 0 0 to 30 20");
+        if pull {
+            run(&mut a, "make height 5");
+        }
+    }
+    a.mode = crate::app::Mode::Model;
+    a.script("select off; view corner; view fit").unwrap();
+    a
+}
+
+fn drawn(a: &App) -> Vec<String> {
+    a.sketch_lines().iter().map(|l| a.project.nodes[l.0].name.clone()).collect::<std::collections::BTreeSet<_>>().into_iter().collect()
+}
+
+/// how many pixels of the picture would change if these rows were not there at all
+fn pixels_of(a: &mut App, names: &[&str]) -> usize {
+    let paint = |a: &App| {
+        let c = a.frame();
+        let mut out = vec![0; c.w * c.h];
+        crate::soft::paint(&c, &mut out);
+        out
+    };
+    let with = paint(a);
+    let was: Vec<(usize, bool)> = names.iter().map(|n| a.project.find(n).unwrap()).map(|i| (i, a.project.nodes[i].shown)).collect();
+    let free = a.set.s("view.show_sketches").to_string();
+    a.set.put_quiet("view.show_sketches", "off");
+    let without = paint(a);
+    a.set.put_quiet("view.show_sketches", &free);
+    assert!(was.iter().all(|(i, s)| a.project.nodes[*i].shown == *s));
+    let t = a.tree_w() as usize;
+    (0..with.len()).filter(|i| i % a.size.0 > t && with[*i] != without[*i]).count()
+}
+
+fn menu(a: &mut App, row: &str, line: &str) {
+    a.script(&format!("rclick row \"{row}\"")).unwrap();
+    let (on, ..) = a.menu.take().unwrap_or_else(|| panic!("no menu on {row}: {}", a.note));
+    assert!(a.menu_items(on.clone()).iter().any(|l| l == line), "{:?}", a.menu_items(on));
+    a.menu_do(on, line);
+}
+
+#[test]
+fn hide_show_and_delete_act_on_every_selected_row_in_one_step() {
+    let mut a = sketches();
+    assert_eq!(drawn(&a), ["Sketch.1", "Sketch.2", "Sketch.3", "Sketch.4"]);
+    a.script("click row \"Sketch.1\"; ctrl; click row \"Sketch.2\"; click row \"Sketch.4\"; ctrl off").unwrap();
+    let n = a.project.recipe().len();
+    menu(&mut a, "Sketch.2", "Hide");
+    assert_eq!(drawn(&a), ["Sketch.3"], "{}", a.note);
+    assert_eq!(a.project.recipe().len(), n + 1, "one line, one undo");
+    // the selection stays; the same rows come back
+    menu(&mut a, "Sketch.4", "Show");
+    assert_eq!(drawn(&a).len(), 4);
+    run(&mut a, "undo");
+    assert_eq!(drawn(&a), ["Sketch.3"]);
+    run(&mut a, "undo");
+    assert_eq!(drawn(&a).len(), 4);
+    // a row outside the selection: that row alone
+    a.script("click row \"Sketch.1\"; ctrl; click row \"Sketch.2\"; ctrl off").unwrap();
+    menu(&mut a, "Sketch.3", "Hide");
+    assert_eq!(drawn(&a), ["Sketch.1", "Sketch.2", "Sketch.4"]);
+    // Delete: all of them, one undo
+    let count = a.project.nodes.len();
+    a.script("click row \"Sketch.1\"; ctrl; click row \"Sketch.4\"; ctrl off").unwrap();
+    menu(&mut a, "Sketch.1", "Delete");
+    assert_eq!((a.project.nodes.len(), drawn(&a)), (count - 2, vec![String::from("Sketch.2")]), "{}", a.note);
+    run(&mut a, "undo");
+    assert_eq!(a.project.nodes.len(), count);
+    // Rename is for the row that was clicked
+    a.script("click row \"Sketch.1\"; ctrl; click row \"Sketch.2\"; ctrl off").unwrap();
+    menu(&mut a, "Sketch.2", "Rename");
+    assert_eq!(a.naming.as_ref().map(|n| n.0), a.project.find("Sketch.2").ok());
+}
+
+#[test]
+fn nothing_is_left_of_a_hidden_used_sketch() {
+    let mut a = sketches();
+    let all = ["Sketch.1", "Sketch.2", "Sketch.3", "Sketch.4"];
+    assert!(pixels_of(&mut a, &all) > 0);
+    a.script("click row \"Sketch.1\"; shift; click row \"Sketch.4\"; shift off").unwrap();
+    menu(&mut a, "Sketch.3", "Hide");
+    // still selected, and with the last one open for drawing: not its frame, its fill, its name nor its lines
+    assert!(a.frames_shown().is_empty(), "{:?}", a.frames_shown().iter().map(|s| s.name.clone()).collect::<Vec<_>>());
+    assert_eq!(pixels_of(&mut a, &all), 0);
+    a.script("select off").unwrap();
+    assert_eq!(pixels_of(&mut a, &all), 0);
+    a.mode = crate::app::Mode::Sketch;
+    assert!(a.project.sketch_open() && a.frames_shown().is_empty(), "{}", a.frames_shown().len());
+    let c = a.frame();
+    assert!(c.sheet.is_none());
+}

@@ -533,6 +533,8 @@ pub struct Shape {
     pub shift: Option<crate::shifting::Shifting>,
     /// a kept body that cuts, joins or crosses it (applying.rs)
     pub joined: Option<crate::project::Joining>,
+    /// its mirror image is joined to it (mirror_join.rs)
+    pub image: Option<crate::project::mirror_join::Imaging>,
     /// a pull that goes where its height says, wherever its sketch lies (pulling.rs)
     pub anywhere: bool,
     /// a cut that goes right through what is there (pulling.rs right_through); Some(true): to both sides
@@ -1146,25 +1148,7 @@ pub(crate) fn raw_noted(shapes: &[Shape], notes: &mut crate::combining::Notes) -
     };
     let mut rounds: Vec<crate::fillet::Round> = vec![];
     for s in &shapes[1..] {
-        if let Some(r) = &s.round {
-            rounds.push(crate::fillet::lay(&mut body, &frame, r, s.step).map_err(|e| format!("fillet (step {}): {e}", s.step + 1))?);
-            continue;
-        }
-        if let Some(b) = &s.bevel {
-            rounds.push(crate::fillet::lay_chamfer(&mut body, &frame, b, s.step).map_err(|e| format!("chamfer (step {}): {e}", s.step + 1))?);
-            continue;
-        }
-        if let Some(g) = &s.gone {
-            let r = crate::deleting::lay(&mut body, &frame, g, s.step, &mut rounds).map_err(|e| format!("delete face (step {}): {e}", s.step + 1))?;
-            rounds.push(r);
-            continue;
-        }
-        if let Some(m) = &s.shift {
-            rounds.push(crate::shifting::lay(&mut body, &frame, m, s.step).map_err(|e| format!("move face (step {}): {e}", s.step + 1))?);
-            continue;
-        }
-        if let Some(j) = &s.joined {
-            crate::project::lay_joined(&mut body, &frame, j, s.step, [0.0, num!(mesh.chord.model_next_body)], notes).map_err(|e| format!("{} (step {}): {e}", crate::project::joined_words(j.how, &j.name, j.places.len()), s.step + 1))?;
+        if crate::beside::laid(&mut body, &frame, s, &mut rounds, [0.0, num!(mesh.chord.model_next_body)], notes)? {
             continue;
         }
         let s = &*crate::pulling::right_through(&body, &frame, s);

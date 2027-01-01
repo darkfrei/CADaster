@@ -2,6 +2,29 @@
 
 All notable changes to CADaster, newest version first. Russian version: [CHANGELOG.ru.md](CHANGELOG.ru.md).
 
+## 0.0.160 (2027-01-01)
+
+Mirror is one tool with three ways: join the image to the part, replace the other half, or make a new part. Hide, Show and Delete work on all selected rows.
+
+### Added
+- **Mirror** (Modeling > Model; in the set default: Model > Combine > Mirror body). **Join**: the part and its mirror image
+  become one body, one line in its history, one undo, no second row. **Replace half**: what lies beyond the plane goes and
+  the image of the other half takes its place (Flip side keeps the other half). **New part**: the image as a part of its own.
+  The way used last is remembered (`mirror.way`).
+- **The plane is clicked**: a flat face at any angle, a plane of the origin, a sketch, a straight edge or a sketch line; or
+  XY, XZ, YZ. Distance moves it. The image is shown as a pale ghost with the volume and faces of the result.
+- A part can be mirrored again and again: a quarter becomes a half becomes the whole. Faces that go on over the plane are one face.
+- Commands `mirror join`, `mirror replace`, `mirror part`; in code `row:mirror_join`, `row:mirror_replace`, `row:mirror_part`.
+
+### Changed
+- **Hide, Show and Delete in the menu of a selected row act on every selected row**, with one undo. Before, only the
+  clicked row was taken. Open, Rename and Section here stay for the clicked row.
+- Imprint (not built yet) stands under More in Modeling > Model, to make room for Mirror.
+
+### Limits
+- Holes of bolts are not mirrored. Parts of several bodies are refused for Join and Replace half (use New part).
+- A part with live cuts: Mirror makes them steps of the part first.
+
 ## 0.0.159 (2027-01-01)
 
 A sketch looks clearer and stays where it is: white lines, a green line while drawing, the sketch and the view stay after a pull; tabs in a new order.

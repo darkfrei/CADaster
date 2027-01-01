@@ -1364,6 +1364,10 @@ Lines of a `.cadaster-part` file that are new: `sketch origin .. x_axis .. y_axi
 Keys: a letter with Ctrl held does nothing but: Ctrl with the key of Undo (takes back), Ctrl+C, Ctrl+V; Ctrl+Y and Ctrl+Shift with the key
 of Undo say "there is no redo yet".
 
+## Changed in 0.0.155 (a lesson says which program it was made for)
+
+- No command changed. Lessons: `ui:made_for("<version>")` as the first call; without it (or below 0.0.149) the lesson plays with the old Fit. See docs/spec-cdc.md, section 8.
+
 ## Changed in 0.0.154 (select the real lines of a sketch)
 
 Under the sketch commands:

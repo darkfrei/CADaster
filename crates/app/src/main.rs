@@ -252,6 +252,7 @@ mod glide;
 mod mends;
 mod clipboard;
 mod window_words;
+mod old_lesson;
 mod show;
 mod run_log;
 mod person_key;

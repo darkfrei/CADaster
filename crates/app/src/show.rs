@@ -131,6 +131,8 @@ pub(crate) fn write(path: impl AsRef<Path>, bytes: impl AsRef<[u8]>) -> std::io:
 pub(crate) struct Theatre {
     /// there is a window
     pub window: bool,
+    /// this is the stage of a lesson that was made before Fit changed: it plays with the ways of then (old_lesson.rs)
+    pub old_ways: bool,
     /// `size w h`: main.rs does it
     pub size_asked: Option<(u32, u32)>,
     /// a show that is to begin: at the next tick
@@ -377,6 +379,7 @@ pub(crate) fn start(app: &mut App, path: &Path) -> Result<(), String> {
             return Err(format!("{name} was made for a window of {w} x {h} and clicks its pixels; this screen is {sw} x {sh} and cannot give that window, so it is not played"));
         }
     }
+    let made_by = crate::old_lesson::written_by(&text).map_err(|e| format!("{name}: {e}"))?;
     let outputs = path.with_file_name("outputs");
     if std::fs::symlink_metadata(&outputs).is_ok_and(|m| !m.is_dir()) {
         return Err(format!("{}: the folder for what shows save is a link or a file; it must be a folder or nothing", outputs.display()));
@@ -394,6 +397,8 @@ pub(crate) fn start(app: &mut App, path: &Path) -> Result<(), String> {
     (stage.theatre.window, stage.theatre.screen, stage.theatre.scale) = (app.theatre.window, app.theatre.screen, app.theatre.scale);
     stage.painter = app.painter.clone();
     (stage.unfold.live, stage.unfold.card) = (app.unfold.live, app.unfold.card);
+    // (before anything on the stage is fitted; the person's program keeps its own ways)
+    stage.theatre.old_ways = made_by.old();
     crate::ribbon_sets::load_files(&mut stage);
     stage.up_from_settings();
     // the switches of the view that are only looks are as the person has them now (the grid, key G). Snap is no look: it
@@ -419,7 +424,7 @@ pub(crate) fn start(app: &mut App, path: &Path) -> Result<(), String> {
         (c.path, c.text) = (path, text.clone());
     }
     let cursor = [size.0 as f64 * 0.55, size.1 as f64 * 0.6];
-    let log = ShowLog::begin(app, &stage, &name, &other);
+    let log = ShowLog::begin(app, &stage, &name, &other, &made_by.words());
     let kept = std::mem::replace(app, stage);
     let scene = Scene { cursor, flash: None, pressed: None, words: None, seen: Seen::Line, line: 0, name, text, paused: false };
     app.show = Some(Box::new(Show { kept: Box::new(kept), script, folder, scene, pace: 1.0, held: None, clock: 0.0, acts: VecDeque::new(), spent: 0.0, calling: false, over: false, live: false, stands: false, closing: false, step: 0, stopped: false, wanted: false, testing: false, need, resized, last: None, log, numbers }));

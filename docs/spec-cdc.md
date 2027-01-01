@@ -74,3 +74,21 @@ files into a folder of the show).
 - A space `ui` beside those of the table, with functions of its own; the refusal of `window`, `ribbon`, `script` stays for codes that build.
 - A clock: such a code runs in a thread or as a coroutine of Lua, and every `ui` call and `ui:wait(0.5)` hands over to the window, which does one step per picture. The engine keeps nothing borrowed between two commands, and `Watch` in `building.rs` already stands between them, so both ways are open. A coroutine is the smaller one: `coroutine` stays hidden from the code, the program resumes it.
 - It works on the open project, so its commands go through `App::run` with undo, not into a project beside.
+
+## 8. Which program a lesson was made for (`ui:made_for`)
+
+The shows of section 7 are built. A lesson clicks places of the view, so a program that shows the work another way can stop an old
+lesson ("the point is not seen"). A lesson therefore says which program it was made with, as its first call:
+
+```lua
+ui:made_for("0.0.154")
+```
+
+- It is read from the TEXT of the lesson before the stage is built (comments left out), so it counts for the whole lesson wherever
+  it stands; the call itself does nothing. Three numbers in quotes; anything else refuses the lesson.
+- A lesson that says NOTHING, or a version below 0.0.149, plays with the ways of then, on its stage only: Fit and Fit all show the
+  ball round the bodies in `view.fit_part_of_window` of the smaller side of the whole window, also in a sketch (with no body:
+  the frame of the sketch plane), and a fitted view is not fitted again when a panel opens, the tree or the ribbon changes or the window gets another size.
+- The person's program and settings are not touched. The log of the show says in its third line which ways are used.
+- A NEW lesson must have the line: without it it is played as an old one.
+- A change of the program that can stop a lesson goes behind the same switch (`old_lesson.rs`).

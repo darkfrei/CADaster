@@ -71,12 +71,13 @@ pub(super) fn call_words(name: &str, a: &Value) -> String {
 
 impl ShowLog {
     /// `person`: the program whose log it goes into; the stage has its folders already
-    pub(super) fn begin(person: &App, stage: &App, name: &str, other: &[String]) -> ShowLog {
+    pub(super) fn begin(person: &App, stage: &App, name: &str, other: &[String], ways: &str) -> ShowLog {
         let stem = name.rsplit_once('.').map_or(name, |n| n.0);
         let own = super::placed(format!("{stem}-log.txt")).ok().and_then(|p| std::fs::File::create(p).ok());
         let mut log = ShowLog { name: name.to_string(), run: person.log.clone().map(|p| (p, person.started)), own, lines: vec![], step: None, before: (0, String::new()), down: None, end: None, failed: false };
         log.line(&format!("show {name} begins, CADaster {}", env!("CARGO_PKG_VERSION")));
         log.line(&format!("show: {}", crate::run_log::window_words(stage)));
+        log.line(&format!("show: {ways}"));
         log.line(&format!("show: settings of mouse, sketch and model: {}", crate::run_log::settings_words(person)));
         if !other.is_empty() {
             log.line(&format!("show: on the stage the built-in ones count, so that a click of the lesson does what it says: {}", other.join(", ")));

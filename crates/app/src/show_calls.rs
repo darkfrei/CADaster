@@ -12,7 +12,7 @@ mod turn;
 pub(super) mod already;
 
 /// the calls there are
-const CALLS: &[&str] = &["tab", "press", "move", "click", "hold", "release", "drag", "wheel", "type", "key", "wait", "say", "pace", "code", "turn", "window", "expect_refusal"];
+const CALLS: &[&str] = &["tab", "press", "move", "click", "hold", "release", "drag", "wheel", "type", "key", "wait", "say", "pace", "code", "turn", "window", "expect_refusal", "made_for"];
 
 /// one small thing of a call
 pub(crate) enum Act {
@@ -356,6 +356,9 @@ pub(super) fn acts(app: &App, name: &str, a: &Value) -> Result<VecDeque<Act>, St
         }
         "turn" if matches!(a, Value::Table(t) if field(t, "straight").as_boolean() == Some(true)) => v.extend([Act::Straight, Act::Wait(gn!(show.after_press))]),
         // (the size was seen to before the first step: show.rs made_for)
+        // (read from the text before the lesson begins: old_lesson.rs)
+        "made_for" if word(a).is_none_or(|v| crate::old_lesson::version(&v).is_none()) => return Err(need("ui:made_for(\"0.0.154\"): the version of the program the lesson was made with")),
+        "made_for" => {}
         "window" => {
             let [w, h] = numbers(a, ["width", "height"])?;
             if (w as usize, h as usize) != app.size {

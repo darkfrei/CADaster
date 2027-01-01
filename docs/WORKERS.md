@@ -696,3 +696,5 @@ app.rs, project.rs, doc.rs, pairs.rs that every work edits (the clean-up, step 6
 the owner's comments on 0.0.101); the 15 minutes of all tests (the split of the app into crates, after step 6).
 
 - `--run` is never a real window and never reads the settings folder. To check a lesson as a person sees it: a copy of the program with a settings folder beside it, started in a window on a virtual screen with the lesson file as its argument (no --run), then read outputs/<lesson>-log.txt.
+- EVERY RELEASE plays all published lessons at 1600 x 1200 AND 1800 x 1220, in the real window and headless: each to its end, each
+  with its known part. A change that stops one goes behind the switch of old lessons (old_lesson.rs, spec-cdc.md section 8).

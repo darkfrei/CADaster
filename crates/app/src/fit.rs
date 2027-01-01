@@ -163,6 +163,9 @@ impl App {
 
     pub(crate) fn fit(&mut self) {
         self.fitted = true;
+        if self.theatre.old_ways {
+            return self.fit_old();
+        }
         match self.fit_things().filter(|t| spread(t)) {
             Some(things) => self.fit_to(things),
             None => self.fit_plane(&self.sketch_frame()),
@@ -177,6 +180,36 @@ impl App {
         self.view.fit(f.at((b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0, 0.0), (b[2] - b[0]).hypot(b[3] - b[1]) / 2.0, self.set.n("view.fit_part_of_window"), self.limits());
         self.fit_kept(bare([[b[0], b[1]], [b[2], b[1]], [b[2], b[3]], [b[0], b[3]]].map(|p| f.at(p[0], p[1], 0.0))));
         self.fitting.plane = true;
+    }
+
+    /// FIT AS IT WAS UP TO 0.0.148, for a lesson that was made then (old_lesson.rs): the ball round the box of the body of the
+    /// active part in `view.fit_part_of_window` of the smaller side of the WHOLE window, also while a sketch is worked on. With no
+    /// body: the frame of the sketch plane
+    fn fit_old(&mut self) {
+        let body = self.part_doc().part.as_ref();
+        let points = body.map(|p| self.step_points().unwrap_or_else(|| self.part_of(self.project.part).unwrap_or(p).points.clone()));
+        let mesh = self.mesh_reach().filter(|_| self.sketch_doc().nothing_drawn());
+        match points.map(bare).filter(|t| spread(t)) {
+            Some(things) => self.ball_old(things),
+            None => match mesh {
+                Some((middle, reach)) => {
+                    self.view.shift = [self.tree_w() / 2.0, self.bar_h() / 2.0];
+                    self.view.fit(middle, reach, self.set.n("view.fit_part_of_window"), self.limits());
+                }
+                None => self.fit_plane(&self.sketch_frame()),
+            },
+        }
+    }
+
+    fn ball_old(&mut self, things: Vec<Item>) {
+        let (mut lo, mut hi) = ([f64::MAX; 3], [f64::MIN; 3]);
+        for (q, ..) in &things {
+            (0..3).for_each(|k| (lo[k], hi[k]) = (lo[k].min(q[k]), hi[k].max(q[k])));
+        }
+        let half = [0, 1, 2].map(|k| (hi[k] - lo[k]) / 2.0);
+        self.view.shift = [self.tree_w() / 2.0, self.bar_h() / 2.0];
+        self.view.fit([0, 1, 2].map(|k| lo[k] + half[k]), half.iter().map(|h| h * h).sum::<f64>().sqrt(), self.set.n("view.fit_part_of_window"), self.limits());
+        self.fit_kept(things);
     }
 
     fn fit_kept(&mut self, things: Vec<Item>) {
@@ -221,7 +254,7 @@ impl App {
     /// window of another size is for `sized`
     pub(crate) fn area_follows(&mut self) {
         let last = &self.fitting;
-        if last.held || last.plane || last.made.is_none() || last.size != self.size || last.area == self.work_area() || !self.fit_stands() {
+        if self.theatre.old_ways || last.held || last.plane || last.made.is_none() || last.size != self.size || last.area == self.work_area() || !self.fit_stands() {
             return;
         }
         crate::glide::finish(self);
@@ -273,7 +306,10 @@ impl App {
     pub(crate) fn fit_shown(&mut self) -> bool {
         let things = self.shown_items();
         let some = !things.is_empty();
-        self.fit_to(things);
+        match self.theatre.old_ways && some {
+            true => self.ball_old(things),
+            false => self.fit_to(things),
+        }
         self.fitting.all |= some;
         some
     }

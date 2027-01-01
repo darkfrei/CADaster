@@ -710,7 +710,7 @@ impl App {
     pub fn sized(&mut self, w: usize, h: usize) {
         let (tree, bar) = (self.tree_w(), self.bar_h());
         // (in a real window a view that Fit made and nobody moved is fitted again when the window gets another size)
-        let again = self.theatre.window && self.fit_stands() && self.size != (w, h);
+        let again = self.theatre.window && !self.theatre.old_ways && self.fit_stands() && self.size != (w, h);
         self.size = (w, h);
         self.keep_view(bar, tree);
         self.fit_sized(again);

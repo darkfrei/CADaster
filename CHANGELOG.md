@@ -2,6 +2,20 @@
 
 All notable changes to CADaster, newest version first. Russian version: [CHANGELOG.ru.md](CHANGELOG.ru.md).
 
+## 0.0.155 (2027-01-01)
+
+Old lessons play again in every window size: a lesson says which program it was made for.
+
+### Fixed
+- **Lessons made before 0.0.149 stopped in some window sizes** ("the point is not seen") since Fit shows the work larger:
+  the lesson of the 4x4 plate at 1800 x 1220, the brick for printing at 1600 x 1200. A lesson that does not say which
+  program it was made for is taken as an old one and plays with the Fit of that time (and the view is not fitted again when
+  a panel opens). Your own settings are untouched; the log of the lesson says which ways it plays with.
+
+### Added
+- `ui:made_for("0.0.155")` as the first call of a lesson: the program it was made for. Lessons made from now on carry it.
+  (A program older than this one does not know the call.)
+
 ## 0.0.154 (2027-01-01)
 
 In a sketch a selection can take only the real lines, or only the helper lines.

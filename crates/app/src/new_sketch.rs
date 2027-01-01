@@ -20,6 +20,8 @@ use cadaster_kernel::{cross3, dot3, sub3};
 type V3 = [f64; 3];
 
 pub(crate) const TOOL: &str = "tool.new_sketch";
+/// how strong the fill of the plane under the mouse is
+const LIT_FILL: f64 = 0.14;
 /// the ways, as the tabs are called
 pub(crate) const WAYS: [&str; 6] = ["On a plane", "At a distance", "Point, direction", "Three points", "By numbers", "Round face"];
 
@@ -342,11 +344,23 @@ impl App {
         let taken = self.plane_named();
         if way < 2 {
             let over = self.plane_under(self.mouse.0, self.mouse.1).ok().filter(|_| !self.in_panel(self.mouse.0, self.mouse.1) && !crate::panels::over(self, self.mouse.0, self.mouse.1));
-            for p in self.planes_shown() {
+            let (mut names, planes) = (vec![], self.planes_shown());
+            for p in &planes {
                 let (lit, on) = (over.as_ref() == Some(&p.name), taken.as_ref() == Some(&p.name));
                 let color = self.col(if on { "selected" } else if lit { "hover_edge" } else { "plane" });
+                // (the plane under the mouse lights up: its border and a faint fill)
+                if lit && !on {
+                    let corners = [[p.piece[0], p.piece[1]], [p.piece[2], p.piece[1]], [p.piece[2], p.piece[3]], [p.piece[0], p.piece[3]]].map(|q| self.view.at(&p.frame.at(q[0], q[1], 0.0), self.size.0, self.size.1));
+                    c.sheet = Some(crate::view::Sheet { corners: corners.map(|q| [q[0], q[1], f64::from(crate::gpu::DEEP) / 2.0]), color, strength: LIT_FILL });
+                }
                 let q = quad(c, &p.frame, p.piece, color, lit || on);
-                c.text(q[0] as isize + 4, q[1] as isize - 18, p.name.trim_matches('"'), color);
+                match p.name.starts_with('"') {
+                    true => c.text(q[0] as isize + 4, q[1] as isize - 18, p.name.trim_matches('"'), color),
+                    false => self.base_name_paint(c, &p.name, &p.frame, p.piece[2], if lit || on { color } else { self.col("text") }, &mut names),
+                }
+            }
+            if let Some(p) = planes.last() {
+                self.origin_axes_paint(c, p.piece[2]);
             }
         }
         // where it would lie: with the way of U and V, and the normal

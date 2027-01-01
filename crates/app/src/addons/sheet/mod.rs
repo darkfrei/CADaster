@@ -42,7 +42,7 @@ pub(crate) static ADDON: Addon = Addon {
     register: &ribbon::register,
     place: &|set| match set {
         "direct" => Place { tab: "Sheet Metal", after: &["File"] },
-        _ => Place { tab: "Sheet", after: &["Model"] },
+        _ => Place { tab: "Sheet", after: &["File"] },
     },
     rows: &ribbon::rows_in,
     close: |app| {

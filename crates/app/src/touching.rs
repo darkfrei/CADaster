@@ -485,7 +485,7 @@ impl App {
 
     /// what the click would make, and beside the mouse what it touches and ends on, or why there is no such line
     pub(crate) fn touch_preview(&self, c: &mut Canvas, m: P) {
-        let (pre, lit) = (self.col("preview"), self.col("hover_edge"));
+        let (pre, lit) = (self.col("drawing"), self.col("hover_edge"));
         self.way.picks.iter().for_each(|p| self.touch_light(c, p.0, lit));
         let dot = |c: &mut Canvas, p: P, half: f64| {
             let q = self.px(p);

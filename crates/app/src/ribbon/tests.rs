@@ -107,7 +107,7 @@ fn the_registry_is_consistent() {
 fn the_default_tabs_are_the_six_of_before() {
     // the core has six (Print since 0.0.77); the sheet-metal add-on (on by default) brings Sheet after Model
     assert_eq!(State::default().layout.tabs, ["File", "Sketch", "Model", "Structure", "Print", "View"]);
-    assert_eq!(app().ribbon.layout.tabs, ["File", "Sketch", "Model", "Sheet", "Structure", "Print", "View"]);
+    assert_eq!(app().ribbon.layout.tabs, ["File", "Sheet", "Sketch", "Model", "Structure", "Print", "View"]);
 }
 
 #[test]
@@ -257,8 +257,8 @@ fn a_button_is_lit_when_its_run_is_one_ui_and_that_function_is_lit() {
     let mut a = app();
     a.script("key g").unwrap();
     let grid_on = a.grid;
-    a.tab = 1;
-    let lit = |a: &App| a.ribbon.shown(a, 1).iter().find(|s| s.label == "Grid").unwrap().on;
+    a.tab = a.ribbon.layout.tabs.iter().position(|t| t == "Sketch").unwrap();
+    let lit = |a: &App| a.ribbon.shown(a, a.ribbon.layout.tabs.iter().position(|t| t == "Sketch").unwrap()).iter().find(|s| s.label == "Grid").unwrap().on;
     assert_eq!(lit(&a), grid_on);
     a.script("key g").unwrap();
     assert_eq!(lit(&a), !grid_on);
@@ -277,8 +277,8 @@ fn a_row_with_a_command_line_runs_it_and_commands_may_be_mixed() {
     let at = rows.iter().rposition(|e| e.tab == "Model").unwrap() + 1;
     rows.insert(at, row("Model", "Mine", "M8x30", "fasteners.bolt size M8 length 30; ui sketch.rect; fasteners.nut size M8"));
     a.ribbon.set(rows);
-    a.tab = 2;
-    let shown = a.ribbon.shown(&a, 2);
+    a.tab = a.ribbon.layout.tabs.iter().position(|t| t == "Model").unwrap();
+    let shown = a.ribbon.shown(&a, a.tab);
     let s = shown.iter().find(|s| s.label == "M8x30").expect("the new button");
     let b = a.buttons().into_iter().find(|b| b.key == s.key).unwrap();
     assert_eq!((s.label.as_str(), s.group.as_str(), s.icon.as_str()), ("M8x30", "Mine", "hex"));
@@ -393,9 +393,9 @@ fn changing_a_macro_file_changes_the_next_click_without_a_restart() {
     let mut rows = defaults();
     rows.push(row("Model", "Mine", "T", &format!("macro {name}")));
     a.ribbon.set(rows);
-    a.tab = 2;
+    a.tab = a.ribbon.layout.tabs.iter().position(|t| t == "Model").unwrap();
     let click = |a: &mut App| {
-        let shown = a.ribbon.shown(a, 2);
+        let shown = a.ribbon.shown(a, a.tab);
         let key = shown.iter().find(|s| s.label == "T").unwrap().key;
         a.key(key);
     };

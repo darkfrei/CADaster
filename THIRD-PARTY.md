@@ -3,7 +3,8 @@
 ## The letters of the window: Inter
 
 `crates/app/src/letters.bin` holds pictures of letters drawn from the font Inter (regular and semibold, one size), made by
-`tools/letters/bake.py`. The program itself contains no font file.
+`tools/letters/bake.py`. `crates/app/src/shapes.bin` holds the outlines of the letters of the same font (regular), made by
+`tools/letters/outlines.py`. The program itself contains no font file.
 
 Copyright 2016-2023 The Inter Project Authors (https://github.com/rsms/inter)
 

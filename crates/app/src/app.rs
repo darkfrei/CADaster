@@ -1211,7 +1211,7 @@ impl App {
                 }
                 // the first body of the first part is shown whole; later the view stays
                 let alone = self.project.nodes.iter().filter(|n| matches!(&n.kind, Kind::Part(d) if !d.free)).count() == 1;
-                if alone && !had && self.part_doc().part.is_some() {
+                if alone && !had && self.part_doc().part.is_some() && self.fits_after_build() {
                     self.fit();
                 }
                 if opens && count < self.project.nodes.len() {
@@ -1290,7 +1290,7 @@ impl App {
         }
         for (i, node) in self.project.nodes.iter().enumerate() {
             let Kind::Part(d) = &node.kind else { continue };
-            if !d.free || !self.project.visible(i) || (self.project.sketch_used(i) && !self.is_chosen(i)) {
+            if !d.free || !self.project.visible(i) || (self.hidden_used(i) && !self.is_chosen(i)) {
                 continue;
             }
             let (t, s) = self.project.pose_of(i);
@@ -1319,7 +1319,7 @@ impl App {
             let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
             let t = (((sx - a[0]) * dx + (sy - a[1]) * dy) / (dx * dx + dy * dy).max(num!(guard.division.mesh_bend))).clamp(0.0, 1.0);
             let d = (a[0] + dx * t - sx).hypot(a[1] + dy * t - sy);
-            if d < best.0 && !self.covered(a[0] + dx * t, a[1] + dy * t, a[2] + (b[2] - a[2]) * t) {
+            if d < best.0 && !self.covered(a[0] + dx * t, a[1] + dy * t, a[2] + (b[2] - a[2]) * t) && !self.gives_way(i, sx, sy) {
                 best = (d, Some(i));
             }
         }
@@ -1332,7 +1332,7 @@ impl App {
         if !self.project.sketch_open() || !self.project.visible(self.project.open) {
             return best.1;
         }
-        if !self.open_sketch_seen() {
+        if !self.open_sketch_seen() || self.gives_way(self.project.open, sx, sy) {
             return best.1;
         }
         for i in self.sketch_doc().lines_there() {
@@ -1406,7 +1406,7 @@ impl App {
                 }
                 let u = ((b[0] - sx) * (c[1] - sy) - (b[1] - sy) * (c[0] - sx)) / area;
                 let v = ((c[0] - sx) * (a[1] - sy) - (c[1] - sy) * (a[0] - sx)) / area;
-                if u < 0.0 || v < 0.0 || u + v > 1.0 {
+                if u < -num!(guard.division.mesh_bend) || v < -num!(guard.division.mesh_bend) || u + v > 1.0 + num!(guard.division.mesh_bend) {
                     continue;
                 }
                 let z = u * a[2] + v * b[2] + (1.0 - u - v) * c[2];
@@ -3389,7 +3389,7 @@ impl App {
                         let f = self.sketch_frame();
                         self.view.look_at(&f);
                     }
-                    self.fit();
+                    if self.part_doc().part.is_none() || self.fits_after_build() { self.fit() }
                 }
             }
             '~' => {

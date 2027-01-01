@@ -22,9 +22,26 @@ impl App {
         self.set.s(key) != "off"
     }
 
+    /// a sketch that a part was pulled from and that is not drawn for that reason (setting sketch.hide_after_pull)
+    pub(crate) fn hidden_used(&self, i: usize) -> bool {
+        self.set.s("sketch.hide_after_pull") == "on" && self.project.sketch_used(i)
+    }
+
+    /// a used sketch is only looked at: in the 3d mode a face or an edge of a body under the mouse is taken, not its lines
+    /// (they lie on the edges of what was pulled from them); chosen as a row, or away from the bodies, it is taken as any other
+    pub(crate) fn gives_way(&self, sketch: usize, sx: f64, sy: f64) -> bool {
+        self.mode == Mode::Model && self.project.sketch_used(sketch) && !self.is_chosen(sketch) && (self.pick_front(sx, sy).is_some() || self.pick_edge(sx, sy).is_some())
+    }
+
+    /// the open sketch is still worked on (Fit boxes its drawing beside a panel): not one that a part was pulled from and that is
+    /// only looked at
+    pub(crate) fn sketch_at_work(&self) -> bool {
+        self.open_sketch_seen() && (!self.project.sketch_used(self.project.open) || self.mode == Mode::Sketch || self.pull().is_some())
+    }
+
     /// the open sketch is drawn and can be clicked: always while it is drawn in or pulled
     pub(crate) fn open_sketch_seen(&self) -> bool {
-        (self.shows(SHOW_SKETCHES) && !self.project.sketch_used(self.project.open)) || self.mode == Mode::Sketch || self.pull().is_some()
+        (self.shows(SHOW_SKETCHES) && !self.hidden_used(self.project.open)) || self.mode == Mode::Sketch || self.pull().is_some()
     }
 
     /// a line or circle of the open sketch that is not drawn because it is auxiliary and those are off
@@ -131,7 +148,7 @@ impl crate::project::Project {
         Ok(said)
     }
 
-    /// a sketch that a part was pulled from: it is not drawn among the bodies
+    /// a sketch that a part was pulled from
     pub(crate) fn sketch_used(&self, i: usize) -> bool {
         i < self.nodes.len() && self.is_sketch(i) && !self.nodes[i].folder
     }

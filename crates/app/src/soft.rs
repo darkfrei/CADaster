@@ -134,43 +134,54 @@ impl Heap {
         if self.list.is_empty() {
             return;
         }
-        let r = self.reach;
-        let (x0, y0) = (r[0].floor().max(0.0) as usize, r[1].floor().max(0.0) as usize);
-        let (x1, y1) = ((r[2].ceil().max(0.0) as usize).min(w), (r[3].ceil().max(0.0) as usize).min(h));
-        if x1 > x0 && y1 > y0 {
-            let (bw, bh) = ((x1 - x0) * FINE, (y1 - y0) * FINE);
-            self.big.clear();
-            for y in y0..y1 {
-                let line = self.big.len();
-                for p in &px[y * w + x0..y * w + x1] {
-                    self.big.extend_from_slice(&[*p; FINE]);
-                }
-                for _ in 1..FINE {
-                    self.big.extend_from_within(line..line + bw);
-                }
-            }
-            for p in self.list.chunks_exact_mut(6) {
-                (p[0], p[1]) = ((p[0] - x0 as f32) * FINE as f32, (p[1] - y0 as f32) * FINE as f32);
-            }
-            for t in self.list.chunks_exact(18) {
-                triangle(&mut self.big, &mut [], Depth::Off, bw, bh, t);
-            }
-            for y in y0..y1 {
-                for x in x0..x1 {
-                    let (mut rb, mut g) = (0u32, 0u32);
-                    for j in 0..FINE {
-                        let at = ((y - y0) * FINE + j) * bw + (x - x0) * FINE;
-                        for q in &self.big[at..at + FINE] {
-                            rb += q & 0xff00ff;
-                            g += q >> 8 & 0xff;
-                        }
-                    }
-                    let (n, half) = ((FINE * FINE) as u32, (FINE * FINE / 2) as u32);
-                    px[y * w + x] = ((rb >> 16) + half) / n << 16 | (g + half) / n << 8 | ((rb & 0xffff) + half) / n;
-                }
-            }
-        }
+        smooth(px, w, h, self.reach, &mut self.list, &mut self.big);
         self.list.clear();
+    }
+}
+
+/// x and y from, x and y to, of the corners of a list
+fn reach_of(v: &[f32]) -> [f32; 4] {
+    v.chunks_exact(6).fold([f32::MAX, f32::MAX, f32::MIN, f32::MIN], |r, p| [r[0].min(p[0]), r[1].min(p[1]), r[2].max(p[0]), r[3].max(p[1])])
+}
+
+/// triangles painted FINE times larger over what is there and averaged down. The list is spent: its places become those of the
+/// large picture
+fn smooth(px: &mut [u32], w: usize, h: usize, r: [f32; 4], list: &mut [f32], big: &mut Vec<u32>) {
+    let (x0, y0) = (r[0].floor().max(0.0) as usize, r[1].floor().max(0.0) as usize);
+    let (x1, y1) = ((r[2].ceil().max(0.0) as usize).min(w), (r[3].ceil().max(0.0) as usize).min(h));
+    if x1 <= x0 || y1 <= y0 {
+        return;
+    }
+    let (bw, bh) = ((x1 - x0) * FINE, (y1 - y0) * FINE);
+    big.clear();
+    for y in y0..y1 {
+        let line = big.len();
+        for p in &px[y * w + x0..y * w + x1] {
+            big.extend_from_slice(&[*p; FINE]);
+        }
+        for _ in 1..FINE {
+            big.extend_from_within(line..line + bw);
+        }
+    }
+    for p in list.chunks_exact_mut(6) {
+        (p[0], p[1]) = ((p[0] - x0 as f32) * FINE as f32, (p[1] - y0 as f32) * FINE as f32);
+    }
+    for t in list.chunks_exact(18) {
+        triangle(big, &mut [], Depth::Off, bw, bh, t);
+    }
+    for y in y0..y1 {
+        for x in x0..x1 {
+            let (mut rb, mut g) = (0u32, 0u32);
+            for j in 0..FINE {
+                let at = ((y - y0) * FINE + j) * bw + (x - x0) * FINE;
+                for q in &big[at..at + FINE] {
+                    rb += q & 0xff00ff;
+                    g += q >> 8 & 0xff;
+                }
+            }
+            let (n, half) = ((FINE * FINE) as u32, (FINE * FINE / 2) as u32);
+            px[y * w + x] = ((rb >> 16) + half) / n << 16 | (g + half) / n << 8 | ((rb & 0xffff) + half) / n;
+        }
     }
 }
 
@@ -181,6 +192,13 @@ fn paint_over(c: &Canvas, px: &mut [u32]) {
     let mut heap = Heap::default();
     let mut at = 0;
     while at < c.over.len() {
+        if let Some(&(from, to)) = c.runs.iter().find(|r| r.0 == at && r.1 > r.0) {
+            heap.paint(px, w, h);
+            let mut list = c.over[from..to].to_vec();
+            smooth(px, w, h, reach_of(&list), &mut list, &mut heap.big);
+            at = to;
+            continue;
+        }
         let mask = c.mask.get(at / 6).copied().unwrap_or(crate::letters::PLAIN);
         let quad = c.over.get(at..at + 36);
         let boxed = quad.and_then(level);

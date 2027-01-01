@@ -76,6 +76,11 @@ pub(crate) fn row_icon(p: &crate::project::Project, i: usize) -> (&'static str, 
     }
 }
 
+/// a helper line along U or V through the origin of its sketch: an axis of it
+pub(crate) fn is_axis(&(p, d): &crate::doc::HelperLine) -> bool {
+    (d[1] == 0.0 && p[1] == 0.0) || (d[0] == 0.0 && p[0] == 0.0)
+}
+
 impl App {
     pub(crate) fn col(&self, name: &str) -> u32 {
         self.set.color(&format!("colors.{name}"))
@@ -204,6 +209,11 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
     /// lengths are in SCREEN pixels, so the rhythm stays the same at every zoom; the pattern
     /// runs on over the corners (a circle is one rhythm)
     pub(crate) fn dash_chain(&self, c: &mut Canvas, pts: &[[f64; 2]], color: u32, centre: bool, thick: bool) {
+        self.dash_under(c, pts, color, centre, thick, &[]);
+    }
+
+    /// the same, left out where one of the `drawn` segments of the screen lies on it (covered.rs)
+    fn dash_under(&self, c: &mut Canvas, pts: &[[f64; 2]], color: u32, centre: bool, thick: bool, drawn: &[([f64; 2], [f64; 2])]) {
         let pat = match centre {
             true => crate::dash::pattern(self.set.s("sketch.center_pattern"), &[12.0, 3.0, 2.0, 3.0]),
             false => crate::dash::pattern(self.set.s("sketch.aux_pattern"), &[6.0, 4.0]),
@@ -234,7 +244,10 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
             }
             for (from, to) in crate::dash::spans(&pat, t, lo * len, hi * len) {
                 let f = |x: f64| [a[0] + dx * x / len, a[1] + dy * x / len, a[2] + (b[2] - a[2]) * x / len];
-                c.line(f(from), f(to), color, None, thick);
+                let (p, q) = (f(from), f(to));
+                for (u, v) in crate::covered::uncovered([p[0], p[1]], [q[0], q[1]], drawn, self.set.n("sketch.thin_line_pixels") + 1.0) {
+                    c.line(f(from + (to - from) * u), f(from + (to - from) * v), color, None, thick);
+                }
             }
             t = (t + len) % period;
         }
@@ -262,29 +275,47 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
             return;
         }
         let sketch = self.mode == Mode::Sketch;
-        // an auxiliary thing is dash-dot in the colour of the helper lines (thin); a real one is solid. What is picked is lit (lit.rs)
+        // an auxiliary thing is dash-dot in the colour of the helper lines (thin); a real one is solid. What is picked is lit (lit.rs).
+        // The dashed ones come first and are left out where a solid one lies on them; what is picked comes last
         let picked = |t: Sel| sketch && self.is_selected(t);
-        for i in self.sketch_doc().lines_there() {
-            if self.hidden_aux(Sel::Line(i)) {
-                continue;
-            }
-            let way = self.sketch_doc().line_points(i);
-            match self.sketch_doc().line_state(i) {
-                _ if picked(Sel::Line(i)) => self.lit_paint(c, Sel::Line(i), true),
-                0 => self.chain(c, &way, self.col("sketch"), true),
-                k => self.dash_chain(c, &way, self.col("helper_line"), k == 2, false),
+        let d = self.sketch_doc();
+        let lines: Vec<usize> = d.lines_there().filter(|&i| !self.hidden_aux(Sel::Line(i))).collect();
+        let circles: Vec<usize> = d.circles_there().filter(|&i| !self.hidden_aux(Sel::Circle(i))).collect();
+        let round = |i: usize| {
+            let (o, r) = d.circle(i);
+            self.ring(o, r)
+        };
+        let mut drawn = vec![];
+        let solid = lines.iter().filter(|&&i| d.line_state(i) == 0).map(|&i| d.line_points(i)).chain(circles.iter().filter(|&&i| d.circle_state(i) == 0).map(|&i| round(i)));
+        for way in solid {
+            drawn.extend(way.windows(2).map(|s| {
+                let (a, b) = (self.px(s[0]), self.px(s[1]));
+                ([a[0], a[1]], [b[0], b[1]])
+            }));
+        }
+        let helpers = self.helpers_seen();
+        for (n, l) in &helpers {
+            // (one along U or V through the origin is an axis of the sketch: a centre line, told by where it lies)
+            let axis = is_axis(l);
+            if !n.is_some_and(|n| picked(Sel::Helper(n))) {
+                self.dash_under(c, &self.helper_run(l), self.col(if axis { "helper_axis" } else { "helper_line" }), axis, false, &drawn);
             }
         }
-        for i in self.sketch_doc().circles_there() {
-            if self.hidden_aux(Sel::Circle(i)) {
-                continue;
-            }
-            let (o, r) = self.sketch_doc().circle(i);
-            match self.sketch_doc().circle_state(i) {
-                _ if picked(Sel::Circle(i)) => self.lit_paint(c, Sel::Circle(i), true),
-                0 => self.chain(c, &self.ring(o, r), self.col("sketch"), true),
-                k => self.dash_chain(c, &self.ring(o, r), self.col("helper_line"), k == 2, false),
-            }
+        for &i in lines.iter().filter(|&&i| d.line_state(i) != 0 && !picked(Sel::Line(i))) {
+            self.dash_under(c, &d.line_points(i), self.col("helper_line"), d.line_state(i) == 2, false, &drawn);
+        }
+        for &i in circles.iter().filter(|&&i| d.circle_state(i) != 0 && !picked(Sel::Circle(i))) {
+            self.dash_under(c, &round(i), self.col("helper_line"), d.circle_state(i) == 2, false, &drawn);
+        }
+        for &i in lines.iter().filter(|&&i| d.line_state(i) == 0 && !picked(Sel::Line(i))) {
+            self.chain(c, &d.line_points(i), self.col("sketch"), true);
+        }
+        for &i in circles.iter().filter(|&&i| d.circle_state(i) == 0 && !picked(Sel::Circle(i))) {
+            self.chain(c, &round(i), self.col("sketch"), true);
+        }
+        let marked = helpers.iter().filter_map(|h| h.0).map(Sel::Helper).chain(lines.iter().map(|&i| Sel::Line(i))).chain(circles.iter().map(|&i| Sel::Circle(i)));
+        for t in marked.filter(|t| picked(*t)) {
+            self.lit_paint(c, t, true);
         }
         // named points: a small cross with the name
         for (name, p) in self.sketch_doc().marks() {
@@ -292,15 +323,6 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
             self.chain(c, &[[p[0] - arm, p[1]], [p[0] + arm, p[1]]], self.col("size_set"), true);
             self.chain(c, &[[p[0], p[1] - arm], [p[0], p[1] + arm]], self.col("size_set"), true);
             self.label(c, [p[0] + arm * 2.5, p[1] + arm * 2.5], name, self.col("size_set"));
-        }
-        for (n, l) in self.helpers_seen() {
-            // (one along U or V through the origin stands out a little from the others: told by where it lies)
-            let (p, d) = l;
-            let axis = (d[1] == 0.0 && p[1] == 0.0) || (d[0] == 0.0 && p[0] == 0.0);
-            match n {
-                Some(n) if picked(Sel::Helper(n)) => self.lit_paint(c, Sel::Helper(n), true),
-                _ => self.dash_chain(c, &self.helper_run(&l), self.col(if axis { "helper_axis" } else { "helper_line" }), false, false),
-            }
         }
         if sketch {
             self.parallel_base_paint(c);
@@ -329,7 +351,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
         if self.touch_shown() {
             return self.touch_preview(c, seen);
         }
-        let pre = self.col("preview");
+        let pre = self.col("drawing");
         let q = self.px(m);
         c.rect(q[0] - 3.0, q[1] - 3.0, 6.0, 6.0, pre);
         // what the point caught (catching.rs), beside the mouse; before the first click also where it lies. What hangs on the mouse has
@@ -1209,7 +1231,8 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
         }
         c.on = None;
         self.regions_paint(&mut c);
-        if self.shows(crate::mends::SHOW_AXES) {
+        // (while New sketch asks for a plane its own axes are there, with their letters)
+        if self.shows(crate::mends::SHOW_AXES) && self.new_sketch_way().is_none_or(|way| way >= 2) {
             c.axes(&self.view, self.plane_half() * 0.6, [self.col("axis_x"), self.col("axis_y"), self.col("axis_z")]);
         }
         c.on = self.slope(&self.sketch_frame());

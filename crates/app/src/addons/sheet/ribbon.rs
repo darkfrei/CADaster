@@ -44,8 +44,8 @@ pub(crate) fn register(r: &mut Registry) {
         Action::new("sheet.bend_anim", "Bend Anim", "sheet.bend_anim", super::unfold_play::SHOW_KEY, "plays the active sheet part unfolding and folding again; the model does not change. Time and order: settings sheet.unfold_seconds, sheet.unfold_order")
             .lit(super::unfold_play::running),
     );
-    // the tab stands right after the Model tab
-    r.tab_after("Sheet", "Model");
+    // the tab stands right after the File tab, second, as Sheet Metal does in the set direct
+    r.tab_after("Sheet", "File");
     crate::forms_core::register_of(r, "sheet");
     r.place("Sheet", "Model", "sheet.sheet");
     r.place("Sheet", "Model", "sheet.box");

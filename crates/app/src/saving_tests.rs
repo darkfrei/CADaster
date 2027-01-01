@@ -313,7 +313,7 @@ fn the_mark_under_the_mouse_goes_when_the_model_changes() {
 
 #[test]
 fn a_used_sketch_is_not_drawn_over_the_body() {
-    let mut a = app("rect from 0 0 to 60 40");
+    let mut a = app("set sketch.hide_after_pull on; rect from 0 0 to 60 40");
     let sketch = a.project.open;
     assert!(a.sketch_lines().iter().any(|l| l.0 == sketch));
     a.script("extrude height 6").unwrap();
@@ -330,7 +330,7 @@ fn a_used_sketch_is_not_drawn_over_the_body() {
     assert!(a.sketch_lines().iter().any(|l| l.0 == sketch), "{}", a.note);
     a.script("select off").unwrap();
     // `make` (parts of their own) uses the sketch too
-    let mut b = app("rect from 0 0 to 60 40; make height 6");
+    let mut b = app("set sketch.hide_after_pull on; rect from 0 0 to 60 40; make height 6");
     assert!(b.project.sketch_used(b.project.open), "{}", b.note);
     b.look_at_bodies();
     assert!(b.sketch_lines().is_empty(), "{}", b.note);

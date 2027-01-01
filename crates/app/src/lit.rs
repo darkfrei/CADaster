@@ -48,7 +48,7 @@ impl App {
             }
             Sel::Helper(n) => {
                 if let Some(l) = d.helper(n) {
-                    self.dash_chain(c, &self.helper_run(&l), color, false, true);
+                    self.dash_chain(c, &self.helper_run(&l), color, crate::paint::is_axis(&l), true);
                 }
             }
             Sel::End(i, end) if d.line_there(i) => {
@@ -104,7 +104,7 @@ mod tests {
             // line 0 real, line 1 auxiliary, line 2 a centre line, circle 0 real, circle 1 auxiliary, a helper line of the sketch
             a.script(&format!("set view.theme {theme}; size 1255 1000; ui sketch.xy; line from 5 40 to 45 40; line from 5 30 to 45 30 aux; line from 5 20 to 45 20 center; circle at 60 30 radius 8; circle at 80 30 radius 8 aux; len line 0 length 40; key v")).unwrap();
             a.mode = Mode::Sketch;
-            let colors: Vec<u32> = ["hover_edge", "selected", "helper_over", "helper_selected", "point_over", "size_over", "region_over", "region", "sketch", "helper_line", "helper_axis"].iter().map(|n| a.col(n)).collect();
+            let colors: Vec<u32> = ["hover_edge", "selected", "helper_over", "helper_selected", "point_over", "size_over", "region_over", "region", "sketch", "drawing", "helper_line", "helper_axis"].iter().map(|n| a.col(n)).collect();
             for (k, c) in colors.iter().enumerate() {
                 assert!(!colors[..k].contains(c), "{theme}: two kinds in the colour {c:06x}");
             }

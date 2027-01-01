@@ -18,6 +18,8 @@ pub(crate) const PLAIN: [f32; 2] = [-1.0, -1.0];
 pub(crate) const ROUND: usize = 16;
 /// from the top of the cell of a line (16 high) down to the base line
 const BASE: f64 = 12.0;
+/// how high a capital of the small letters is (Inter at 12.5 pixels)
+const CAPITAL: f64 = 12.5 * 1490.0 / 2048.0;
 
 #[derive(Clone, Copy, Default)]
 struct Drawn {
@@ -259,46 +261,25 @@ impl Canvas {
         }
     }
 
-    /// the letters of the window k times as large (the words of a show): the pictures of the atlas are taken between their
-    /// pixels and painted as boxes of one cover, so they are smooth on both painters. x y: the upper left corner of the line,
-    /// which is 16 k high
+    /// the letters of the window k times as large (the words of a show, the name in What is new): drawn from their SHAPES
+    /// (shapes.rs), not from the small pictures enlarged, and smoothed as one line by both painters. Each letter stands where
+    /// the small one would, so the room measured for a line holds. x y: the upper left corner of the line, which is 16 k high
     pub(crate) fn letters_scaled(&mut self, x: f64, y: f64, text: &str, color: u32, k: f64) {
         if (k - 1.0).abs() < 0.01 {
             return self.letters(x.round() as isize, y.round() as isize, text, color);
         }
-        let px = &atlas().px;
-        let mut at = x;
+        let from = self.over.len();
+        let (mut at, base) = (x, (y + BASE * k).round());
         for c in text.chars() {
             let Some(l) = letter(0, c) else { continue };
-            let d = l.drawn[0];
-            let (w, h) = (d.w as usize, d.h as usize);
-            let grey = |i: isize, j: isize| -> f64 {
-                if i < 0 || j < 0 || i >= w as isize || j >= h as isize {
-                    return 0.0;
+            for t in crate::shapes::laid(c.encode_utf8(&mut [0; 4]), CAPITAL * k).0 {
+                for p in t {
+                    crate::view::corner(&mut self.over, [at + p[0], base - p[1], 0.0], color);
                 }
-                px[(d.v as usize + j as usize) * ATLAS_W + d.u as usize + i as usize] as f64 / 255.0
-            };
-            let (left, top) = (at + d.left as f64 * k, y + (BASE + d.top as f64) * k);
-            for row in top.floor() as isize..(top + h as f64 * k).ceil() as isize {
-                let sy = (row as f64 + 0.5 - top) / k - 0.5;
-                let (mut from, mut cover) = (0isize, 0u8);
-                for col in left.floor() as isize..=(left + w as f64 * k).ceil() as isize {
-                    let sx = (col as f64 + 0.5 - left) / k - 0.5;
-                    let (i, j) = (sx.floor(), sy.floor());
-                    let (a, b) = (sx - i, sy - j);
-                    let (i, j) = (i as isize, j as isize);
-                    let v = grey(i, j) * (1.0 - a) * (1.0 - b) + grey(i + 1, j) * a * (1.0 - b) + grey(i, j + 1) * (1.0 - a) * b + grey(i + 1, j + 1) * a * b;
-                    // (a little harder at the rims; sixteen steps, so neighbours join into one box)
-                    let step = (((v - 0.5) * 1.3 + 0.5).clamp(0.0, 1.0) * 15.0).round() as u8;
-                    if step != cover {
-                        self.veil(from as f64, row as f64, (col - from) as f64, 1.0, color, cover as f64 / 15.0);
-                        (from, cover) = (col, step);
-                    }
-                }
-                self.veil(from as f64, row as f64, ((left + w as f64 * k).ceil() as isize + 1 - from) as f64, 1.0, color, cover as f64 / 15.0);
             }
             at += l.wide * k;
         }
+        self.runs.push((from, self.over.len()));
     }
 
     /// a box with round corners (radius upper left, upper right, lower right, lower left) whose colour falls from top to bottom

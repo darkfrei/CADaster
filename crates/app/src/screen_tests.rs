@@ -13,6 +13,8 @@ fn vase(height: f64) -> String {
 
 fn app(script: &str) -> App {
     let mut a = App::new(Settings::defaults());
+    // these tests are about triangles, not about the view: the body is fitted as it was before 0.0.159
+    a.set.put_quiet("view.fit_after_build", "on");
     a.script(script).unwrap();
     assert!(!a.note.starts_with('!'), "{}", a.note);
     a

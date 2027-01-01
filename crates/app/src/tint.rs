@@ -32,8 +32,8 @@ pub const ACCENTED: [&str; 4] = ["colors.active_mark", "colors.highlight", "colo
 
 /// the lines of the drawing area that view.lines paints in ONE color when it is not "theme"
 /// (the Print preset: black lines for a black-and-white printer); the axes and the bodies keep theirs
-pub const LINES: [&str; 14] = [
-    "colors.edge", "colors.selected", "colors.selected_last", "colors.sketch", "colors.sketch_front", "colors.sketch_back", "colors.helper_line", "colors.plane", "colors.preview", "colors.section", "colors.size_set", "colors.thread_line", "colors.helper_axis", "colors.helper_selected",
+pub const LINES: [&str; 15] = [
+    "colors.edge", "colors.selected", "colors.selected_last", "colors.sketch", "colors.drawing", "colors.sketch_front", "colors.sketch_back", "colors.helper_line", "colors.plane", "colors.preview", "colors.section", "colors.size_set", "colors.thread_line", "colors.helper_axis", "colors.helper_selected",
 ];
 
 pub fn is_derived(key: &str) -> bool {

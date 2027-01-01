@@ -1364,6 +1364,12 @@ Lines of a `.cadaster-part` file that are new: `sketch origin .. x_axis .. y_axi
 Keys: a letter with Ctrl held does nothing but: Ctrl with the key of Undo (takes back), Ctrl+C, Ctrl+V; Ctrl+Y and Ctrl+Shift with the key
 of Undo say "there is no redo yet".
 
+## Changed in 0.0.159 (sketch colours, the sketch and the view stay, tab order)
+
+- No new command and no new key.
+- New settings: `sketch.hide_after_pull` (off), `view.fit_after_build` (off), `colors.drawing` (#4cdd2c, light #168a00), `start.tab` (Modeling).
+- New defaults: `colors.sketch` #ffffff (light #1c2128), `colors.helper_axis` #c9d8ff (light #2a4178), `colors.point_over` #ff8cf0 (light #c0187c).
+
 ## Changed in 0.0.158 (the frame of a sketch)
 
 - No command changed. New settings: `colors.sketch_front`, `colors.sketch_back`, `view.sketch_fill_opacity`, `sketch.name_pixels`.

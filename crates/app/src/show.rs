@@ -406,6 +406,7 @@ pub(crate) fn start(app: &mut App, path: &Path) -> Result<(), String> {
     (stage.grid, stage.snapping) = (app.grid, true);
     // (a sketch that is made on a stage does not turn the view to itself: a lesson that wants that says so)
     stage.set.put_quiet("sketch.look_at_new", "off");
+    made_by.set_stage(&mut stage.set);
     let other = built_in_hand(&mut stage.set);
     let size = need.unwrap_or(app.size);
     let resized = need.map(|_| app.size);

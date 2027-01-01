@@ -168,6 +168,10 @@ pub(crate) fn load_files(app: &mut App) {
         let (rows, _) = crate::ribbon_addons::merge(app, DEFAULT, rows);
         app.ribbon.show(DEFAULT, rows, look);
     }
+    // the tab that is open at the start (setting start.tab); a name that no tab has: the first one
+    let want = app.set.s("start.tab").trim().to_string();
+    let at = app.ribbon.layout.tabs.iter().position(|t| t.eq_ignore_ascii_case(&want)).unwrap_or(0);
+    app.show_tab(at);
 }
 
 /// shows the same set again (an add-on was switched): what it had read is read again

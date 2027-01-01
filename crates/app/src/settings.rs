@@ -10,6 +10,7 @@ use std::collections::HashMap;
 const DEFAULTS: &[(&str, &str, &str)] = &[
     ("window.width", "1200", "size of the window at the start, in pixels"),
     ("window.height", "800", ""),
+    ("start.tab", "Modeling", "the tab of the ribbon that is open at the start, by its name (File, Sheet Metal, Modeling, ...); a name that no tab of the ribbon set has: the first tab"),
     ("start.whats_new", "1", "1: the first start of a new version shows what is new in it; 0: never (the button File > Help > What is new shows it at any time)"),
     ("gpu.wait_for_screen", "0", "1: wait for the screen before every picture (no tearing, but the picture follows the mouse later)"),
     ("gpu.smooth_edges", "4", "samples per pixel: 1 (off) or 4"),
@@ -82,6 +83,7 @@ const DEFAULTS: &[(&str, &str, &str)] = &[
     ("sketch.thin_line_pixels", "1.5", "width of edges, axes, grid and preview lines"),
     ("sketch.aux_pattern", "6 4", "auxiliary (construction) lines, circles and the endless helper lines: dash, gap, dash, gap ... in screen pixels (an even count of numbers). Short dashes; the same at every zoom and on a black-and-white print"),
     ("sketch.center_pattern", "12 3 2 3", "center lines (aux line N center): long dash, gap, dot, gap in screen pixels (ISO 128 line type 04.1)"),
+    ("sketch.hide_after_pull", "off", "on: a sketch that a part was pulled from is not drawn among the bodies any more, until it is drawn in again or selected in the tree; off: it stays shown, hiding it is up to you (hide row, the eye of the tree) (set sketch.hide_after_pull on|off)"),
     ("sketch.through", "off", "off: a sketch is hidden by the bodies in front of it, like anything else in space (a line on a face is seen); on: sketches are drawn on top of the bodies (set sketch.through on|off)"),
     ("sketch.inner_outlines", "holes", "an outline that lies inside a picked one (extrude ... outline 1, run ...): holes = it is a hole in it; ignore = only the outlines named after hole are. The line in the project says it (inner holes|ignore), so a file does not ask the setting (set sketch.inner_outlines holes|ignore)"),
     ("section.side", "towards_viewer", "the half a new section takes away: towards_viewer = the one nearer to you, also when the view turns; normal = the one the normal of the sketch points to; against = the other one. Flip section changes it for that section only (set section.side towards_viewer|normal|against)"),
@@ -273,17 +275,18 @@ const DEFAULTS: &[(&str, &str, &str)] = &[
     ("colors.text_on", "#f2f6ff", "the word on what is on"),
     ("colors.warning", "#ff7766", ""),
     ("colors.icon", "#9fc4ee", ""),
-    ("colors.sketch", "#ffb020", ""),
+    ("colors.sketch", "#ffffff", "the lines, arcs and circles that are drawn in a sketch"),
+    ("colors.drawing", "#4cdd2c", "the line or shape that is being drawn and is not finished yet"),
     ("colors.preview", "#66ccff", ""),
     ("colors.region", "#25506e", "a region of a sketch that is picked before a tool is open"),
     ("colors.region_add", "#7ad394", "a region that a pull takes and that adds material"),
     ("colors.region_cut", "#f0958a", "a region that a pull takes and that takes material away"),
     ("colors.region_over", "#3d7ba3", "the region of a sketch under the mouse"),
     ("colors.helper_line", "#6f86b3", ""),
-    ("colors.helper_axis", "#93a8d2", "a helper line that runs through the origin of its sketch along U or V"),
+    ("colors.helper_axis", "#c9d8ff", "a helper line that runs through the origin of its sketch along U or V (drawn dash-dot: sketch.center_pattern)"),
     ("colors.helper_over", "#5ff0e0", "an auxiliary, a center or a helper line under the mouse (it keeps its dashes)"),
     ("colors.helper_selected", "#17c9b4", "such a line when it is picked"),
-    ("colors.point_over", "#ffffff", "a corner of a sketch under the mouse: a hollow square"),
+    ("colors.point_over", "#ff8cf0", "a corner of a sketch under the mouse: a hollow square"),
     ("colors.size_over", "#c79bff", "a set size under the mouse: a frame round its number"),
     ("colors.grid", "#1c212b", ""),
     ("colors.plane", "#4d5a70", ""),
@@ -375,9 +378,10 @@ const DEFAULTS: &[(&str, &str, &str)] = &[
     ("keys.view_fit", "Home", "show the whole active part"),
     ("keys.command_line", "F4", "opens the command line at the bottom of the window (every command of docs/commands.md can be typed there)"),
     ("keys.mark", "", "a named point in the open sketch, for fix and join"),
+    ("view.fit_after_build", "off", "on: the view is fitted by itself when the first body is made, and a fitted view is fitted again to a new body when a panel closes; off: a build never moves the view, Fit does (set view.fit_after_build on|off)"),
     ("view.show_axes", "on", "off: the axes of the world are not drawn (set view.show_axes on|off, button Axes in View > Show)"),
     ("view.show_sizes", "on", "off: the numbers of the sizes are not written on the lines and circles of a sketch (set view.show_sizes on|off, button Sizes in View > Show)"),
-    ("view.show_sketches", "on", "off: sketches are not drawn among the bodies and cannot be clicked there; a sketch that is drawn in or pulled is shown all the same; on: a sketch that a part was pulled from is not drawn either, until it is drawn in again or selected in the tree (set view.show_sketches on|off, button Sketches in View > Show)"),
+    ("view.show_sketches", "on", "off: sketches are not drawn among the bodies and cannot be clicked there; a sketch that is drawn in or pulled is shown all the same (a sketch that a part was pulled from: sketch.hide_after_pull) (set view.show_sketches on|off, button Sketches in View > Show)"),
     ("view.show_aux", "on", "off: auxiliary, center and helper lines of sketches are not drawn (set view.show_aux on|off, button Aux lines in View > Show)"),
     ("mouse.tab_wheel", "normal", "the wheel over the tabs of the ribbon: normal = wheel down goes to the next tab to the right; inverted = to the left. It turns only this (set mouse.tab_wheel normal|inverted)"),
     ("keys.line_arc", "Space", "while a chain is drawn with the tool Line: from line to arc and back (these three count only while something is drawn, so another action may have the same key)"),
@@ -479,17 +483,18 @@ const LIGHT: &[(&str, &str)] = &[
     ("colors.text_on", "#0c1420"),
     ("colors.warning", "#c22a1a"),
     ("colors.icon", "#28588f"),
-    ("colors.sketch", "#c05a00"),
+    ("colors.sketch", "#1c2128"),
+    ("colors.drawing", "#168a00"),
     ("colors.preview", "#0077bb"),
     ("colors.region", "#a9cfe6"),
     ("colors.region_add", "#8fdba6"),
     ("colors.region_cut", "#f2a79c"),
     ("colors.region_over", "#cde4f1"),
     ("colors.helper_line", "#5a72a8"),
-    ("colors.helper_axis", "#3d5489"),
+    ("colors.helper_axis", "#2a4178"),
     ("colors.helper_over", "#00a896"),
     ("colors.helper_selected", "#006e63"),
-    ("colors.point_over", "#000000"),
+    ("colors.point_over", "#c0187c"),
     ("colors.size_over", "#7b3fd1"),
     ("colors.grid", "#d5dae1"),
     ("colors.plane", "#8794aa"),
@@ -596,6 +601,11 @@ const FLAT: &[(&str, &str)] = &[
 /// came with the new value; one that has it keeps whatever stands there): it is passed over
 fn old_default(key: &str, text: &str, group: &[(String, crate::luaml::Value)], file: &[(String, crate::luaml::Value)]) -> bool {
     let without = |name: &str| !group.iter().any(|n| n.0 == name);
+    // (up to 0.0.158 drawn lines were orange, the axis lines dimmer, a corner under the mouse white; the colour of the line that is
+    // being drawn came with the new ones)
+    if matches!((key, text.to_ascii_lowercase().as_str()), ("colors.sketch", "#ffb020") | ("colors.helper_axis", "#93a8d2") | ("colors.point_over", "#ffffff")) {
+        return without("drawing");
+    }
     // the flat look of up to 0.0.99 pre 3 (the colour of the ribbon came with the raised one)
     // (and its lower ribbon: the limits of the pictures came with the higher one)
     if matches!((key, text), ("layout.tabs_height", "24") | ("layout.ribbon_height", "104")) {

@@ -523,7 +523,7 @@ impl App {
         if fields.is_empty() {
             // the size that holds hangs on the mouse
             if let Some(r) = self.circle_held() {
-                let color = self.col("preview");
+                let color = self.col("drawing");
                 self.chain(c, &self.ring(m, r), color, false);
                 let (x, y) = (at[0] as isize + 14, at[1] as isize + 16);
                 c.text(x, y, &self.circle_size_words(r), color);

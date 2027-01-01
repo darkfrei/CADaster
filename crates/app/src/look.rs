@@ -352,7 +352,7 @@ mod tests {
         // back to the start: the lines are the theme's again
         let j = t.rows.iter().position(|r| r[0] == "Light (start)").unwrap();
         a.look_apply(&from_row(&t.row_of(j)).unwrap()).unwrap();
-        assert_eq!(a.set.color("colors.sketch"), 0xc05a00);
+        assert_eq!(a.set.color("colors.sketch"), 0x1c2128);
     }
 
     #[test]

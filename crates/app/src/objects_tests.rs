@@ -115,9 +115,11 @@ fn a_pull_leaves_the_sketch_a_row_that_is_shown_and_the_part_draws_none() {
     for pull in ["extrude height 5", "make height 5", "revolve", "helix pitch 12 turns 2", "sheet.plate thickness 2 radius 2 k 0.33"] {
         let a = app(&format!("rect from 5 0 to 20 10; {pull}"));
         assert_eq!(tree(&a), ["Sketch.1", "Part.1"], "{pull}");
-        // (the row is shown; its lines are not drawn over the body until `show row` asks for them)
-        assert!(a.project.nodes.iter().all(|n| n.shown) && !drawn(&a, "Sketch"), "{pull}");
+        // (the row is shown and so are its lines; set to hide after a pull they are not, until `show row` asks for them)
+        assert!(a.project.nodes.iter().all(|n| n.shown) && drawn(&a, "Sketch"), "{pull}");
         let mut a = a;
+        ok(&mut a, &["set sketch.hide_after_pull on"]);
+        assert!(!drawn(&a, "Sketch"), "{pull}");
         ok(&mut a, &["show row Sketch"]);
         assert!(drawn(&a, "Sketch"), "{pull}");
         // only the sketch has lines to draw, and the part names its history, no sketch
@@ -318,7 +320,7 @@ fn the_window_shows_a_pull_on_a_face_and_takes_it_back() {
     // accepted: one line; the sketch stays
     a.script("key e; key 4; key enter").unwrap();
     assert_eq!(a.project.last_step(), "extrude height 4 add");
-    assert!(near(a.project.placed[part].as_ref().unwrap().volume, 1100.0) && !drawn(&a, "Sketch.2"));
+    assert!(near(a.project.placed[part].as_ref().unwrap().volume, 1100.0) && drawn(&a, "Sketch.2"));
     // a step of the history from the menu of the part: its panel has its numbers
     let on = crate::app::On::Node(part);
     let line = a.menu_items(on).into_iter().find(|m| m.starts_with("Change step 2")).unwrap();

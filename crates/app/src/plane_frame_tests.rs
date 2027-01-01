@@ -109,7 +109,7 @@ fn a_sketch_that_is_only_shown_has_no_fill() {
 #[test]
 fn a_sketch_on_a_face_fills_it_without_holes() {
     let mut a = app();
-    a.script("rect from 0 0 to 40 30; extrude height 20; sketch add on 1 face top; key v").unwrap();
+    a.script("set view.show_axes off; rect from 0 0 to 40 30; extrude height 20; sketch add on 1 face top; key v").unwrap();
     assert!(!a.note.starts_with('!'), "{}", a.note);
     let s = first(&a);
     a.view.look_at(&s.f);
@@ -218,4 +218,44 @@ fn a_frame_is_no_handle_while_something_is_at_work_and_a_line_of_the_drawing_win
     let l2 = on(&a, &s, 20.0, 0.0);
     assert!((l2[1] - on(&a, &s, 20.0, s.b[1])[1]).abs() < 4.0, "{l:?} {l2:?}");
     assert_eq!(a.frame_at(l2[0], l2[1]), None);
+}
+
+#[test]
+fn a_name_that_does_not_fit_into_its_frame_is_not_drawn_and_comes_back() {
+    let mut a = app();
+    straight(&mut a);
+    let s = first(&a);
+    assert!(a.name_shown(&s));
+    // the room the name needs as a part of the width of the frame
+    let part = |a: &App| {
+        let b = a.frame_name(&s).b;
+        let inset = gn!(display.name_inset) / a.view.scale(a.size.0, a.size.1);
+        (b[2] - b[0] + 2.0 * inset) / (s.b[2] - s.b[0])
+    };
+    let to = |a: &mut App, want: f64| {
+        let k = part(a) / want;
+        a.view.zoom *= k;
+    };
+    for (want, shown) in [(0.9, true), (1.1, false), (0.95, false), (0.8, true), (0.95, true), (3.0, false), (0.5, true)] {
+        to(&mut a, want);
+        assert_eq!(a.name_shown(&s), shown, "{want}");
+    }
+    // without a name only the line of the frame is a handle
+    to(&mut a, 1.3);
+    let b = a.frame_name(&s).b;
+    let (q, edge) = (on(&a, &s, (s.b[0] + s.b[2]) / 2.0, (b[1] + b[3]) / 2.0), on(&a, &s, s.b[0] * 0.25 + s.b[2] * 0.75, s.b[3]));
+    assert!(!a.name_shown(&s) && a.frame_at(edge[0], edge[1]) == Some(0), "{q:?} {edge:?}");
+    assert_eq!(a.frame_at(q[0], q[1]), None);
+}
+
+#[test]
+fn the_frame_of_a_small_square_shows_its_name_once_zoomed_in() {
+    let mut a = app();
+    a.script("sketch xy; rect from 0 0 to 5 5; view top").unwrap();
+    crate::glide::finish(&mut a);
+    let s = first(&a);
+    a.view.zoom *= 0.02;
+    assert!(!a.name_shown(&s), "{:?} {:?}", s.b, a.frame_name(&s).b);
+    a.view.zoom *= 500.0;
+    assert!(a.name_shown(&s), "{:?} {:?}", s.b, a.frame_name(&s).b);
 }

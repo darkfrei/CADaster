@@ -11,6 +11,9 @@ use crate::project::{sketch_text, Kind};
 use crate::sketch_border::Border;
 use crate::view::Canvas;
 
+/// a name that went comes back only when the frame has this much more room than it needs: no flicker while zooming
+const COMES_BACK: f64 = 1.08;
+
 /// how far the letters go below their line, as a part of a capital (3 of its 10 units)
 const DEEPEST: f64 = 3.0 / crate::stroke_font::CAPITAL;
 
@@ -64,10 +67,28 @@ impl App {
         let (mut x, y) = (s.b[0] + inset, s.b[1] + gn!(display.name_inset) * mm + DEEPEST * high);
         let (strokes, wide) = sketch_text::lines_of(&s.name, high);
         // (the upright axis of the sketch would run through it: it stands right of the axis then, when the frame has the room)
-        if s.drawn_in && x < inset && x + wide > -inset && inset + wide < s.b[2] {
+        if s.drawn_in && x < inset && x + wide > -inset && inset + wide + inset <= s.b[2] {
             x = inset;
         }
         Name { strokes: strokes.into_iter().map(|l| l.map(|p| [p[0] + x, p[1] + y])).collect(), b: [x, y - DEEPEST * high, x + wide, y + high] }
+    }
+
+    /// does the whole box of the name fit into its frame, in the plane
+    pub(crate) fn name_shown(&self, s: &Shown) -> bool {
+        let inset = gn!(display.name_inset) / self.view.scale(self.size.0, self.size.1).max(num!(guard.division.window));
+        let name = self.frame_name(s).b;
+        let mut unnamed = self.fitting.unnamed.borrow_mut();
+        let gone = unnamed.iter().position(|r| *r == s.row);
+        let room = if gone.is_some() { COMES_BACK } else { 1.0 };
+        let shown = (name[2] - name[0] + 2.0 * inset) * room <= s.b[2] - s.b[0] && (name[3] - s.b[1]) * room <= s.b[3] - s.b[1];
+        match gone {
+            Some(k) if shown => {
+                unnamed.remove(k);
+            }
+            None if !shown => unnamed.push(s.row),
+            _ => {}
+        }
+        shown
     }
 
     /// the fill of the open sketch and all frames with their names
@@ -102,7 +123,9 @@ impl App {
                     true => ((lo / step).ceil() * step, hi, self.col("grid")),
                     false => (0.0, if lo <= 0.0 && hi >= 0.0 { 0.0 } else { -step }, self.col("plane")),
                 };
-                while x <= last + 1e-9 {
+                // (an axis line of the sketch lies there: no solid line under its dashes and dots)
+                let taken = !self.grid && s.row.is_some() && self.helpers_seen().iter().any(|(_, l)| crate::paint::is_axis(l) && (l.1[0] == 0.0) == upright);
+                while x <= last + 1e-9 && !taken {
                     match upright {
                         true => c.line(at(x, b[1]), at(x, b[3]), color, lift, false),
                         false => c.line(at(b[0], x), at(b[2], x), color, lift, false),
@@ -119,7 +142,7 @@ impl App {
         }
         // (a little heavier than a thin line, so that the dim colour of the frame is read)
         let was = std::mem::replace(&mut c.bold, gn!(display.name_bold));
-        for [p, q] in self.frame_name(s).strokes {
+        for [p, q] in self.name_shown(s).then(|| self.frame_name(s).strokes).into_iter().flatten() {
             c.line(at(p[0], p[1]), at(q[0], q[1]), color, lift, false);
         }
         c.bold = was;
@@ -163,7 +186,7 @@ impl App {
             }
             // the name: anywhere in its box
             let name = self.frame_name(&s).b;
-            if let Some(m) = self.view.on_plane(sx, sy, w, h, &s.f) {
+            if let Some(m) = self.view.on_plane(sx, sy, w, h, &s.f).filter(|_| self.name_shown(&s)) {
                 if best.0 > 0.0 && m[0] >= name[0] && m[0] <= name[2] && m[1] >= name[1] && m[1] <= name[3] && !self.covered(sx, sy, at(m[0], m[1])[2]) {
                     best = (0.0, Some(row));
                 }
@@ -171,7 +194,7 @@ impl App {
         }
         let row = best.1?;
         // what is drawn wins, and so does an edge of a body
-        let taken = self.pick_sketch_of(sx, sy, self.take_way()) != Sel::None || self.sketch_under(sx, sy).is_some() || self.pick_edge(sx, sy).is_some();
+        let taken = self.pick_sketch_of(sx, sy, self.take_way()) != Sel::None || self.sketch_under(sx, sy).is_some() || self.pick_edge(sx, sy).is_some() || self.gives_way(row, sx, sy);
         (!taken).then_some(row)
     }
 

@@ -442,6 +442,8 @@ fn ribbon_reset_keeps_the_old_file_and_writes_the_built_in_one() {
     assert!(a.run("ribbon set direct"));
     assert!(a.note.contains("a newer built-in layout of the set direct exists: ribbon reset direct"), "{}", a.note);
     assert!(a.ribbon.entries.iter().any(|e| e.label == "Push"));
+    // a file a person changed gets the order of the tabs of now too: the place of a tab of an add-on is in no file
+    assert_eq!(a.ribbon.layout.tabs, ["File", "Sheet Metal", "Modeling", "Structure", "Feature", "3D Geometry", "Analysis", "View", "Applications", "Fasteners"]);
     assert!(a.run("ribbon reset direct"), "{}", a.note);
     let old = path.with_file_name("direct.old.lua");
     // (the old button Standard of the tab Modeling went to the file of the fasteners library when

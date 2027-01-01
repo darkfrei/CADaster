@@ -191,6 +191,8 @@ pub struct Canvas {
     /// where the corners of `over` lie in the atlas (letters.rs), one pair per corner; what is missing at the end, or
     /// letters::PLAIN, is painted without it
     pub(crate) mask: Vec<[f32; 2]>,
+    /// stretches of `over` (from, to) that are smoothed as one picture however large they are: a large word
+    pub(crate) runs: Vec<(usize, usize)>,
     /// round things like the handle (handle.rs), after the lines: hidden by what is nearer; and the same in dim colours, seen only where a
     /// body hides them
     pub model: Vec<f32>,
@@ -251,7 +253,7 @@ pub(crate) fn corner(list: &mut Vec<f32>, p: [f64; 3], color: u32) {
 
 impl Canvas {
     pub fn new(w: usize, h: usize, look: Look) -> Canvas {
-        Canvas { solid: vec![], lines: vec![], over: vec![], mask: vec![], model: vec![], ghost: vec![], on: None, sheet: None, bold: 0.0, glow: vec![], lean: None, moving: None, w, h, look, words_end: 0.0 }
+        Canvas { solid: vec![], lines: vec![], over: vec![], mask: vec![], runs: vec![], model: vec![], ghost: vec![], on: None, sheet: None, bold: 0.0, glow: vec![], lean: None, moving: None, w, h, look, words_end: 0.0 }
     }
 
     /// lift: how far in front of the body the line is drawn; None draws over everything, or on

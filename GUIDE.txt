@@ -1,4 +1,4 @@
-CADaster 0.0.158   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.159   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
@@ -39,6 +39,15 @@ I WANT TO ...                          -> READ
   write a project as code, parameters  -> New in 0.0.99 (CADaster Code)
   watch a lesson, record a video      -> New in 0.0.105 (a show)
   pictures of parts, an atlas          -> guides\pictures.md ; New in 0.0.96 (pictures)
+
+New in 0.0.159: white lines, the sketch stays, the view stays, tabs in a new order
+While New sketch asks for a plane, the planes XY, XZ, YZ carry their names and the axes X, Y, Z are drawn; the plane under the mouse lights up.
+Colours in a sketch: white (light theme: dark) is drawn geometry, green the line you are drawing, orange what is selected, yellow what is under the mouse, blue what a tool has picked or would make. Helper lines are dashed, the two axes of the sketch lighter and dash-dot. A solid line covers a helper line under it.
+After a pull the sketch stays in the picture; hide it with the eye in its row, or set `sketch.hide_after_pull on`. The view stays where you put it; `view.fit_after_build on` fits it after each build. Opening a file fits as before.
+When the frame of a sketch is too small for its name, the name is not shown; the frame line stays a handle.
+Tabs: File, Sheet Metal, Modeling, Structure, Feature, 3D Geometry, Analysis, View, Applications, Fasteners. The ribbon opens on Modeling; `set start.tab File` (or any tab name) changes that.
+The name CADaster in What is new is drawn sharp.
+Lessons made before 0.0.159 play as they did: they hide the used sketch and fit the view after a build.
 
 New in 0.0.158: the frame of a sketch: its name in the plane, a faint fill, a handle
 The frame round a sketch shows where its plane is. Its name lies in the plane; read mirrored, you look at it from behind. The open sketch is tinted green from the front and blue from the back (View settings `view.sketch_fill_opacity`, 0 switches it off).

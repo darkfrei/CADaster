@@ -60,8 +60,8 @@ fn the_sets_are_listed_and_switched_and_nothing_goes_into_the_project_log() {
     assert_eq!(a.ribbon.name, "direct");
     assert_eq!(a.set.s("view.ribbon"), "direct");
     // the sheet-metal add-on (on by default) puts its tab right after File
-    assert_eq!(a.ribbon.layout.tabs, ["File", "Sheet Metal", "Fasteners", "Modeling", "Structure", "Feature", "3D Geometry", "Analysis", "View", "Applications"]);
-    assert!(a.note.starts_with("ribbon set direct is shown: tabs File, Sheet Metal, Fasteners, Modeling,"), "{}", a.note);
+    assert_eq!(a.ribbon.layout.tabs, ["File", "Sheet Metal", "Modeling", "Structure", "Feature", "3D Geometry", "Analysis", "View", "Applications", "Fasteners"]);
+    assert!(a.note.starts_with("ribbon set direct is shown: tabs File, Sheet Metal, Modeling, Structure,"), "{}", a.note);
     assert_eq!(a.bar_h(), 124.0);
     assert!(a.run("ribbon") && a.note.contains("default, direct (shown)"), "{}", a.note);
     // next goes round

@@ -506,7 +506,7 @@ impl App {
 
     /// the marks of the chain: its corners, and the ring where a click closes it
     pub(crate) fn line_marks(&self, c: &mut Canvas, caught: Caught) {
-        let (pre, lit) = (self.col("preview"), self.col("hover_edge"));
+        let (pre, lit) = (self.col("drawing"), self.col("hover_edge"));
         for p in self.pending.iter().chain(&self.way.held) {
             let q = self.px(*p);
             c.rect(q[0] - 2.0, q[1] - 2.0, 4.0, 4.0, pre);

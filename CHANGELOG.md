@@ -2,6 +2,30 @@
 
 All notable changes to CADaster, newest version first. Russian version: [CHANGELOG.ru.md](CHANGELOG.ru.md).
 
+## 0.0.159 (2027-01-01)
+
+A sketch looks clearer and stays where it is: white lines, a green line while drawing, the sketch and the view stay after a pull; tabs in a new order.
+
+### Changed
+- **New sketch shows what you choose from**: the planes XY, XZ, YZ carry their names lying in the plane, the axes X, Y, Z
+  go through the origin with their letters, the plane under the mouse gets a faint fill.
+- **Colours of a sketch**: drawn lines are white (light theme: near black) instead of orange, the line being drawn is
+  green (`colors.drawing`). The two axis lines of a sketch are lighter and dash-dot (`colors.helper_axis`); other helper
+  lines stay dashed. A corner under the mouse is pink. A settings file with the old dark values gets the new ones.
+- **A solid line covers a helper line under it**: no dashes show through it or beside it.
+- **A sketch stays shown after a pull** (`sketch.hide_after_pull`, off). In 3D a click on a face or an edge of a body
+  takes the body, not a used sketch lying under it.
+- **The view is not fitted or moved by itself after a body is made or changed** (`view.fit_after_build`, off). Opening
+  a file fits as before.
+- **The name on a sketch frame is not drawn when it does not fit into the frame.**
+- **The name CADaster in What is new** and enlarged words of a show are drawn from the shapes of the letters: sharp.
+- **Tabs**: File, Sheet Metal, Modeling, Structure, Feature, 3D Geometry, Analysis, View, Applications, Fasteners last.
+  The ribbon opens on Modeling (`start.tab`). An edited ribbon file gets the new places of the add-on tabs too.
+- Lessons made before 0.0.159 hide the used sketch and fit the view after a build, as they did.
+
+### Fixed
+- A click exactly on the diagonal of a flat face could go through the body.
+
 ## 0.0.158 (2027-01-01)
 
 The frame of a sketch says its name in the plane, the open sketch has a faint fill, and the frame can be clicked.

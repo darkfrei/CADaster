@@ -26,10 +26,14 @@ pub(crate) struct State {
     /// what the last Fit that was asked for boxed, and how long the log was then
     asked: Vec<Item>,
     log: usize,
+    /// the bodies that were shown then: how many points and their sum
+    bodies: (usize, f64),
     /// a button of the mouse is down: nothing is fitted under the hand
     pub(crate) held: bool,
     /// the frame of the open sketch as it was last shown (sketch_border.rs)
     pub(crate) border: crate::sketch_border::Held,
+    /// the sketches whose frame is too small on the screen for its name (plane_frame.rs)
+    pub(crate) unnamed: std::cell::RefCell<Vec<Option<usize>>>,
 }
 
 fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
@@ -128,7 +132,7 @@ impl App {
     /// part the sketch lies on, the preview). None: there is no such panel, or nothing with an extent
     fn panel_items(&self, f: &Frame) -> Option<Vec<Item>> {
         let p = &self.project;
-        if crate::panels::none_open(self) || !crate::panels::shown(self) || !p.sketch_open() || !p.visible(p.open) || !self.open_sketch_seen() {
+        if crate::panels::none_open(self) || !crate::panels::shown(self) || !p.sketch_open() || !p.visible(p.open) || !self.sketch_at_work() {
             return None;
         }
         let mut rows: Vec<usize> = [Some(p.part), Some(p.open), p.tied(p.open)].into_iter().flatten().filter(|&i| i < p.nodes.len() && p.visible(i)).collect();
@@ -215,7 +219,8 @@ impl App {
     fn fit_kept(&mut self, things: Vec<Item>) {
         let made = Some((self.view.turn, self.view.zoom, self.view.middle));
         let (asked, log) = (things.clone(), self.project.recipe().len());
-        self.fitting = State { things, made, area: self.work_area(), size: self.size, all: false, plane: false, asked, log, held: self.fitting.held, border: self.fitting.border.clone() };
+        let bodies = self.bodies_mark();
+        self.fitting = State { things, made, area: self.work_area(), size: self.size, all: false, plane: false, asked, log, bodies, held: self.fitting.held, border: self.fitting.border.clone(), unnamed: self.fitting.unnamed.clone() };
     }
 
     /// the view is still the one the last Fit made (or is on its way to it)
@@ -227,17 +232,19 @@ impl App {
     /// the last Fit once more, as it was asked for (Fit or Fit all), for what is there now. When commands were run since, what it
     /// boxed then stays in the box: the view never goes closer to what was drawn last and loses what was in sight
     pub(crate) fn fit_again(&mut self) {
-        let (all, log, asked) = (self.fitting.all, self.fitting.log, self.fitting.asked.clone());
+        let (all, log, asked, bodies) = (self.fitting.all, self.fitting.log, self.fitting.asked.clone(), self.fitting.bodies);
         if log == self.project.recipe().len() {
             if !(all && self.fit_shown()) {
                 self.fit();
             }
+            // (a preview that a panel shows is no body that was built)
+            self.fitting.bodies = bodies;
             return;
         }
         let mut things = if all { self.shown_items() } else { self.fit_things().unwrap_or_default() };
         things.extend(asked.iter().copied());
         self.fit_to(things);
-        (self.fitting.all, self.fitting.log, self.fitting.asked) = (all, log, asked);
+        (self.fitting.all, self.fitting.log, self.fitting.asked, self.fitting.bodies) = (all, log, asked, bodies);
     }
 
     /// the window got its size: the first Fit, or an untouched one again
@@ -257,8 +264,23 @@ impl App {
         if self.theatre.old_ways || last.held || last.plane || last.made.is_none() || last.size != self.size || last.area == self.work_area() || !self.fit_stands() {
             return;
         }
+        // (a body was built or changed since, and no panel opened: the view stays where the person has it)
+        if !self.fits_after_build() && self.fitting.log != self.project.recipe().len() && !self.right_taken() && self.fitting.bodies != self.bodies_mark() {
+            self.fitting.area = self.work_area();
+            return;
+        }
         crate::glide::finish(self);
         self.fit_again();
+    }
+
+    /// is the view fitted by itself after a body was made or changed (setting view.fit_after_build)
+    pub(crate) fn fits_after_build(&self) -> bool {
+        self.set.s("view.fit_after_build") == "on"
+    }
+
+    fn bodies_mark(&self) -> (usize, f64) {
+        let things = self.shown_items();
+        (things.len(), things.iter().map(|t| t.0[0] + 2.0 * t.0[1] + 3.0 * t.0[2]).sum())
     }
 
     /// the box of these things into the middle of the work area, `view.fit_fill` of it in the tighter direction

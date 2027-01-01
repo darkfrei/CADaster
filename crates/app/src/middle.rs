@@ -129,7 +129,7 @@ impl App {
         for (i, node) in self.project.nodes.iter().enumerate() {
             let Kind::Part(d) = &node.kind else { continue };
             let own = open == Some(i);
-            let shown = self.project.visible(i) && (own || (d.free && self.shows(crate::mends::SHOW_SKETCHES) && (!self.project.sketch_used(i) || self.is_chosen(i))));
+            let shown = self.project.visible(i) && (own || (d.free && self.shows(crate::mends::SHOW_SKETCHES) && (!self.hidden_used(i) || self.is_chosen(i))));
             if !shown {
                 continue;
             }
@@ -254,7 +254,7 @@ impl App {
             }
         }
         let q = self.px(m.at);
-        c.rect(q[0] - 3.0, q[1] - 3.0, 6.0, 6.0, self.col("preview"));
+        c.rect(q[0] - 3.0, q[1] - 3.0, 6.0, 6.0, self.col("drawing"));
         c.text(x, y, &m.word, color);
     }
 

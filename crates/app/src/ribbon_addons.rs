@@ -147,7 +147,16 @@ pub(crate) fn merge(app: &App, set: &str, core: Vec<Entry>) -> (Vec<Entry>, Stri
             insert(&mut out, a, set, rows);
         }
     }
+    order_tabs(set, &mut out);
     (out, notes.join(" | "))
+}
+
+/// in the set direct the tab Fasteners stands last, after every other tab. The places of the tabs of add-ons are never kept in
+/// a file (the program puts their rows in at every start), so this reaches a set file that a person changed as well
+fn order_tabs(set: &str, rows: &mut [Entry]) {
+    if set == "direct" {
+        rows.sort_by_key(|e| e.tab == "Fasteners");
+    }
 }
 
 /// the lines of a list without those of add-ons that are off
@@ -162,6 +171,7 @@ pub(crate) fn builtin_merged(app: &App, set: &str, core: Vec<Entry>) -> Vec<Entr
     for a in addons::all_on(app) {
         insert(&mut out, a, set, (a.rows)(set));
     }
+    order_tabs(set, &mut out);
     out
 }
 

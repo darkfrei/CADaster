@@ -7,10 +7,17 @@
 //!   a fitted view   is not fitted again when a panel opens, the tree or the ribbon changes, or the window gets another size
 //!   Pull            with nothing picked it takes every outline, also of a sketch a part was made of (app_regions.rs)
 //!
+//! A lesson that says nothing, or a version below 0.0.159, also has on its stage
+//!
+//!   after a pull    the sketch is hidden (sketch.hide_after_pull on)
+//!   after a build   the view is fitted by itself (view.fit_after_build on)
+//!
 //! The settings of the person are not touched: all of it hangs on `Theatre::old_ways` of the stage.
 
 /// the first program with the new Fit
 const NEW_FIT: [u64; 3] = [0, 0, 149];
+/// the first program in which a sketch stays shown after a pull and a build does not move the view
+const STAYS: [u64; 3] = [0, 0, 159];
 
 /// three whole numbers with points between them
 pub(crate) fn version(text: &str) -> Option<[u64; 3]> {
@@ -27,9 +34,19 @@ impl MadeBy {
         self.0.is_none_or(|v| v < NEW_FIT)
     }
 
+    /// the settings of the stage that depend on the version: they do not come from the person
+    pub(crate) fn set_stage(&self, set: &mut crate::settings::Settings) {
+        let old = if self.0.is_none_or(|v| v < STAYS) { "on" } else { "off" };
+        set.put_quiet("sketch.hide_after_pull", old);
+        set.put_quiet("view.fit_after_build", old);
+    }
+
     /// the line of the log of a show
     pub(crate) fn words(&self) -> String {
-        let ways = if self.old() { "the old Fit, a fitted view stays when a panel opens, and Pull takes every outline of a used sketch too" } else { "the Fit of this program" };
+        let mut ways = String::from(if self.old() { "the old Fit, a fitted view stays when a panel opens, and Pull takes every outline of a used sketch too" } else { "the Fit of this program" });
+        if self.0.is_none_or(|v| v < STAYS) {
+            ways += "; a sketch is hidden after a pull and the view is fitted by itself after a build";
+        }
         match self.0 {
             Some([a, b, c]) => format!("made for {a}.{b}.{c}: {ways}"),
             None => format!("the lesson says no version it was made for (ui:made_for): {ways}"),

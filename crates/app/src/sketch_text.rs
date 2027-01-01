@@ -209,15 +209,24 @@ pub(crate) fn in_cell(c: char, wide: f64, high: f64) -> Vec<[P2; 2]> {
     // (wide letters are pressed together, narrow ones stand in the middle)
     let k = if w > wide { wide / w } else { 1.0 };
     let left = (wide - w * k) / 2.0;
-    pieces(&strokes).into_iter().map(|s| s.map(|p| [p[0] * k + left, p[1]])).collect()
+    pieces(&strokes, 1.0).into_iter().map(|s| s.map(|p| [p[0] * k + left, p[1]])).collect()
 }
 
-fn pieces(strokes: &[Drawn2]) -> Vec<[P2; 2]> {
+/// a line of text as flat pieces, a capital as high as `high`, standing on y = 0 from x = 0; and how wide it is. A letter the
+/// font does not have is a "?"
+pub(crate) fn lines_of(text: &str, high: f64) -> (Vec<[P2; 2]>, f64) {
+    let pen = Pen { height: high, stroke: 0.0, gap: 0.25 * high };
+    let all = laid(text, &pen).or_else(|missing| laid(&text.chars().map(|c| if missing.contains(&c) { '?' } else { c }).collect::<String>(), &pen));
+    all.ok().and_then(|mut v| v.pop()).map_or((vec![], 0.0), |(strokes, wide)| (pieces(&strokes, 0.1 * high), wide))
+}
+
+/// `dot`: how long the piece is that stands for a stroke of one point
+fn pieces(strokes: &[Drawn2], dot: f64) -> Vec<[P2; 2]> {
     let mut out = vec![];
     for s in strokes {
         let mut p = s.start;
         if s.sides.is_empty() {
-            out.push([p, [p[0] + 1.0, p[1]]]);
+            out.push([p, [p[0] + dot, p[1]]]);
         }
         for x in &s.sides {
             match x {

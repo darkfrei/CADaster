@@ -42,6 +42,7 @@ const DEFAULTS: &[(&str, &str, &str)] = &[
     ("view.corner_tip_degrees", "23", ""),
     ("view.other_parts_brightness", "0.55", "parts that are not the active one are drawn this much darker (1 = same)"),
     ("view.sketch_body_brightness", "0.45", "the bodies while a sketch is edited"),
+    ("view.sketch_fill_opacity", "0.07", "how much of the color colors.sketch_front (seen from behind: colors.sketch_back) lies in the frame of the open sketch: 0 = no fill"),
     ("view.selected_opacity", "0.4", "how much of the color colors.selected lies over the faces of what is selected: 0 = none, 1 = nothing else is seen"),
     ("view.selected_last_opacity", "0.4", "how much of the color colors.selected_last lies over the face or the part that was selected last: 0 = none, 1 = nothing else is seen"),
     ("view.selected_outline_pixels", "3", "width of the outline round every selected face in pixels, 1 to 20"),
@@ -59,6 +60,7 @@ const DEFAULTS: &[(&str, &str, &str)] = &[
     ("sketch.look_at_new", "on", "on: when a sketch is made in the window (on a face or a plane) the view turns to look straight at it; off: the view stays as it is, drawing works in a view from a corner too (the button Look at turns it) (set sketch.look_at_new on|off)"),
     ("sketch.origin_lines", "on", "on: a sketch made in the window gets two helper lines at once, along its X and its Y through its origin (the window writes sketch ... origin_lines on). They are ordinary helper lines and can be taken away. A typed command without the pair makes none (set sketch.origin_lines on|off)"),
     ("sketch.tangent_hold_degrees", "20", "a line drawn behind an arc is held on the tangent while the mouse is within this angle of it (0: never)"),
+    ("sketch.name_pixels", "11", "how high a capital of the name in the frame of a sketch is on the screen when its plane is seen straight; it stays so at every zoom"),
     ("sketch.pick_pixels", "6", "how near a click must be to a line to select it"),
     ("sketch.show_grid", "0", "1: the grid of the sketch plane is shown at the start (the key keys.toggle_grid switches it); points land on the step of the panel with it or without"),
     ("sketch.tie_click", "1", "while a pull is being set, a click on a face, an edge or a vertex ties the pull's end to its height (Shift or Ctrl held: the click selects as ever); 0: no click ties"),
@@ -285,6 +287,8 @@ const DEFAULTS: &[(&str, &str, &str)] = &[
     ("colors.size_over", "#c79bff", "a set size under the mouse: a frame round its number"),
     ("colors.grid", "#1c212b", ""),
     ("colors.plane", "#4d5a70", ""),
+    ("colors.sketch_front", "#3ddc6a", "the faint fill of the open sketch seen from its front, the side its normal points to (how strong: view.sketch_fill_opacity)"),
+    ("colors.sketch_back", "#4a8cff", "... and seen from its back"),
     ("colors.size_set", "#ffd070", "a size the person has set"),
     ("colors.edge", "#10141a", ""),
     ("colors.active", "#30e070", "the active part in the view: its outline, its edges and a thin layer over its faces (how thick: view.active_opacity)"),
@@ -451,6 +455,8 @@ pub(crate) fn renamed(key: &str) -> &str {
 
 /// the colors of the light theme
 const LIGHT: &[(&str, &str)] = &[
+    ("colors.sketch_front", "#1f9d48"),
+    ("colors.sketch_back", "#2563d8"),
     ("colors.background", "#e9edf2"),
     ("colors.ground_top", "#e1e8f2"),
     ("colors.ground_middle", "#f4f6f9"),

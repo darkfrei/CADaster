@@ -82,6 +82,7 @@ mod lean_tests;
 mod lean_on_tests;
 mod backdrop;
 mod sketch_border;
+mod plane_frame;
 mod behind;
 mod building;
 mod home_copy;

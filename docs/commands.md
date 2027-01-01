@@ -1364,6 +1364,10 @@ Lines of a `.cadaster-part` file that are new: `sketch origin .. x_axis .. y_axi
 Keys: a letter with Ctrl held does nothing but: Ctrl with the key of Undo (takes back), Ctrl+C, Ctrl+V; Ctrl+Y and Ctrl+Shift with the key
 of Undo say "there is no redo yet".
 
+## Changed in 0.0.158 (the frame of a sketch)
+
+- No command changed. New settings: `colors.sketch_front`, `colors.sketch_back`, `view.sketch_fill_opacity`, `sketch.name_pixels`.
+
 ## Changed in 0.0.157 (Pull opens without a false refusal)
 
 - No command changed: `extrude` without regions means what it meant. Only the start choice of the panel changed.

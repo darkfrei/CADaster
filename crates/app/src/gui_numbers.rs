@@ -212,6 +212,8 @@ table! {
         kept_triangles = 3000000, "count", 10000 .. 100000000, "how many triangles of fine pictures are kept in memory";
         ridge = 12.0, "px", 0 .. 200, "a round face narrower than this on the screen keeps its coarse picture";
         steep = 6.0, "times", 1 .. 100, "the steepest slope of depth of a plane seen nearly from its edge";
+        name_inset = 5.0, "pixels", 0 .. 40, "from the lower left corner of the frame of a sketch to the name in it";
+        name_bold = 0.5, "px", 0 .. 3, "the strokes of that name are this much wider than a thin line";
     }
 }
 

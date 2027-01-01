@@ -171,6 +171,15 @@ impl Slope {
     }
 }
 
+/// the faint fill of the open sketch: four corners on the screen with their depth, mixed over what lies farther (it hides
+/// nothing: lines and texts come after it)
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Sheet {
+    pub corners: [[f64; 3]; 4],
+    pub color: u32,
+    pub strength: f64,
+}
+
 /// what a frame shows. six numbers per corner: x y in pixels, depth in pixels (larger is
 /// nearer), red green blue 0..1. solid: the faces, drawn with depth; lines: hidden by the faces
 /// but not by each other (the later one wins, so a sketch line on an edge of a body is seen);
@@ -188,6 +197,7 @@ pub struct Canvas {
     pub ghost: Vec<f32>,
     /// what is drawn now lies on a plane and is hidden by the faces (lines, not over)
     pub on: Option<Slope>,
+    pub sheet: Option<Sheet>,
     /// thin lines are drawn this many pixels wider (the edges of a selected thing)
     pub bold: f64,
     /// layers of colour over the faces of the body that is drawn now
@@ -241,7 +251,7 @@ pub(crate) fn corner(list: &mut Vec<f32>, p: [f64; 3], color: u32) {
 
 impl Canvas {
     pub fn new(w: usize, h: usize, look: Look) -> Canvas {
-        Canvas { solid: vec![], lines: vec![], over: vec![], mask: vec![], model: vec![], ghost: vec![], on: None, bold: 0.0, glow: vec![], lean: None, moving: None, w, h, look, words_end: 0.0 }
+        Canvas { solid: vec![], lines: vec![], over: vec![], mask: vec![], model: vec![], ghost: vec![], on: None, sheet: None, bold: 0.0, glow: vec![], lean: None, moving: None, w, h, look, words_end: 0.0 }
     }
 
     /// lift: how far in front of the body the line is drawn; None draws over everything, or on

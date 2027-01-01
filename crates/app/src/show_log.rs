@@ -248,6 +248,9 @@ impl App {
         if let Some((n, _)) = self.pick_edge(x, y) {
             all.push(format!("an edge of {}", self.project.nodes[n].name));
         }
+        if let Some(n) = self.frame_at(x, y) {
+            return format!("the frame of {}", self.project.nodes[n].name);
+        }
         if let Some((_, n, tri)) = self.pick_front(x, y) {
             let face = self.part_of(n).and_then(|p| p.face_of.get(tri).copied());
             all.push(format!("face {} of {}", face.map_or(String::from("?"), |f| f.to_string()), self.project.nodes[n].name));

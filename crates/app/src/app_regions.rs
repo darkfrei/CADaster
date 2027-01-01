@@ -79,7 +79,8 @@ impl App {
     /// a click on a region takes it alone; with Ctrl or Shift it adds or drops it; true: the click was used
     pub(crate) fn region_press(&mut self, sx: f64, sy: f64) -> bool {
         // (with Select in an open sketch the press leaves the sketch for the bodies and frames; on a region the release comes back: region_back)
-        self.pui.region_down = self.mode == Mode::Sketch && self.region_under(sx, sy).is_some();
+        // (and on the frame of a sketch, its handle: the click selects in the mode it was pressed in; a drag draws a frame that selects)
+        self.pui.region_down = self.mode == Mode::Sketch && (self.region_under(sx, sy).is_some() || self.frame_at(sx, sy).is_some());
         if !self.region_tool() || self.in_panel(sx, sy) {
             return false;
         }

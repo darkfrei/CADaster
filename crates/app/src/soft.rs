@@ -1,6 +1,6 @@
 // paints a canvas with the processor: for pictures without a window (tests) and for a
 // computer where the video card cannot be used
-use crate::view::Canvas;
+use crate::view::{Canvas, Sheet};
 
 fn color(v: &[f32]) -> u32 {
     let f = |x: f32| (x.clamp(0.0, 1.0) * 255.0 + 0.5) as u32;
@@ -214,6 +214,32 @@ fn paint_over(c: &Canvas, px: &mut [u32]) {
     heap.paint(px, w, h);
 }
 
+/// the fill of a sketch, every pixel once (two triangles would mix the pixels of their common side twice): the middle of the
+/// pixel lies in the four sided outline, and nothing nearer is there
+fn fill_sheet(s: &Sheet, px: &mut [u32], depth: &[f32], w: usize, h: usize) {
+    let q = s.corners;
+    let side = |i: usize, x: f64, y: f64| (q[(i + 1) % 4][0] - q[i][0]) * (y - q[i][1]) - (q[(i + 1) % 4][1] - q[i][1]) * (x - q[i][0]);
+    // (the depth of the plane through three of the corners)
+    let (u, v) = ([0, 1, 2].map(|k| q[1][k] - q[0][k]), [0, 1, 2].map(|k| q[3][k] - q[0][k]));
+    let det = u[0] * v[1] - u[1] * v[0];
+    if det.abs() < 1e-6 || q.iter().flatten().any(|x| !x.is_finite()) {
+        return;
+    }
+    let (dx, dy) = ((u[2] * v[1] - u[1] * v[2]) / det, (u[0] * v[2] - u[2] * v[0]) / det);
+    let reach = |k: usize, most: usize| middles(q.iter().map(|p| p[k] as f32).fold(f32::MAX, f32::min), q.iter().map(|p| p[k] as f32).fold(f32::MIN, f32::max), most);
+    let k = (s.strength * 255.0).round() as u32;
+    for y in reach(1, h) {
+        for x in reach(0, w) {
+            let (a, b) = (x as f64 + 0.5, y as f64 + 0.5);
+            let inside = (0..4).all(|i| side(i, a, b) * det >= 0.0);
+            let z = (q[0][2] + (a - q[0][0]) * dx + (b - q[0][1]) * dy) as f32;
+            if inside && z > depth[y * w + x] {
+                px[y * w + x] = blend(px[y * w + x], s.color, k);
+            }
+        }
+    }
+}
+
 /// px holds 0x00rrggbb, row by row
 pub fn paint(c: &Canvas, px: &mut [u32]) {
     match &c.look.gradient {
@@ -221,7 +247,13 @@ pub fn paint(c: &Canvas, px: &mut [u32]) {
         None => px.fill(c.look.back),
     }
     let mut depth = vec![f32::NEG_INFINITY; c.w * c.h];
-    for (list, how) in [(&c.solid, Depth::Keep), (&c.lines, Depth::Test), (&c.ghost, Depth::Behind), (&c.model, Depth::Keep)] {
+    for v in c.solid.chunks_exact(18) {
+        triangle(px, &mut depth, Depth::Keep, c.w, c.h, v);
+    }
+    if let Some(s) = &c.sheet {
+        fill_sheet(s, px, &depth, c.w, c.h);
+    }
+    for (list, how) in [(&c.lines, Depth::Test), (&c.ghost, Depth::Behind), (&c.model, Depth::Keep)] {
         for v in list.chunks_exact(18) {
             triangle(px, &mut depth, how, c.w, c.h, v);
         }

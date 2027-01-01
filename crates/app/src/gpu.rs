@@ -70,6 +70,7 @@ pub struct Gpu {
     atlas: wgpu::BindGroup,
     /// what is seen dimmed through the bodies that hide it
     ghost: wgpu::RenderPipeline,
+    sheet: wgpu::RenderPipeline,
     back: wgpu::RenderPipeline,
     /// the texture of the gradient as a bind group, and what it was made for
     gradient: Option<(u64, wgpu::BindGroup)>,
@@ -85,6 +86,16 @@ fn pipeline(device: &wgpu::Device, shader: &wgpu::ShaderModule, format: wgpu::Te
 }
 
 fn pipeline_by(device: &wgpu::Device, shader: &wgpu::ShaderModule, format: wgpu::TextureFormat, compare: wgpu::CompareFunction, write: bool, samples: u32) -> wgpu::RenderPipeline {
+    pipeline_mixed(device, shader, format, compare, write, samples, None)
+}
+
+/// the fill of a sketch: `k` of its colour and 1 - k of what is there, k from the blend constant of the pass
+const MIXED: wgpu::BlendState = wgpu::BlendState {
+    color: wgpu::BlendComponent { src_factor: wgpu::BlendFactor::Constant, dst_factor: wgpu::BlendFactor::OneMinusConstant, operation: wgpu::BlendOperation::Add },
+    alpha: wgpu::BlendComponent { src_factor: wgpu::BlendFactor::Zero, dst_factor: wgpu::BlendFactor::One, operation: wgpu::BlendOperation::Add },
+};
+
+fn pipeline_mixed(device: &wgpu::Device, shader: &wgpu::ShaderModule, format: wgpu::TextureFormat, compare: wgpu::CompareFunction, write: bool, samples: u32, blend: Option<wgpu::BlendState>) -> wgpu::RenderPipeline {
     let attributes = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3];
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: None,
@@ -99,7 +110,7 @@ fn pipeline_by(device: &wgpu::Device, shader: &wgpu::ShaderModule, format: wgpu:
             module: shader,
             entry_point: Some("fs"),
             compilation_options: Default::default(),
-            targets: &[Some(format.into())],
+            targets: &[Some(wgpu::ColorTargetState { format, blend, write_mask: wgpu::ColorWrites::ALL })],
         }),
         primitive: wgpu::PrimitiveState::default(),
         depth_stencil: Some(wgpu::DepthStencilState {
@@ -260,9 +271,10 @@ impl Gpu {
         let atlas = atlas_group(&device, &queue, &over);
         let ghost = pipeline_by(&device, &shader, format, wgpu::CompareFunction::Greater, false, samples);
         let back = back_pipeline(&device, format, samples);
+        let sheet = pipeline_mixed(&device, &shader, format, wgpu::CompareFunction::Less, false, samples, Some(MIXED));
         let name = format!("{} ({:?})", info.name, info.backend);
         mark(Kind::Video, "video surface and shaders", "");
-        Some(Gpu { name, surface, device, queue, config, solid, lines, over, atlas, ghost, back, gradient: None, targets: None, bones: None, samples })
+        Some(Gpu { name, surface, device, queue, config, solid, lines, over, atlas, ghost, back, sheet, gradient: None, targets: None, bones: None, samples })
     }
 
     pub fn resize(&mut self, w: u32, h: u32) {
@@ -360,6 +372,14 @@ impl Gpu {
             .iter()
             .map(|l| self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: None, contents: bytemuck::cast_slice(l), usage: wgpu::BufferUsages::VERTEX }))
             .collect();
+        let sheet = c.sheet.map(|s| {
+            let mut list = vec![];
+            for i in [0, 1, 2, 0, 2, 3] {
+                crate::view::corner(&mut list, s.corners[i], s.color);
+            }
+            let list = to_card(&list, w, h);
+            (self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: None, contents: bytemuck::cast_slice(&list), usage: wgpu::BufferUsages::VERTEX }), s.strength)
+        });
         let back = |s: u32| ((c.look.back >> s) & 255) as f64 / 255.0;
         // with one sample per pixel the picture goes straight to the window
         let (target, resolve) = if self.samples > 1 { (color, Some(&view)) } else { (&view, None) };
@@ -402,6 +422,13 @@ impl Gpu {
                 // the unfolding part after the bodies, under lines and text
                 if let (0, Some(_), Some(b)) = (i, &c.moving, &self.bones) {
                     b.draw(&mut pass);
+                }
+                // the fill of the open sketch: over the bodies, under the lines
+                if let (0, Some((buffer, k))) = (i, &sheet) {
+                    pass.set_pipeline(&self.sheet);
+                    pass.set_blend_constant(wgpu::Color { r: *k, g: *k, b: *k, a: *k });
+                    pass.set_vertex_buffer(0, buffer.slice(..));
+                    pass.draw(0..6, 0..1);
                 }
             }
         }

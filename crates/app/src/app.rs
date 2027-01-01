@@ -1868,7 +1868,7 @@ impl App {
         if self.move_takes_sketch(sx, sy) {
             return;
         }
-        if self.region_click(sx, sy) {
+        if self.frame_click(sx, sy) || self.region_click(sx, sy) {
             return;
         }
         if !self.pick_click(sx, sy) {
@@ -1910,8 +1910,8 @@ impl App {
                     self.menu = Some((On::Pieces, at.0, at.1));
                     return;
                 }
-                // a line of a sketch under the mouse: the menu of its row
-                if let Some(node) = self.sketch_under(sx, sy) {
+                // a line of a sketch under the mouse, or the frame of one: the menu of its row
+                if let Some(node) = self.sketch_under(sx, sy).or_else(|| self.frame_at(sx, sy)) {
                     self.right_choose(node);
                     (self.face, self.chosen.faces) = (None, vec![]);
                     self.menu = Some((On::Node(node), at.0, at.1));
@@ -1984,7 +1984,7 @@ impl App {
             return;
         }
         // (a fast second click on a panel is a click of its own too)
-        if self.region_double(sx, sy) || self.piece_double(sx, sy) {
+        if self.region_double(sx, sy) || self.piece_double(sx, sy) || self.frame_double(sx, sy) {
             return;
         }
         // (nor is the second click on an edge, or while a selection or the edges of a tool are collected)
@@ -2186,7 +2186,7 @@ impl App {
     }
 
     // opens a sketch: it is drawn in from now on
-    fn open_sketch(&mut self, node: usize) {
+    pub(crate) fn open_sketch(&mut self, node: usize) {
         crate::panels::leave_bodies(self);
         if self.run(&format!("activate row {}", self.project.name_of(node))) {
             let said = std::mem::take(&mut self.note);

@@ -3,7 +3,7 @@ use crate::tree_view::What;
 use crate::app::{dist, App, Mode, Sel, Tool};
 use crate::doc::short;
 use crate::icons;
-use crate::model::{Frame, How};
+use crate::model::How;
 use crate::project::Kind;
 use crate::handle::{Handle, State};
 use crate::moving::Over;
@@ -251,46 +251,6 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
             s.at = q;
         }
         c.text(q[0] as isize - (text.len() * CHAR_W / 2) as isize, q[1] as isize - 8, text, color);
-    }
-
-    // a square piece of a plane: its border and its name; grid: the lines inside too.
-    // the bodies hide it like the sketch (section.rs)
-    // a piece of a plane: its border; of a sketch plane (`grid`) the lines through its origin, the grid between them when the
-    // person has switched it on; its name in the lower left corner
-    fn plane(&self, c: &mut Canvas, f: &Frame, b: [f64; 4], name: &str, grid: bool) {
-        let (w, h) = self.size;
-        let at = |x: f64, y: f64| self.view.at(&f.at(x, y, 0.0), w, h);
-        c.on = self.slope(f);
-        // seen through the bodies: as a sketch, or in the 3d mode behind them
-        let lift = if self.mode == Mode::Model && c.on.is_none() { Some(0.0) } else { None };
-        if grid {
-            let step = if self.mode == Mode::Model { 10.0 } else { (self.step() * 10.0).max(10.0) };
-            // the lines of the grid go through the origin of the sketch
-            for (lo, hi, upright) in [(b[0], b[2], true), (b[1], b[3], false)] {
-                // without the grid the two lines through the origin stay, in the colour of the frame
-                let (mut x, last, color) = match self.grid {
-                    true => ((lo / step).ceil() * step, hi, self.col("grid")),
-                    false => (0.0, if lo <= 0.0 && hi >= 0.0 { 0.0 } else { -step }, self.col("plane")),
-                };
-                while x <= last + 1e-9 {
-                    match upright {
-                        true => c.line(at(x, b[1]), at(x, b[3]), color, lift, false),
-                        false => c.line(at(b[0], x), at(b[2], x), color, lift, false),
-                    }
-                    x += step;
-                }
-            }
-        }
-        let corners = [at(b[0], b[1]), at(b[2], b[1]), at(b[2], b[3]), at(b[0], b[3])];
-        for i in 0..4 {
-            c.line(corners[i], corners[(i + 1) % 4], self.col("plane"), lift, false);
-        }
-        let q = corners[0];
-        if let Some(s) = &mut c.on {
-            s.at = q;
-        }
-        c.text(q[0] as isize + 4, q[1] as isize - 18, &if grid { format!("{name}  {} x {} mm", short(b[2] - b[0]), short(b[3] - b[1])) } else { name.to_string() }, self.col("text_dim"));
-        c.on = None;
     }
 
     fn sketch(&self, c: &mut Canvas) {
@@ -1233,25 +1193,7 @@ pub(crate) fn menu_words(full: &str) -> (String, String) {
         }
         self.meshes_paint(&mut c);
         self.rims_paint(&mut c, rims);
-        // a sketch is its plane: that of the open sketch with its grid (none open: XY, while one is
-        // about to be drawn; an empty project shows it only with a drawing tool in hand), that of an empty sketch as a border
-        let [below, above, margin, part] = self.plane_numbers();
-        let open = self.project.sketch_open().then_some(self.project.open);
-        match open {
-            Some(i) if self.project.visible(i) && self.open_sketch_seen() => {
-                let d = self.sketch_doc();
-                self.plane(&mut c, &self.sketch_frame(), self.shown_border(), &format!("{} on {}", d.name, d.plane_name()), true)
-            }
-            None if sketch && (!self.project.nodes.is_empty() || self.drawing_tool()) => self.plane(&mut c, &crate::model::WORLD, [-below, -below, above, above], "XY", true),
-            _ => {}
-        }
-        for (i, node) in self.project.nodes.iter().enumerate() {
-            let Kind::Part(d) = &node.kind else { continue };
-            if !d.free || Some(i) == open || !self.project.visible(i) || !d.nothing_drawn() || !self.shows(crate::mends::SHOW_SKETCHES) {
-                continue;
-            }
-            self.plane(&mut c, &self.frame_of(i), [-below, -below, above, above], &node.name, false)
-        }
+        self.frames_paint(&mut c);
         // the other sketches lie among the bodies as thin lines (the open one is
         // drawn thick by itself): a click on one opens it
         let (w, h) = self.size;

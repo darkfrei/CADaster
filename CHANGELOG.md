@@ -2,6 +2,22 @@
 
 All notable changes to CADaster, newest version first. Russian version: [CHANGELOG.ru.md](CHANGELOG.ru.md).
 
+## 0.0.158 (2027-01-01)
+
+The frame of a sketch says its name in the plane, the open sketch has a faint fill, and the frame can be clicked.
+
+### Changed
+- **The label of a sketch frame is the name alone** ("Sketch.1"), lying in the plane of the sketch; from behind it reads
+  mirrored, which tells the side. No size, no "on XY". Its height stays the same on the screen (`sketch.name_pixels`).
+- **The open sketch has a faint fill**: green from the front, blue from the back (`colors.sketch_front`,
+  `colors.sketch_back`, strength `view.sketch_fill_opacity`, 0 = none). Other sketches have none.
+
+### Added
+- **The frame is a handle**: with Select, a click on the frame line or on the name selects the sketch, Ctrl + click adds,
+  a right click opens its menu (Open, Move, Copy, Rename, Hide, Delete, Section here), a double click opens it. The fill
+  is no handle; a line of a drawing or an edge of a body on the frame wins; with a drawing tool in hand or a panel open the
+  frame is not a handle.
+
 ## 0.0.157 (2027-01-01)
 
 The Pull panel no longer opens with a red refusal for a choice nobody made.

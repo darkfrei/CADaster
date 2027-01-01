@@ -2427,7 +2427,7 @@ impl App {
         self.project.doc_mut().end_region_choice();
         self.run_drop();
         self.pui.take_top = 0;
-        (self.pui.take_inner, self.pui.take_own) = (None, false);
+        (self.pui.take_inner, self.pui.take_own, self.pui.take_none) = (None, false, false);
         if how == How::Sheet && self.sheet_material.is_empty() {
             self.sheet_material = self.part_words().material.unwrap_or(self.lib.material.clone());
         }
@@ -2483,15 +2483,15 @@ impl App {
         self.mode = Mode::Model;
         self.tool(Tool::Select);
         self.region_begin(picked);
-        if how == How::Pull && want.span() == 0.0 {
-            return;
+        if how != How::Pull || want.span() != 0.0 {
+            self.note = String::from(match how {
+                How::Pull => "drag the arrow, type a height, or use the panel; Enter accepts, Esc cancels",
+                How::Turn => "the outline is turned around the vertical line through the sketch origin; Enter accepts, Esc cancels",
+                How::Chamfer => "everything outside the cone through the circle is cut away; type the angle; Enter accepts, Esc cancels",
+                How::Sheet => "sheet: thickness, side, length in the panel; Enter accepts, Esc cancels",
+            });
         }
-        self.note = String::from(match how {
-            How::Pull => "drag the arrow, type a height, or use the panel; Enter accepts, Esc cancels",
-            How::Turn => "the outline is turned around the vertical line through the sketch origin; Enter accepts, Esc cancels",
-            How::Chamfer => "everything outside the cone through the circle is cut away; type the angle; Enter accepts, Esc cancels",
-            How::Sheet => "sheet: thickness, side, length in the panel; Enter accepts, Esc cancels",
-        });
+        self.pull_says_taken();
     }
 
     /// the panel makes the first body of a part (or parts of their own); false: it changes a part by
@@ -2554,15 +2554,12 @@ impl App {
         if want.how == How::Pull && !want.stand.plain() && !first {
             self.pui.proposal.anywhere = true;
         }
-        if want.how == How::Pull && want.span() == 0.0 {
+        if want.how == How::Pull && (want.span() == 0.0 || self.pull_nothing()) {
             // nothing is pulled yet: the sketch alone is shown
             self.project.cancel_preview();
             self.project.settle();
             self.pull_new(Pull { drag, ..want });
-            self.note = String::from(match first {
-                true => "height 0: drag the arrow (it points along the normal: plus), or type a height (minus: against the normal); Enter accepts",
-                false => "height 0: drag the arrow (out of the body: plus, into it: minus), or type the height with its sign; where there is material it takes away, else it adds; Enter accepts",
-            });
+            self.note = self.pull_still_words(first);
             return true;
         }
         if self.pull_free && want.how == How::Pull {
@@ -2624,8 +2621,7 @@ impl App {
 
     pub(crate) fn pull_end(&mut self, accept: bool) {
         let Some(p) = self.pull() else { return };
-        if accept && p.how == How::Pull && p.span() == 0.0 {
-            self.note = String::from("! the height is 0: drag the arrow or type a height first (Esc closes the panel)");
+        if accept && self.pull_waits(p) {
             return;
         }
         // the regions chosen with the mouse, when they differ from the old rule

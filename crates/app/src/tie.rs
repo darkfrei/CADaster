@@ -195,7 +195,8 @@ impl App {
         let region = self.region_tool().then(|| self.on_sketch(sx, sy)).flatten().filter(|q| self.doc().region_at(*q).is_some());
         match region {
             // a face wins over a region of the sketch where it lies in front of the sketch plane
-            Some(q) => good && t.depth > self.px(q)[2] + gn!(pick.edge_lift),
+            // (while Pull has nothing taken a click inside a region is for the region, whatever lies before it)
+            Some(q) => good && !self.pull_nothing() && t.depth > self.px(q)[2] + gn!(pick.edge_lift),
             None => true,
         }
     }

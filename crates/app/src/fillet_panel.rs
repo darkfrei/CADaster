@@ -61,6 +61,8 @@ mod face;
 #[derive(Clone, Default)]
 struct Shown {
     line: String,
+    /// why there is no body: the refusal of the command
+    why: String,
     at: Vec<(usize, Rc<Part>)>,
 }
 
@@ -392,6 +394,31 @@ impl App {
         })
     }
 
+    /// the line under the panel: whether the picture shows the new body, and why not. The preview is that of the confirmed numbers; a
+    /// number that is typed and waits is not in it, Enter takes it first
+    fn blend_said(&self) -> String {
+        let Some(f) = self.rounding() else { return String::new() };
+        let shown = !f.shown.at.is_empty();
+        if let Some(t) = &self.pui.entry.text {
+            return match shown {
+                true => format!("old preview; Enter takes {t}"),
+                false => format!("{t} typed: Enter takes it"),
+            };
+        }
+        if f.shown.line.is_empty() {
+            return String::from("Enter makes it, Esc leaves");
+        }
+        if shown {
+            return String::from("preview; Enter makes it");
+        }
+        // (the command of the preview is that of Enter: what refuses the one refuses the other)
+        String::from(match &f.shown.why {
+            w if w.contains("is too large") => "no preview: the size is too large",
+            w if w.contains("in a corner") => "no preview: edges meet in a corner",
+            _ => "no preview: Enter says why",
+        })
+    }
+
     // the body as the command of the panel would make it, at every place of the part
     fn blend_preview(&mut self) {
         self.blend_stands();
@@ -402,10 +429,10 @@ impl App {
         }
         let owner = self.project.owner(f.node);
         let since = std::time::Instant::now();
-        let mut at = vec![];
+        let (mut at, mut why) = (vec![], String::new());
         if !line.is_empty() {
             let mut doc = self.part_doc().clone();
-            if let Some(body) = doc.run(&line).ok().and(doc.part) {
+            if let Some(body) = doc.run(&line).map_err(|e| why = e).ok().and(doc.part) {
                 for i in (0..self.project.nodes.len()).filter(|&i| self.part_of(i).is_some() && self.project.owner(i) == owner) {
                     let (t, s) = self.project.pose_of(i);
                     let mut p = body.clone();
@@ -425,7 +452,7 @@ impl App {
             }
         }
         if let Some(f) = self.rounding_mut() {
-            f.shown = Shown { line, at };
+            f.shown = Shown { line, why, at };
             f.arrows.slow |= since.elapsed() > std::time::Duration::from_millis(gn!(time.drag_live, u64));
         }
     }
@@ -926,12 +953,7 @@ impl App {
         }
         // under all: whether the picture shows the new body
         let low = self.blend_step_y() - 18.0;
-        let said = match f.shown.line.is_empty() {
-            true => "Enter makes it, Esc leaves",
-            false if f.shown.at.is_empty() => "no preview: Enter says why",
-            false => "preview; Enter makes it",
-        };
-        c.letters(ix + 10, low as isize, said, col("text_dim"));
+        c.letters(ix + 10, low as isize, &crate::letters::fit_dots(&self.blend_said(), gn!(panel.width) - 20.0), col("text_dim"));
         self.step_paint(c, "model.drag_round_mm", x, self.blend_step_y());
     }
 }
@@ -950,3 +972,7 @@ impl EdgeRow {
         format!("{}{more}: {size}  {} / {}", self.id, self.faces[0], self.faces[1])
     }
 }
+
+#[cfg(test)]
+#[path = "blend_said_tests.rs"]
+mod said_tests;

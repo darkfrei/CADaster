@@ -23,7 +23,10 @@ fn the_second_pull_of_a_sketch_joins_when_add_is_lit() {
         go(&mut a, "key enter");
     }
     assert_eq!(bodies(&a), 1, "{}", a.note);
-    go(&mut a, "click row \"Sketch.1\"; key e; click field \"Shift\"; key 1; key 0; click field \"Height\"; key 5; key tab");
+    go(&mut a, "click row \"Sketch.1\"; key e");
+    // (the sketch was pulled before: nothing is taken until a region is clicked)
+    let q = a.px([5.0, 5.0]);
+    go(&mut a, &format!("click {} {}; click field \"Shift\"; key 1; key 0; click field \"Height\"; key 5; key tab", q[0], q[1]));
     let op = a.pull().unwrap().op;
     assert_eq!(op, Op::New, "{}", a.note);
     assert!(!lit(&a, "Add") && !lit(&a, "Take away"), "a part of its own: New part is ticked, Add is dark");

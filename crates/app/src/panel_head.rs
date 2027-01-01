@@ -24,6 +24,8 @@ pub(crate) const HEAD_D: f64 = crate::gui_numbers::default::menu::head_button;
 #[derive(Default)]
 pub(crate) struct PanelUi {
     pub help: Option<Help>,
+    /// Pull opened with nothing taken and nobody has chosen since (app_regions.rs)
+    pub take_none: bool,
     /// a number typed and not yet confirmed (typed_entry.rs)
     pub entry: crate::typed_entry::Entry,
     /// the field of the extrude / sheet panel that takes typed numbers (None: the first one
@@ -148,12 +150,15 @@ impl App {
         c.letters_bold(x as isize + 10, y as isize + 5, &letters::fit_dots_bold(title, w - 3.0 * gn!(menu.head_button) - 34.0), self.col("text"));
         for (bx, by, bw, bh, what) in Self::head_boxes(x, y, w) {
             let b = (bx, by, bw, bh);
-            let kind = if self.under_mouse(b) { Plate::Over } else { Plate::Plain };
+            // (OK is not lit while there is nothing it could do)
+            let dead = what == "ok" && self.pull_nothing();
+            let kind = if self.under_mouse(b) && !dead { Plate::Over } else { Plate::Plain };
             self.plate_on(c, b, kind, ground);
             let (cx, cy, ink) = (bx + bw / 2.0, by + bh / 2.0, self.col("text"));
             match what {
                 "ok" => {
-                    let green = crate::icons_paint::ink_of(crate::icons_paint::Role::Ok, self.relief().is_day());
+                    let lit = crate::icons_paint::ink_of(crate::icons_paint::Role::Ok, self.relief().is_day());
+                    let green = if dead { self.col("text_hidden") } else { lit };
                     self.stroke(c, [cx - 4.5, cy + 0.2], [cx - 1.4, cy + 3.4], 1.9, green);
                     self.stroke(c, [cx - 1.4, cy + 3.4], [cx + 4.6, cy - 3.6], 1.9, green);
                 }

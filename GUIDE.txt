@@ -1,4 +1,4 @@
-CADaster 0.0.156   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.157   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
@@ -39,6 +39,16 @@ I WANT TO ...                          -> READ
   write a project as code, parameters  -> New in 0.0.99 (CADaster Code)
   watch a lesson, record a video      -> New in 0.0.105 (a show)
   pictures of parts, an atlas          -> guides\pictures.md ; New in 0.0.96 (pictures)
+
+New in 0.0.157: Pull opens without an error that is none
+Pull: with nothing picked, a sketch nothing was made of yet is taken whole (an outline inside another one is a hole).
+A sketch a part was already made of begins with nothing taken: click inside a region (Ctrl + click: more, double
+click: the whole outline), then set the height. OK lights up with the first region.
+Chamfer and Fillet: the preview shows the confirmed size. A size you type counts with Enter or Tab; until then the
+line in the panel says that it waits.
+
+(GUIDE.txt line 111, "With nothing picked a pull begins with every outline taken", needs the words "of a sketch
+nothing was made of yet".)
 
 New in 0.0.156: a new project begins with an empty sketch
   A new project begins with the empty sketch "Sketch.1" on XY: choose a drawing tool and draw. Do not want it: delete it

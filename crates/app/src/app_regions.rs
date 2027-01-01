@@ -13,6 +13,8 @@
 // can come next light up and the next click says which one it is. Closed, it is taken whole: as the outline
 // that was drawn with these lines, or as a run. Lines that only cross have no corner there (regions.rs, Net).
 // The panel of the pull lists all of it with ticks: outlines, runs, regions.
+//   WHAT PULL BEGINS WITH (nothing picked): a sketch nothing was made of, as above. A sketch a part was made of (or one where that choice would be
+//   refused): NOTHING; the panel says to click a region, OK is dim, and no refusal is shown for a choice nobody made (`pull_nothing`).
 // A child module of app.rs: it uses the panel functions of the App.
 use crate::named::{Kind as Thing, Named};
 use super::*;
@@ -36,6 +38,11 @@ pub(crate) enum TakeRow {
     /// a cell and its area
     Cell(String, f64),
 }
+
+/// what the panel says while Pull has nothing to pull
+pub(crate) const PICK_HINT: &str = "click inside a region (Ctrl + click: more, double click: the whole outline)";
+/// the height of one line of that hint (the line height of the letters)
+const HINT_LINE: f64 = 16.0;
 
 #[allow(dead_code)]
 const TAKE_ROW: f64 = crate::gui_numbers::default::panel::pull_row;
@@ -218,6 +225,9 @@ impl App {
         if whole.is_empty() && ids.is_empty() {
             let all: Vec<String> = self.doc().region_ids().into_iter().filter(|i| !i.starts_with(crate::regions::REST)).collect();
             let whole_ids = Some(self.doc().overlap_ids()).filter(|v| !v.is_empty() && self.pull().is_some_and(|p| p.how != How::Turn));
+            if self.pull_starts_empty(whole_ids.as_deref()) {
+                return self.take_nothing();
+            }
             if whole_ids.is_none() && (all.len() != 1 || !self.doc().taken_region_ids().is_empty()) {
                 return;
             }
@@ -229,11 +239,87 @@ impl App {
         self.take_all(whole, ids);
     }
 
+    /// Pull opens with nothing picked: is the choice of before left empty? `crossing`: the regions of outlines that cross each other
+    fn pull_starts_empty(&self, crossing: Option<&[String]>) -> bool {
+        // (a lesson made before: Pull takes every outline, as then; old_lesson.rs)
+        if self.theatre.old_ways || !self.pull().is_some_and(|p| p.how == How::Pull) {
+            return false;
+        }
+        let start = crossing.map_or_else(|| self.doc().taken_region_ids(), <[String]>::to_vec);
+        self.project.sketch_used(self.project.open) || !self.pull_free && !start.is_empty() && self.doc().check_regions(&start).is_err()
+    }
+
+    // nothing is taken, and nobody chose that
+    fn take_nothing(&mut self) {
+        let inner = self.take_inner();
+        let d = self.project.doc_mut();
+        d.choose_out(vec![]);
+        d.choose(vec![], vec![], inner);
+        self.pui.take_none = true;
+        if let Some(p) = self.pull() {
+            self.pull_try(p);
+        }
+    }
+
+    /// Pull is open and waits for its first region: nothing was taken since it opened
+    pub(crate) fn pull_nothing(&self) -> bool {
+        self.pui.take_none && self.region_tool() && self.pull().is_some_and(|p| p.how == How::Pull)
+    }
+
+    /// OK of Pull cannot act yet: it says why in the status line. true: the panel stays
+    pub(crate) fn pull_waits(&mut self, p: Pull) -> bool {
+        if p.how != How::Pull {
+            return false;
+        }
+        if self.pull_nothing() {
+            self.note = format!("nothing taken: {PICK_HINT}");
+        } else if p.span() == 0.0 {
+            self.note = String::from("! the height is 0: drag the arrow or type a height first (Esc closes the panel)");
+        } else {
+            return false;
+        }
+        true
+    }
+
+    /// the status line while nothing is pulled yet
+    pub(crate) fn pull_still_words(&self, first: bool) -> String {
+        if self.pull_nothing() {
+            return format!("nothing taken: {PICK_HINT}");
+        }
+        String::from(match first {
+            true => "height 0: drag the arrow (it points along the normal: plus), or type a height (minus: against the normal); Enter accepts",
+            false => "height 0: drag the arrow (out of the body: plus, into it: minus), or type the height with its sign; where there is material it takes away, else it adds; Enter accepts",
+        })
+    }
+
+    /// Pull has just opened: the status line (and with it the log of a lesson) begins with what it took
+    pub(crate) fn pull_says_taken(&mut self) {
+        if !self.region_tool() || !self.pull().is_some_and(|p| p.how == How::Pull) || self.note.starts_with('!') || self.note.starts_with("regions taken") || self.pull_nothing() {
+            return;
+        }
+        let d = self.doc();
+        let taken = d.taken_region_ids();
+        let area: f64 = taken.iter().map(|i| d.cell_area(i)).sum();
+        let rule = if d.chosen_cells().is_none() { " (every outline, holes as holes)" } else { "" };
+        self.note = format!("taken: {} region{}, {} mm2{rule}; {}", taken.len(), if taken.len() == 1 { "" } else { "s" }, short(area), self.note);
+    }
+
+    // the lines of the hint in the panel
+    fn hint_lines(&self) -> Vec<String> {
+        match self.pull_nothing() {
+            true => crate::letters::lines(PICK_HINT, gn!(panel.width) - 22.0),
+            false => vec![],
+        }
+    }
+
     /// what the open pull takes, in one line
     pub(crate) fn take_words(&self) -> String {
         let d = self.doc();
         let taken = d.taken_region_ids();
         let area: f64 = taken.iter().map(|i| d.cell_area(i)).sum();
+        if self.pull_nothing() {
+            return String::from("nothing taken yet");
+        }
         match (taken.len(), d.chosen_cells().is_none() && d.whole_picks().is_empty()) {
             (0, _) => String::from("takes nothing yet: click a region"),
             (_, true) if d.region_ids().iter().filter(|i| !i.starts_with(crate::regions::REST)).count() == 1 => format!("takes the outline, {} mm2", short(area)),
@@ -302,7 +388,7 @@ impl App {
     // the choice is this now: the preview body follows, the note says what is taken
     fn take_all(&mut self, whole: Vec<Pick>, cells: Vec<String>) {
         let inner = self.take_inner();
-        self.pui.take_own = false;
+        (self.pui.take_own, self.pui.take_none) = (false, false);
         if whole.is_empty() {
             // (a hole is one in an outline or a run)
             self.project.doc_mut().choose_out(vec![]);
@@ -516,7 +602,7 @@ impl App {
 
     // the rows that are shown: the first one, how many, and where the first one stands
     fn take_place(&self, n: usize) -> (usize, usize, f64) {
-        let y = self.bar_h() + 10.0 + self.pull_tall() + self.lean_tall() + 38.0;
+        let y = self.bar_h() + 10.0 + self.pull_tall() + self.lean_tall() + 38.0 + self.hint_lines().len() as f64 * HINT_LINE;
         let fit = (((self.size.1 as f64 - y - 40.0) / gn!(panel.pull_row)).floor().max(1.0) as usize).min(n);
         (self.pui.take_top.min(n - fit), fit, y)
     }
@@ -547,7 +633,7 @@ impl App {
     pub(crate) fn take_tall(&self) -> f64 {
         match self.take_rows().len() {
             0 => 0.0,
-            n => 42.0 + self.take_place(n).1 as f64 * gn!(panel.pull_row),
+            n => 42.0 + self.hint_lines().len() as f64 * HINT_LINE + self.take_place(n).1 as f64 * gn!(panel.pull_row),
         }
     }
 
@@ -611,8 +697,13 @@ impl App {
         let (words, dim) = (self.col("text"), self.col("text_dim"));
         let (top, fit, y) = self.take_place(rows.len());
         let (x, head) = (self.size.0 as f64 - (gn!(panel.width) + 10.0), y - 20.0);
-        self.groove(c, x + 10.0, head - 21.0, gn!(panel.width) - 22.0);
-        c.letters(x as isize + 10, head as isize - 18, &crate::letters::fit_dots(&self.take_words(), 232.0), words);
+        let hint = self.hint_lines();
+        let top_of = head - hint.len() as f64 * HINT_LINE;
+        self.groove(c, x + 10.0, top_of - 21.0, gn!(panel.width) - 22.0);
+        c.letters(x as isize + 10, top_of as isize - 18, &crate::letters::fit_dots(&self.take_words(), 232.0), words);
+        for (k, l) in hint.iter().enumerate() {
+            c.letters(x as isize + 10, (top_of - 2.0 + k as f64 * HINT_LINE) as isize, l, words);
+        }
         let more = if fit < rows.len() { format!(" {}-{} of {}", top + 1, top + fit, rows.len()) } else { String::new() };
         c.letters(x as isize + 10, head as isize, &format!("what there is:{more}"), dim);
         if more.is_empty() {
@@ -758,6 +849,10 @@ impl App {
         c.on = plane;
     }
 }
+
+#[cfg(test)]
+#[path = "pull_start_tests.rs"]
+mod start_tests;
 
 #[cfg(test)]
 mod tests {

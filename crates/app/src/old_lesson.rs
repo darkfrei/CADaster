@@ -5,6 +5,7 @@
 //!                   sketch; with no body the frame of the sketch plane (fit.rs `fit_old`)
 //!   Fit all         the same ball round all bodies that are shown
 //!   a fitted view   is not fitted again when a panel opens, the tree or the ribbon changes, or the window gets another size
+//!   Pull            with nothing picked it takes every outline, also of a sketch a part was made of (app_regions.rs)
 //!
 //! The settings of the person are not touched: all of it hangs on `Theatre::old_ways` of the stage.
 
@@ -28,7 +29,7 @@ impl MadeBy {
 
     /// the line of the log of a show
     pub(crate) fn words(&self) -> String {
-        let ways = if self.old() { "the old Fit, and a fitted view stays when a panel opens" } else { "the Fit of this program" };
+        let ways = if self.old() { "the old Fit, a fitted view stays when a panel opens, and Pull takes every outline of a used sketch too" } else { "the Fit of this program" };
         match self.0 {
             Some([a, b, c]) => format!("made for {a}.{b}.{c}: {ways}"),
             None => format!("the lesson says no version it was made for (ui:made_for): {ways}"),

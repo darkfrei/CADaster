@@ -2,6 +2,21 @@
 
 All notable changes to CADaster, newest version first. Russian version: [CHANGELOG.ru.md](CHANGELOG.ru.md).
 
+## 0.0.157 (2027-01-01)
+
+The Pull panel no longer opens with a red refusal for a choice nobody made.
+
+### Changed
+- **Pull on a sketch a part was already made of opens with nothing taken** and says what to do: "click inside a region
+  (Ctrl + click: more, double click: the whole outline)". OK is dim until something is taken. Before, it took every
+  outline and showed in red "... make 3 separate pieces, but a part is one body" before the first click. On a sketch
+  nothing was made of yet, every outline is taken as before. A refusal of a choice you made stays red.
+- While nothing is taken, a click on a face with a region of the sketch behind it takes the region.
+- **Chamfer and Fillet say why there is no preview**: "0.15 typed: Enter takes it", "the size is too large", "edges meet
+  in a corner". Before: "no preview: Enter says why", also where Enter then made the chamfer.
+- The status line says what Pull took when it opened.
+- Lessons made before 0.0.149 keep the old start of Pull while they play.
+
 ## 0.0.156 (2027-01-01)
 
 A new project begins with a real, empty sketch instead of a frame that was no row.

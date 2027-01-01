@@ -2,6 +2,23 @@
 
 All notable changes to CADaster, newest version first. Russian version: [CHANGELOG.ru.md](CHANGELOG.ru.md).
 
+## 0.0.161 (2027-01-01)
+
+Mirror takes several parts at once and says for each, before OK, whether one body comes out.
+
+### Added
+- **Mirror for several parts**: select them (or Ctrl + click while the panel is open); the panel says "Parts: 3", lists
+  them and shows the images of all. Each part is mirrored by itself about the same plane; parts are never fused with each
+  other. One command line, one undo.
+- **The check before OK, for each part**: "one body", "does not reach the plane (would be two bodies)", "on the side that
+  goes (nothing would be left)", "its own image already".
+- **What happens to the others**, remembered (`mirror.others`): "Only those that make one body" (default; the others stay
+  as they are) or "The others as new parts". The answer says per part what happened.
+- Command: `mirror join|replace|part row A.1 B.1 "C 2.1" about <plane> [keep ...] [others new]`.
+
+### Known
+- A protected part among several makes OK refuse the whole line; the panel does not say so beforehand.
+
 ## 0.0.160 (2027-01-01)
 
 Mirror is one tool with three ways: join the image to the part, replace the other half, or make a new part. Hide, Show and Delete work on all selected rows.

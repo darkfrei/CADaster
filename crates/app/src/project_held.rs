@@ -500,7 +500,10 @@ impl Project {
                 let label = crate::pairs::word_value(&s.canon, "row").map(|r| r.trim_matches('"').to_string()).unwrap_or_default();
                 if let Some(i) = first.filter(|_| self.find(&label).is_ok()) {
                     self.doubt(i);
-                    if s.rows.len() > 1 && matches!(word, "combine" | "mirror" | "lay") {
+                    // (a mirror that joins may name several parts, and make new ones of some)
+                    let mirror = super::mirror_join::is_mirror(&s.canon);
+                    self.held.count |= mirror && crate::pairs::has_word(&s.canon, "others");
+                    if s.rows.len() > 1 && (mirror || matches!(word, "combine" | "mirror" | "lay")) {
                         s.rows.iter().for_each(|&i| self.doubt(i));
                     }
                 }

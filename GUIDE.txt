@@ -1,4 +1,4 @@
-CADaster 0.0.160   (source: https://github.com/darkfrei/CADaster)
+CADaster 0.0.161   (source: https://github.com/darkfrei/CADaster)
 
 Start: double click cadaster.exe. No installation.
 open-m20-example.bat starts it with the M20 bolt, two washers and the nut.
@@ -39,6 +39,11 @@ I WANT TO ...                          -> READ
   write a project as code, parameters  -> New in 0.0.99 (CADaster Code)
   watch a lesson, record a video      -> New in 0.0.105 (a show)
   pictures of parts, an atlas          -> guides\pictures.md ; New in 0.0.96 (pictures)
+
+New in 0.0.161: Mirror for several parts at once, with a check for each
+Several parts: select them in the tree or in the view with Ctrl + click, press Mirror and click the plane. While the panel is open, Ctrl + click on a part takes it in or out; a plain click on a row of the tree takes that part alone. Under the choice the panel names which parts become one body and which do not.
+"Only those that make one body" leaves the others as they are. "The others as new parts" gives each of them its mirror image as a part of its own. A part that is its own image already gets nothing either way. New part (the third way) makes an image beside every part.
+A flat face that is selected already is taken as the plane only when one part is selected.
 
 New in 0.0.160: Mirror with three ways (Join, Replace half, New part); Hide for all selected rows
 Mirror (Modeling > Model): select the part, or leave it active, press Mirror and click the plane; a flat face that is selected already is taken at once. Enter or the tick makes it.

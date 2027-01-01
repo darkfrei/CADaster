@@ -52,7 +52,7 @@ impl Project {
                 // the row that is changed comes first; the tool may be a standard part
                 Some("cut" | "fuse" | "common") => named(w.get(1).cloned()),
                 Some("negative") if !pairs::has_word(&line, "off") && !is(1, "change") => named(pairs::word_value(&line, "of")),
-                Some("mirror") if crate::project::mirror_join::is_mirror(&line) => named(crate::project::mirror_join::changed_row(&line)),
+                Some("mirror") if crate::project::mirror_join::is_mirror(&line) => crate::project::mirror_join::changed_rows(&line).into_iter().find_map(|r| named(Some(r))),
                 // `mirror off` and `combine` only take a change back (an older file has one)
                 Some("mirror") if !is(1, "off") && !is(3, "copy") => match w.get(2) {
                     Some(row) => named(Some(row.clone())),

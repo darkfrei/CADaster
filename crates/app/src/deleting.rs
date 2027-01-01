@@ -160,7 +160,7 @@ fn over(body: &Body, frame: &Frame, was: &FaceMark) -> Vec<u32> {
 }
 
 /// the face nearest to a point (in the coordinates of the part) and how far it is, by the triangles
-fn nearest(body: &Body, frame: &Frame, p: V3) -> Result<(u32, f64), String> {
+pub(crate) fn nearest(body: &Body, frame: &Frame, p: V3) -> Result<(u32, f64), String> {
     let d = sub(p, frame.o);
     let q = [dot(d, frame.u), dot(d, frame.v), dot(d, frame.n)];
     let m = kernel::mesh_with_screws(body, num!(mesh.chord.model_drilled_any), num!(mesh.heuristic.mesh_mesh_rel)).map_err(|_| String::from("the faces of this part cannot be looked at"))?;

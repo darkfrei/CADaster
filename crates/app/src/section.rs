@@ -14,7 +14,7 @@ use crate::project::{self, Kind};
 use crate::view::Slope;
 
 /// the settings of this file and `model.keep_tool`: `set <key> <value>` checks and keeps them
-pub(crate) const SWITCHES: &[&str] = &["sketch.through", "sketch.look_at_new", "section.side", "model.keep_tool", "files.dialog", "files.start_with", "model.delete_repeated", "negative.follow", "export.failed_cut", "export.tools", "sketch.over_edge", "cut.keeps", "loft.between", "loft.match", "sweep.seat", "recognise.kinds", "recognise.several", "sweep.keep", "mesh.fit", "mesh.path", "run.refused", "sketch.direction_axes", "offset.corners", "shell.side", "mirror.way", "boolean.way", "boolean.proof", "boolean.proof_behind", "move.cut", "stl.mesh", "view.mesh_lines", "stl.vase_mesh", "stl.flat_faces", "stl.pose", "sketch.circle_typed", "sketch.typed_angle", "export.up_axis"];
+pub(crate) const SWITCHES: &[&str] = &["sketch.through", "sketch.look_at_new", "section.side", "model.keep_tool", "files.dialog", "files.start_with", "model.delete_repeated", "negative.follow", "export.failed_cut", "export.tools", "sketch.over_edge", "cut.keeps", "loft.between", "loft.match", "sweep.seat", "recognise.kinds", "recognise.several", "sweep.keep", "mesh.fit", "mesh.path", "run.refused", "sketch.direction_axes", "offset.corners", "shell.side", "mirror.way", "mirror.others", "boolean.way", "boolean.proof", "boolean.proof_behind", "move.cut", "stl.mesh", "view.mesh_lines", "stl.vase_mesh", "stl.flat_faces", "stl.pose", "sketch.circle_typed", "sketch.typed_angle", "export.up_axis"];
 
 /// a sketch line is drawn this much nearer than the plane of its sketch: 0.02 mm, but at least
 /// 0.05 pixels (the depth buffer of the card and its places of 1/256 pixel are not finer). So a
@@ -189,6 +189,7 @@ impl App {
             (Ok(v), "run.refused") => String::from(match v.as_str() { "ignore" => "a run ends with the exit code 0 also when lines were refused", "stop" => "a run stops at the first refused line, with the exit code 1", _ => "a run with refused lines ends with the exit code 1" }),
             (Ok(v), "offset.corners") => format!("the outer corners of an offset are {v} when its line does not say"),
             (Ok(v), "mirror.way") => String::from(match v.as_str() { "replace" => "the tool Mirror begins with Replace half", "part" => "the tool Mirror begins with New part", _ => "the tool Mirror begins with Join" }),
+            (Ok(v), "mirror.others") => String::from(match v.as_str() { "new" => "of several parts that are not one body with their image the images become new parts", _ => "of several parts the tool Mirror changes only those that make one body" }),
             (Ok(v), "shell.side") => format!("the wall of a hollow part goes {v} when its line does not say"),
             (Ok(v), "mesh.path") => String::from(match v.as_str() { "full" => "a saved project keeps the whole path of a mesh", "name" => "a saved project keeps only the name of the file of a mesh", _ => "a saved project keeps the path of a mesh seen from its own folder, when the mesh lies there or below" }),
             (Ok(v), "recognise.kinds") => format!("mesh.recognise looks for {v} faces when its line does not say"),

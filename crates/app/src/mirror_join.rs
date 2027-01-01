@@ -6,6 +6,9 @@
 //   part      the image is a row of its own (mirror_copy.rs)
 //   about     plane xy|xz|yz [at d] (d: the place on the third axis) | face near x y z [at d] (a flat face; d along its normal) |
 //             through x y z normal x y z. All in the coordinates of the project; the log keeps the plane in numbers
+//   row A B "C"   several parts: each one is mirrored about the same plane by itself (mirror_many.rs)
+//   others new    several parts: one that would not be one body with its image stays, and the image becomes a part of its own;
+//                 left out (others keep): it stays, and the answer names it
 //   apply_tools   the part has live cuts: they become steps of it first, for the image must have them too. The word is written by the
 //             program when it is needed, so the line says all that is done
 //
@@ -26,6 +29,8 @@ const EXAMPLE: &str = "mirror join about plane xz   or   mirror join row \"Part.
 pub(crate) const WAYS: [&str; 3] = ["join", "replace", "part"];
 /// the live cuts of the part become steps of it first
 const APPLY: &str = "apply_tools";
+/// the words of a line that end the list of its rows
+const KEYS: [&str; 9] = ["row", "about", "plane", "face", "through", "at", "keep", APPLY, "others"];
 const PLANES: [(&str, usize); 3] = [("yz", 0), ("xz", 1), ("xy", 2)];
 
 fn wrong(why: &str) -> String {
@@ -42,9 +47,9 @@ pub(crate) fn line(cmd: &str) -> Norm {
     Norm { canon: cmd.trim().to_string(), pos: cmd.trim().to_string(), defaults: vec![] }
 }
 
-/// the row whose body such a line changes
-pub(crate) fn changed_row(cmd: &str) -> Option<String> {
-    ask(cmd).ok().filter(|a| a.way != 2).and_then(|a| a.row)
+/// the rows whose bodies such a line changes
+pub(crate) fn changed_rows(cmd: &str) -> Vec<String> {
+    ask(cmd).ok().filter(|a| a.way != 2).map_or(vec![], |a| a.rows)
 }
 
 // ---------------------------------------------------------------- the words
@@ -56,7 +61,9 @@ enum About {
 
 struct Ask {
     way: usize,
-    row: Option<String>,
+    rows: Vec<String>,
+    /// `others new`: of several parts those that are not one body with their image get it as a part of its own
+    others: bool,
     about: Option<About>,
     off: f64,
     keep: Option<V3>,
@@ -69,10 +76,22 @@ fn ask(cmd: &str) -> Result<Ask, String> {
     let three = |i: usize| Some([number(i)?, number(i + 1)?, number(i + 2)?]);
     let word = |i: usize| w.get(i).map_or("", String::as_str);
     let way = WAYS.iter().position(|x| *x == word(1)).ok_or_else(|| wrong("join, replace or part is missing"))?;
-    let (mut a, mut i) = (Ask { way, row: None, about: None, off: 0.0, keep: None, apply: false }, 2);
+    let (mut a, mut i) = (Ask { way, rows: vec![], others: false, about: None, off: 0.0, keep: None, apply: false }, 2);
     while i < w.len() {
         match (word(i), word(i + 1)) {
-            ("row", r) if !r.is_empty() => (a.row, i) = (Some(r.trim_matches('"').to_string()), i + 2),
+            ("row", r) if !r.is_empty() => {
+                // (the word after `row` is a row, whatever it says; the next ones until a word of the line)
+                loop {
+                    a.rows.push(word(i + 1).trim_matches('"').to_string());
+                    i += 1;
+                    if i + 1 >= w.len() || KEYS.contains(&word(i + 1)) {
+                        break;
+                    }
+                }
+                i += 1;
+            }
+            ("others", o @ ("new" | "keep")) => (a.others, i) = (o == "new", i + 2),
+            ("others", _) => return Err(wrong("others is new or keep")),
             ("about", _) if a.about.is_none() => i += 1,
             ("plane", p) if a.about.is_none() => {
                 let k = PLANES.iter().find(|x| x.0 == p.to_lowercase()).ok_or_else(|| wrong("plane is xy, xz or yz"))?.1;
@@ -89,6 +108,9 @@ fn ask(cmd: &str) -> Result<Ask, String> {
             (APPLY, _) => (a.apply, i) = (true, i + 1),
             (x, _) => return Err(wrong(&format!("{x} is not understood here"))),
         }
+    }
+    if a.others && a.way == 2 {
+        return Err(wrong("others belongs to mirror join and mirror replace"));
     }
     if a.keep.is_some() && a.way != 1 {
         return Err(wrong("keep belongs to mirror replace"));
@@ -186,7 +208,7 @@ pub(crate) fn lay(body: &mut Body, frame: &Frame, m: &Imaging, quality: [f64; 2]
         }
         if let Some(b) = block(body, o, scale(n, -far.signum()))? {
             half = change(body, 'c', b).map_err(|e| match e.contains("nothing would be left") {
-                true => String::from("there is nothing of the part on the side that stays: keep the other side"),
+                true => String::from(NOTHING_LEFT),
                 false => format!("what lies beyond the plane cannot be cut away: {e}"),
             })?;
         }
@@ -201,6 +223,9 @@ pub(crate) fn lay(body: &mut Body, frame: &Frame, m: &Imaging, quality: [f64; 2]
     })?;
     Ok(())
 }
+
+/// why a half cannot be replaced
+const NOTHING_LEFT: &str = "there is nothing of the part on the side that stays: keep the other side";
 
 /// why a part is not joined with its image
 pub(crate) const APART: &str = "the part and its mirror image do not touch, there is nothing to join: take a plane that touches the part, or New part (mirror part)";
@@ -218,12 +243,17 @@ impl Project {
     }
 
     fn mirror_row_of(&self, a: &Ask) -> Result<usize, String> {
-        let i = match &a.row {
+        let i = match a.rows.first() {
             Some(r) => self.find(r).map_err(|e| format!("mirror: {e}"))?,
             None if self.has_part() => self.part,
             None => return Err(wrong("no part is active: name it (row <part>)")),
         };
-        if a.way == 2 {
+        self.mirror_fits(i, a.way)
+    }
+
+    /// can this row be mirrored this way
+    fn mirror_fits(&self, i: usize, way: usize) -> Result<usize, String> {
+        if way == 2 {
             return Ok(i);
         }
         let name = &self.nodes[i].name;
@@ -238,13 +268,16 @@ impl Project {
     /// the line with its row, its plane in numbers, the side that stays and what has to happen first
     pub(super) fn mirror_form(&self, cmd: &str) -> Result<(String, Vec<String>), String> {
         let a = ask(cmd)?;
-        let i = self.mirror_row_of(&a)?;
+        // (of several rows each is looked at by itself when the line runs; here they only have to be there)
+        let rows = match a.several() {
+            true => self.mirror_rows_of(&a)?,
+            false => vec![self.mirror_row_of(&a)?],
+        };
         let mut said = vec![];
         let (at, n, back) = match a.about {
             Some(About::Plane(p, n)) => (p, tidy(n), false),
             Some(About::Near(p)) => {
-                let (body, pose) = (self.finished(i).map_err(|e| format!("mirror: {e}"))?.0, inverse(&self.pose_of(i)));
-                let f = crate::deleting::find(&body, &crate::model::WORLD, &crate::deleting::FacePick::Near(add(apply(&pose.0, p), pose.1))).map_err(|e| format!("mirror: {e}"))?;
+                let (i, f) = self.mirror_near(&rows, p)?;
                 let (o, n) = self.flat_face(i, f).ok_or_else(|| wrong("the face there is not flat"))?;
                 (o, n, true)
             }
@@ -259,12 +292,15 @@ impl Project {
             }
             _ => None,
         };
-        let live = a.way < 2 && self.doc_at(i).is_some_and(|d| !d.combined.is_empty());
+        let live = a.way < 2 && rows.iter().any(|&i| self.doc_at(self.owner(i)).is_some_and(|d| !d.combined.is_empty()));
         if live && !a.apply {
-            said.push(String::from("its live cuts become steps first"));
+            said.push(String::from(if rows.len() > 1 { "live cuts become steps first" } else { "its live cuts become steps first" }));
         }
         let side = side.map_or(String::new(), |k| format!(" keep {}", k.map(|v| format!("{}", v + 0.0)).join(" ")));
-        Ok((format!("mirror {} row \"{}\" about {}{side}{}", WAYS[a.way], self.nodes[i].name, plane_words(at, n, false), if live || a.apply { format!(" {APPLY}") } else { String::new() }), said))
+        let names: String = rows.iter().map(|&i| format!(" \"{}\"", self.nodes[i].name)).collect();
+        let apply = if live || a.apply { format!(" {APPLY}") } else { String::new() };
+        let others = if a.others { " others new" } else { "" };
+        Ok((format!("mirror {} row{names} about {}{side}{apply}{others}", WAYS[a.way], plane_words(at, n, false)), said))
     }
 
     /// what the line would make of the places of its part; nothing of the project changes
@@ -282,11 +318,31 @@ impl Project {
             self.settle();
         }
         let a = ask(cmd)?;
-        let (seen, Some(About::Plane(at, n))) = (self.mirror_row_of(&a)?, &a.about) else { return self.mirror_run(&self.mirror_form(cmd)?.0) };
+        let numbers = matches!(a.about, Some(About::Plane(..)));
+        if a.several() && numbers {
+            return self.mirror_many(&a);
+        }
+        let (seen, Some(About::Plane(at, n))) = (if a.several() { 0 } else { self.mirror_row_of(&a)? }, &a.about) else { return self.mirror_run(&self.mirror_form(cmd)?.0) };
         let (at, n) = (add(*at, scale(*n, a.off)), *n);
         if a.way == 2 {
             return self.mirrored_copy(seen, &plane_words(at, n, true), at, n);
         }
+        let i = self.owner(seen);
+        let name = self.nodes[i].name.clone();
+        let (volume, faces, freed) = self.mirror_one(seen, at, n, &a, false)?;
+        let what = if a.way == 0 { "joined with its mirror image" } else { "its other half replaced by the mirror image of this one" };
+        let note = self.mirror_bolts(i);
+        Ok(format!("{name}: {what}, about {}: {volume:.3} mm3, {faces} faces{freed}{note}", plane_words(at, n, true)))
+    }
+
+    fn mirror_bolts(&self, i: usize) -> &'static str {
+        let bolts = self.doc_at(i).is_some_and(|d| !d.drill_sketches().is_empty());
+        if bolts { "; note: the holes of fasteners stay where the fasteners are, the image has none" } else { "" }
+    }
+
+    /// join or replace of one part: its step. Refused: nothing is changed. `own`: a part that is its own image gets no step,
+    /// of replace too, and the same again when the line is read again (of several parts the others go on)
+    fn mirror_one(&mut self, seen: usize, at: V3, n: V3, a: &Ask, own: bool) -> Result<(f64, usize, String), String> {
         let i = self.owner(seen);
         let name = self.nodes[i].name.clone();
         let was = self.was();
@@ -301,29 +357,36 @@ impl Project {
             let to = inverse(&self.pose_of(seen));
             let here = |p: V3| add(apply(&to.0, p), to.1);
             let way = tidy(unit(apply(&to.0, n)));
-            let Kind::Part(d) = &mut self.nodes[i].kind else { return Err(format!("{name} is not a part of its own")) };
-            // (why this step cannot be: its own number is no news)
-            let own = format!("mirror (step {}): ", d.step_count() + 1);
-            d.image_step(here(at), way, a.keep.map(here)).map_err(|e| e.strip_prefix(&own).map_or(e.clone(), |x| format!("mirror: {x}")))?;
-            self.settle();
+            // (equal volume and faces after Replace say little: asked is whether joining the whole image would change anything)
+            let same = |now: (f64, usize)| before.is_some_and(|b| b.1 == now.1 && (b.0 - now.0).abs() <= num!(relative.result_check.model_tilted_step) * b.0.abs());
+            let symmetric = own && a.way == 1 && {
+                let trial = self.was();
+                let joined = self.mirror_step(i, here(at), way, None).is_ok() && size(self).is_some_and(same);
+                self.put_back(trial);
+                joined
+            };
+            if symmetric {
+                return Err(own_image(&name));
+            }
+            self.mirror_step(i, here(at), way, a.keep.map(here))?;
             let now = size(self).ok_or(format!("{name} has no body any more"))?;
-            let same = before.is_some_and(|b| b.1 == now.1 && (b.0 - now.0).abs() <= num!(relative.result_check.model_tilted_step) * b.0.abs());
-            if a.way == 0 && same && !self.replaying {
-                return Err(format!("{name} is its own mirror image about that plane already: nothing is joined"));
+            if a.way == 0 && same(now) && (own || !self.replaying) {
+                return Err(own_image(&name));
             }
             Ok((now.0, now.1, freed.split_once("; ").map_or(String::new(), |x| format!("; {}", x.1))))
         })();
-        let (volume, faces, freed) = match made {
-            Ok(m) => m,
-            Err(e) => {
-                self.put_back(was);
-                return Err(e);
-            }
-        };
-        let what = if a.way == 0 { "joined with its mirror image" } else { "its other half replaced by the mirror image of this one" };
-        let bolts = self.doc_at(i).is_some_and(|d| !d.drill_sketches().is_empty());
-        let note = if bolts { "; note: the holes of fasteners stay where the fasteners are, the image has none" } else { "" };
-        Ok(format!("{name}: {what}, about {}: {volume:.3} mm3, {faces} faces{freed}{note}", plane_words(at, n, true)))
+        made.inspect_err(|_| self.put_back(was))
+    }
+
+    // the step of the history of the part, in its coordinates
+    fn mirror_step(&mut self, i: usize, at: V3, way: V3, keep: Option<V3>) -> Result<(), String> {
+        let name = self.nodes[i].name.clone();
+        let Kind::Part(d) = &mut self.nodes[i].kind else { return Err(format!("{name} is not a part of its own")) };
+        // (why this step cannot be: its own number is no news)
+        let own = format!("mirror (step {}): ", d.step_count() + 1);
+        d.image_step(at, way, keep).map_err(|e| e.strip_prefix(&own).map_or(e.clone(), |x| format!("mirror: {x}")))?;
+        self.settle();
+        Ok(())
     }
 
     // ---- the older words
@@ -376,6 +439,16 @@ impl Project {
         Ok(format!("{name} is its mirror image in the plane {} of the world now", w[1].to_uppercase()))
     }
 }
+
+fn own_image(name: &str) -> String {
+    format!("{name} {OWN_IMAGE}")
+}
+
+const OWN_IMAGE: &str = "is its own mirror image about that plane already: nothing is joined";
+
+#[path = "mirror_many.rs"]
+mod many;
+pub(crate) use many::{Outcome, Why};
 
 #[cfg(test)]
 #[path = "mirror_join_tests.rs"]

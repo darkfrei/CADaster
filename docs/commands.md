@@ -1364,6 +1364,17 @@ Lines of a `.cadaster-part` file that are new: `sketch origin .. x_axis .. y_axi
 Keys: a letter with Ctrl held does nothing but: Ctrl with the key of Undo (takes back), Ctrl+C, Ctrl+V; Ctrl+Y and Ctrl+Shift with the key
 of Undo say "there is no redo yet".
 
+## Changed in 0.0.161 (Mirror for several parts)
+
+| Command | What it does |
+|---|---|
+| `mirror join\|replace row <part> <part> ... about <plane> [keep <x> <y> <z>] [others keep\|new]` | each part by itself about the same plane; one step of the log, one undo. A part that would not be one body with its image stays (`others keep`, left out) or its image becomes a new part (`others new`). Refused when nothing at all would be done |
+| `mirror part row <part> <part> ... about <plane>` | a mirror image beside each part |
+
+`face near` with several rows: the flat face nearest to the point on any of them. `apply_tools` is for those of the parts that have live cuts. A part named twice by its places (instances) is done once.
+In code: `row:mirror_join { rows = {"A.1", "B.1"}, about = {"plane", plane = "yz"}, others = "new" }`; `row = {"A.1", "B.1"}` says the same, and it is how the program writes it back.
+New setting: `mirror.others` (keep, new). No new command word, action or key.
+
 ## Changed in 0.0.160 (Mirror: join, replace half, new part; menu lines for all selected rows)
 
 | Command | What it does |
